@@ -36,6 +36,9 @@ Rust is not on agents' `PATH`: prefix cargo commands with `source "$HOME/.cargo/
 - Lint: `cargo fmt --all -- --check` and `cargo clippy --workspace --all-targets -- -D warnings`.
 - Desktop app: in `apps/desktop/src-tauri`, `npx --yes @tauri-apps/cli@2.12.6 dev` (or
   `build --bundles app`). The UI is static files in `apps/desktop/ui`; no npm build.
+- Build output is disposable: a session start deletes any `target*/` folder in any worktree
+  unused 3 days, or the oldest while all pass 40 GB (`scripts/clean_builds.py --dry-run`).
+  Keep nothing you need, such as a bench binary, only there (#250).
 
 ## Git
 
