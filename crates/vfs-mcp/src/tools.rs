@@ -14,6 +14,13 @@ use vfs_semantic::client::{WorkerConfig, DEFAULT_MEM_CAP};
 use vfs_semantic::search::{MeaningConfig, MeaningIndex, IDLE_RELEASE, QUERY_TIMEOUT};
 use vfs_semantic::{install, service, LOCAL_MODEL};
 
+/// The tools' names, as `tools/list` advertises them and `tools/call` takes them.
+const SEARCH_FILES: &str = "search_files";
+const SEARCH_DOCUMENTS: &str = "search_documents";
+const READ_PASSAGE: &str = "read_passage";
+const RELATED_DOCUMENTS: &str = "related_documents";
+const INDEX_STATUS: &str = "index_status";
+
 /// Index file name inside the data folder (the app's `INDEX_FILE`).
 const INDEX_FILE: &str = "index.db";
 /// Most hits `search_files` returns (R6).
@@ -55,7 +62,7 @@ pub fn definitions() -> Value {
     let read_only = json!({"readOnlyHint": true, "openWorldHint": false});
     json!([
         {
-            "name": "search_files",
+            "name": SEARCH_FILES,
             "title": "Search files and bookmarks",
             "description": "Find files, folders and browser bookmarks by name and folder path, tolerant of typos and accents. Returns each item's absolute path (or a bookmark's address).",
             "inputSchema": {
@@ -73,7 +80,7 @@ pub fn definitions() -> Value {
             "annotations": read_only
         },
         {
-            "name": "search_documents",
+            "name": SEARCH_DOCUMENTS,
             "title": "Search inside documents",
             "description": "Find documents by what they say: their words (BM25), fused with search by meaning when it is on in VFS. Returns each document's path, title and best passages (file_id and ordinal for read_passage).",
             "inputSchema": {
@@ -89,7 +96,7 @@ pub fn definitions() -> Value {
             "annotations": read_only
         },
         {
-            "name": "read_passage",
+            "name": READ_PASSAGE,
             "title": "Read a passage",
             "description": "The text of one passage of a document (file_id and ordinal from search_documents or related_documents), with up to 2 neighbouring passages on each side, its path and pages.",
             "inputSchema": {
@@ -105,7 +112,7 @@ pub fn definitions() -> Value {
             "annotations": read_only
         },
         {
-            "name": "related_documents",
+            "name": RELATED_DOCUMENTS,
             "title": "Related documents",
             "description": "Up to 5 documents about the same subject as a document (by meaning), each with its path, similarity and closest passage. Needs search by meaning on in VFS.",
             "inputSchema": {
@@ -119,7 +126,7 @@ pub fn definitions() -> Value {
             "annotations": read_only
         },
         {
-            "name": "index_status",
+            "name": INDEX_STATUS,
             "title": "Index status",
             "description": "The indexed folders and file count, and whether search inside documents, search by meaning and bookmarks are on.",
             "inputSchema": {"type": "object", "properties": {}},
@@ -192,11 +199,11 @@ impl Archive {
     /// Runs tool `name`; `None` for an unknown tool.
     pub fn call(&mut self, name: &str, args: &Value) -> Option<Result<Value, String>> {
         Some(match name {
-            "search_files" => parse(args).and_then(|a| self.search_files(a)),
-            "search_documents" => parse(args).and_then(|a| self.search_documents(a)),
-            "read_passage" => parse(args).and_then(|a| self.read_passage(a)),
-            "related_documents" => parse(args).and_then(|a| self.related_documents(a)),
-            "index_status" => self.index_status(),
+            SEARCH_FILES => parse(args).and_then(|a| self.search_files(a)),
+            SEARCH_DOCUMENTS => parse(args).and_then(|a| self.search_documents(a)),
+            READ_PASSAGE => parse(args).and_then(|a| self.read_passage(a)),
+            RELATED_DOCUMENTS => parse(args).and_then(|a| self.related_documents(a)),
+            INDEX_STATUS => self.index_status(),
             _ => return None,
         })
     }

@@ -168,3 +168,21 @@ fn searches_and_reads_documents() {
         assert!(err.contains("off"), "{tool}: {err}");
     }
 }
+
+/// VFS-54 R10, R9, R11: the status names the root, the files and which sources are on; with
+/// search by meaning off, related documents is a tool error and the server keeps answering.
+#[test]
+fn reports_status_and_refuses_related_without_meaning() {
+    let (_dir, data, root) = archive();
+    let mut server = Server::new(&data);
+    let s = call(&mut server, "index_status", json!({})).unwrap();
+    assert_eq!(s["roots"][0]["path"], json!(root.to_string_lossy()));
+    assert_eq!(s["files"], 2);
+    assert_eq!(
+        (&s["content"], &s["meaning"], &s["bookmarks"]),
+        (&json!(true), &json!(false), &json!(false))
+    );
+    let err = call(&mut server, "related_documents", json!({"file_id": 2})).unwrap_err();
+    assert!(err.contains("meaning is off"), "{err}");
+    assert!(request(&mut server, 9, "ping", json!({}))["result"].is_object());
+}
