@@ -1,0 +1,24 @@
+[package]
+name = "vfs-mcp"
+description = "Local, read-only MCP server over VFS's indexes (VFS-54): JSON-RPC on stdio"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license-file.workspace = true
+
+[[bin]]
+name = "vfs-mcp"
+path = "src/main.rs"
+
+[dependencies]
+vfs-core.workspace = true
+vfs-bookmarks.workspace = true
+vfs-content = { path = "../vfs-content", default-features = false }
+vfs-semantic = { path = "../vfs-semantic" }
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+vfs-content = { path = "../vfs-content", default-features = false, features = ["test-support"] }

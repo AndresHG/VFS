@@ -552,3 +552,25 @@ fn vfs38_ac2_names_only_over_files_and_bookmarks() {
     assert!(typo.contains("f:excursion penalara.docx"), "{typo:?}");
     assert!(!typo.contains("f:img_0412.jpg"), "{typo:?}");
 }
+
+/// VFS-54 R4: a read-only handle searches the stored bookmarks like the app's, refuses a
+/// refresh and a switch change without touching the store, and finds nothing to open when
+/// there is no store.
+#[test]
+fn a_read_only_handle_searches_and_writes_nothing() {
+    let w = world();
+    let db = vfs_bookmarks::bookmarks_db_path(&w._tmp.path().join("app/index.db"));
+    let ro = Bookmarks::open_read_only(&db).unwrap().unwrap();
+    let r = search_sources(&w.vfs, Some(&ro), &q("flan"), &only(&[Source::Bookmarks])).unwrap();
+    assert_eq!(names(&r.hits), ["B:Flan"]);
+    assert!(matches!(ro.refresh(), Err(Error::Unavailable(_))));
+    assert!(matches!(
+        ro.set_browser_enabled(Browser::Firefox, false),
+        Err(Error::Unavailable(_))
+    ));
+    assert!(w.bm.is_enabled());
+    assert_eq!(w.bm.stored_count().unwrap(), ro.stored_count().unwrap());
+    assert!(Bookmarks::open_read_only(&db.with_file_name("none.db"))
+        .unwrap()
+        .is_none());
+}

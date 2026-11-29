@@ -28,9 +28,8 @@ light (`CLAUDE.md`, «Lightweight first»).
 | Version | Theme | What ships | Depends on |
 |---|---|---|---|
 | **0.5** | Search by meaning | Hybrid search with the local e5-small model, downloaded from Ajustes and opt-in (VFS-29c, PRs 238–242). Nothing else, so the new model is the release's one new risk | Merged (PR 243); the draft release awaits the owner's test and publish |
-| **0.6** | More bookmarks, related documents | Chrome and Brave bookmarks beside Firefox (VFS-44, PR 244). «Relacionados»: documents similar to a result, in Documentos and Chat, from the vectors 0.5 already stores (VFS-53, PR 246) | Both merged; the release |
+| **0.6** | More bookmarks, related documents, your AI app reads VFS | Chrome and Brave bookmarks beside Firefox (VFS-44, PR 244). «Relacionados»: documents similar to a result, in Documentos and Chat, from the vectors 0.5 already stores (VFS-53, PR 246). A local, read-only MCP server so the AI app the user already has (Claude Desktop) or the author's other project can search the archive and read cited passages: the app's executable with `--mcp`, no port, nothing written (VFS-54, [`mcp.md`](mcp.md)) | All three built; the release |
 | **0.7** | Chats | Telegram chats, live, opt-in and read-only through Telegram's official client API, off by default; messages searchable but never sent to the AI (VFS-52, issue 80) | The owner's `api_id` and the spike run |
-| **0.8** | Your AI app reads VFS | A local, read-only MCP server so the AI app the user already has (Claude Desktop, ChatGPT) or the author's other project can search the archive and read cited passages. No writes, nothing leaves the PC unless that app sends it | Owner decision D2 |
 | **0.9** | More exported sources | Firefox history (off by default, never sent to the AI), YouTube playlists from Takeout (issue 79), WhatsApp per-chat exports (issue 80); mail from an export (mbox) only if the owner chooses it (D1) | Owner decision D1 |
 | **1.0** | Ready for anyone | Validation on the target PC closed (milestone Fase 2), Windows code signing (issue 27), a user guide for non-technical people (issue 128) | The field visit, a certificate |
 
@@ -55,5 +54,5 @@ Moved to the author's other project or dropped (owner, 2026-11-27). Do not plan 
 
 - **D1, mail.** Recommended: read mail only from an export the user makes (mbox), in 0.9
   at the earliest; live mail stays outside VFS.
-- **D2, MCP server.** Recommended: yes, read-only, in 0.8, after Chrome and Brave and
-  Telegram.
+- **D2, MCP server.** Decided: yes, read-only, built now (owner asked for it, 2026-11-29;
+  VFS-54).
