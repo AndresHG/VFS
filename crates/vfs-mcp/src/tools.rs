@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use vfs_bookmarks::{Bookmarks, Source, SourceHit, SourceOptions};
-use vfs_content::{ContentHit, MeaningUse, Query, Searcher};
+use vfs_content::{ContentHit, Query, Searcher};
 use vfs_core::{FileKind, Scope, SearchConfig, SearchFilters, SearchQuery, Vfs};
 use vfs_semantic::client::{WorkerConfig, DEFAULT_MEM_CAP};
 use vfs_semantic::search::{MeaningConfig, MeaningIndex, IDLE_RELEASE, QUERY_TIMEOUT};
@@ -31,9 +31,24 @@ const MEANING_OFF: &str = "Search by meaning is off in VFS, or its vectors are n
 
 /// The tools' descriptions and input schemas, as `tools/list` returns them.
 pub fn definitions() -> Value {
+    let kind_names: Vec<Value> = [
+        FileKind::Document,
+        FileKind::Photo,
+        FileKind::Video,
+        FileKind::Audio,
+        FileKind::Other,
+        FileKind::Folder,
+    ]
+    .into_iter()
+    .map(kind_name)
+    .collect();
+    let source_names: Vec<Value> = [Source::Files, Source::Bookmarks]
+        .into_iter()
+        .map(|s| serde_json::to_value(s).unwrap_or(Value::Null))
+        .collect();
     let kinds = json!({
         "type": "array",
-        "items": {"type": "string", "enum": ["document", "photo", "video", "audio", "other", "folder"]},
+        "items": {"type": "string", "enum": kind_names},
         "description": "Only these kinds; empty or missing means every kind."
     });
     let folder = json!({"type": "string", "description": "Absolute folder path: only items inside it, at any depth."});
@@ -50,7 +65,7 @@ pub fn definitions() -> Value {
                     "kinds": kinds,
                     "folder": folder,
                     "names_only": {"type": "boolean", "description": "Match names only, not folder paths."},
-                    "source": {"type": "string", "enum": ["all", "files", "bookmarks"], "description": "Default all."},
+                    "source": {"type": "string", "enum": source_names, "description": "Only this source; missing means files and bookmarks."},
                     "limit": {"type": "integer", "minimum": 1, "maximum": MAX_FILE_HITS, "description": "Default 20."}
                 },
                 "required": ["query"]
@@ -133,7 +148,7 @@ struct FilesArgs {
     folder: Option<String>,
     #[serde(default)]
     names_only: bool,
-    source: Option<String>,
+    source: Option<Source>,
     limit: Option<u32>,
 }
 
@@ -232,12 +247,7 @@ impl Archive {
 
     fn search_files(&mut self, a: FilesArgs) -> Result<Value, String> {
         let vfs = self.vfs()?;
-        let sources = match a.source.as_deref() {
-            None | Some("all") => Vec::new(),
-            Some("files") => vec![Source::Files],
-            Some("bookmarks") => vec![Source::Bookmarks],
-            Some(other) => return Err(format!("unknown source: {other}")),
-        };
+        let sources: Vec<Source> = a.source.into_iter().collect();
         let marks = if sources.is_empty() || sources.contains(&Source::Bookmarks) {
             Bookmarks::open_read_only(&vfs_bookmarks::bookmarks_db_path(&self.index_db))
                 .ok()
@@ -285,11 +295,7 @@ impl Archive {
         let r = s
             .retrieve(&Query::Text(a.query), &filters, k, 0)
             .map_err(|e| format!("the search failed: {e}"))?;
-        let meaning = match r.meaning {
-            MeaningUse::Off => "off",
-            MeaningUse::Used => "used",
-            MeaningUse::Unavailable => "unavailable",
-        };
+        let meaning = serde_json::to_value(r.meaning).unwrap_or(Value::Null);
         let documents: Vec<Value> = r.hits.iter().map(document).collect();
         Ok(json!({
             "meaning": meaning,

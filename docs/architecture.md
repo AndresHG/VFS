@@ -65,7 +65,12 @@ search and chat a searcher with its ranker; a finished content run tells it to e
 Before the update's installer starts, on both platforms, the app stops the content run (its
 worker gets 5 s, then is killed) and search by meaning; the indexer is stopped as VFS-21 R8 says.
 
-The app is one process. The core opens these SQLite connections to the same file
+The app is one process. Started with `--mcp`, the same executable serves instead the read-only
+MCP server of `crates/vfs-mcp` on stdin and stdout, with no window and no Tauri runtime: it
+opens the indexes with `Vfs::open_read_only` (no session marker, every write refused) beside a
+running app (VFS-54, [`mcp.md`](mcp.md)).
+
+The core opens these SQLite connections to the same file
 (`core/lib.rs`, `core/db.rs`):
 
 | Connection | Opened by | Page cache | Use |
