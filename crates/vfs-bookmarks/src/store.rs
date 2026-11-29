@@ -104,6 +104,21 @@ fn open_conn(path: &Path) -> Result<Connection> {
 }
 
 impl Store {
+    /// Opens an existing store for reading only (`query_only`), beside an app that may be
+    /// refreshing it (VFS-54 R4). `None` when there is no store.
+    pub fn open_read_only(path: &Path) -> Result<Option<Store>> {
+        if !path.exists() {
+            return Ok(None);
+        }
+        let conn = Connection::open_with_flags(
+            path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        conn.execute_batch("PRAGMA query_only=1;")?;
+        Ok(Some(Store { conn }))
+    }
+
     pub fn open(path: &Path) -> Result<Store> {
         match open_conn(path) {
             Ok(conn) => Ok(Store { conn }),

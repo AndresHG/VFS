@@ -148,6 +148,8 @@ pub struct Bookmarks {
     state: Mutex<State>,
     /// Held while a refresh runs; a second refresh meanwhile does nothing.
     refreshing: Mutex<()>,
+    /// Opened by [`Bookmarks::open_read_only`]: refreshes and switch changes fail.
+    read_only: bool,
 }
 
 impl Bookmarks {
@@ -176,7 +178,38 @@ impl Bookmarks {
             work_dir,
             state: Mutex::new(state),
             refreshing: Mutex::new(()),
+            read_only: false,
         })
+    }
+
+    /// The stored bookmarks of `db_path` for searching only (VFS-54 R4): no copy is deleted,
+    /// no schema is written, and a refresh or a switch change fails. `None` when there is no
+    /// store yet.
+    pub fn open_read_only(db_path: &Path) -> Result<Option<Bookmarks>> {
+        let Some(store) = Store::open_read_only(db_path)? else {
+            return Ok(None);
+        };
+        let mut state = State {
+            store,
+            entries: Vec::new(),
+            read_state: HashMap::new(),
+            outcomes: HashMap::new(),
+        };
+        state.reload()?;
+        Ok(Some(Bookmarks {
+            locators: Locators::default(),
+            work_dir: PathBuf::new(),
+            state: Mutex::new(state),
+            refreshing: Mutex::new(()),
+            read_only: true,
+        }))
+    }
+
+    fn writable(&self) -> Result<()> {
+        if self.read_only {
+            return Err(Error::Unavailable("bookmarks opened read-only".into()));
+        }
+        Ok(())
     }
 
     /// At least one browser's switch is on.
@@ -194,6 +227,7 @@ impl Bookmarks {
     /// (VFS-6 R8, VFS-44 R9); on does not read by itself: call [`Bookmarks::refresh`] (the
     /// app does it on a background thread).
     pub fn set_browser_enabled(&self, browser: Browser, on: bool) -> Result<BookmarkStatus> {
+        self.writable()?;
         let mut st = lock(&self.state);
         st.store.set_enabled(browser, on)?;
         if !on {
@@ -252,6 +286,7 @@ impl Bookmarks {
     /// read (VFS-6 R2, VFS-44 R4), and forgets profiles no longer found. Does nothing while
     /// every switch is off or another refresh runs.
     pub fn refresh(&self) -> Result<BookmarkStatus> {
+        self.writable()?;
         let Ok(_running) = self.refreshing.try_lock() else {
             return Ok(self.status());
         };

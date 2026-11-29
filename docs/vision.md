@@ -104,8 +104,8 @@ Each source is read-only, optional and selectable, like browser bookmarks (VFS-6
   the user configured (Anthropic, OpenAI or another provider), which is pluggable.
   Options, costs and the phased plan:
   [`docs/research/content-vector-rag.md`](research/content-vector-rag.md).
-- A connector (MCP server) that lets the AI app the user already has (Claude Desktop, ChatGPT)
-  query VFS's index, as some Zotero plugins do: a later line, after the built-in questions.
+- A connector (MCP server) that lets the AI app the user already has query VFS's index, as some
+  Zotero plugins do: built in VFS-54 ([`mcp.md`](mcp.md)).
 
 ## Out of scope (still)
 
@@ -130,8 +130,8 @@ have and want to find is VFS; what happens today and what you learn or do is the
 | Actions (tickets, drafts, tasks) | Never writes | Owns it, behind a preview |
 | Knowledge graph, memory, learned facts, notes | Does not build them | Owns them |
 
-A local read-only MCP server, so the copilot (or the user's AI app) can search the archive,
-is proposed for 0.8 and waits on the owner ([roadmap](roadmap.md), D2). VFS querying the
+A local read-only MCP server lets the copilot (or the user's AI app) search the archive and
+read cited passages (VFS-54, [`mcp.md`](mcp.md)). VFS querying the
 copilot's knowledge through the copilot's own MCP server is not planned. Neither project depends on the other's code.
 
 ## Open questions

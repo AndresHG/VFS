@@ -7795,11 +7795,25 @@ dependencies = [
  "vfs-content",
  "vfs-core",
  "vfs-desktop",
+ "vfs-mcp",
  "vfs-semantic",
  "webview2-com",
  "windows-core",
  "windows-sys 0.61.2",
  "zip 2.6.1",
+]
+
+[[package]]
+name = "vfs-mcp"
+version = "0.5.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
+ "vfs-bookmarks",
+ "vfs-content",
+ "vfs-core",
+ "vfs-semantic",
 ]
 
 [[package]]

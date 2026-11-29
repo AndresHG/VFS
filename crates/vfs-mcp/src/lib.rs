@@ -1,0 +1,174 @@
+//! A local, read-only MCP server over VFS's indexes (VFS-54): JSON-RPC 2.0, one message per
+//! line on stdin and stdout (R1). The app's own executable serves it when started with
+//! `--mcp` ([`run`], R12). It answers `initialize`, `ping`, `tools/list` and
+//! `tools/call`; between requests it only waits on its input (R2). The tools live in
+//! [`tools`]; everything they read is opened read-only (R4).
+
+pub mod tools;
+
+use std::io::{BufRead, Write};
+use std::path::{Path, PathBuf};
+
+use serde_json::{json, Value};
+
+pub use tools::Archive;
+
+/// The name clients show for this server.
+pub const SERVER_NAME: &str = "vfs";
+
+/// Protocol versions this server speaks, newest first; an unknown one gets the newest.
+pub const PROTOCOL_VERSIONS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+
+/// The app's identifier: its local data folder is named after it (`tauri.conf.json`).
+const APP_ID: &str = "app.vfs.desktop";
+
+const INSTRUCTIONS: &str = "Read-only access to the user's local VFS archive: files and \
+bookmarks by name and folder, documents by content and meaning, the text of cited passages, \
+and related documents. Cite each item by the path or address the tools return. Call \
+index_status first to see which tools can answer.";
+
+/// The app's local data folder (R3): where `index.db` and its stores live.
+pub fn default_data_dir() -> Option<PathBuf> {
+    let home = || std::env::var_os("HOME").map(PathBuf::from);
+    let base = if cfg!(windows) {
+        std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
+    } else if cfg!(target_os = "macos") {
+        home().map(|h| h.join("Library").join("Application Support"))
+    } else {
+        std::env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .or_else(|| home().map(|h| h.join(".local").join("share")))
+    };
+    base.map(|b| b.join(APP_ID))
+}
+
+/// One server: the archive it reads and the protocol state.
+pub struct Server {
+    archive: Archive,
+}
+
+impl Server {
+    pub fn new(data_dir: &Path) -> Server {
+        Server {
+            archive: Archive::new(data_dir),
+        }
+    }
+
+    /// Answers one line; `None` for a notification or a response, which get no answer.
+    pub fn handle_line(&mut self, line: &str) -> Option<Value> {
+        let msg: Value = match serde_json::from_str(line) {
+            Ok(v) => v,
+            Err(e) => return Some(error(Value::Null, -32700, &format!("parse error: {e}"))),
+        };
+        let Some(obj) = msg.as_object() else {
+            return Some(error(Value::Null, -32600, "expected one JSON-RPC object"));
+        };
+        let method = obj.get("method").and_then(Value::as_str);
+        let id = obj.get("id").cloned();
+        match (method, id) {
+            // A notification (`notifications/initialized`, cancellations): nothing to say.
+            (Some(_), None) => None,
+            (Some(m), Some(id)) => {
+                let params = obj.get("params").cloned().unwrap_or(Value::Null);
+                Some(match self.request(m, &params) {
+                    Ok(result) => json!({"jsonrpc": "2.0", "id": id, "result": result}),
+                    Err((code, message)) => error(id, code, &message),
+                })
+            }
+            // A response to a request we never send.
+            (None, _) => None,
+        }
+    }
+
+    fn request(&mut self, method: &str, params: &Value) -> Result<Value, (i64, String)> {
+        match method {
+            "initialize" => {
+                let asked = params.get("protocolVersion").and_then(Value::as_str);
+                let version = asked
+                    .filter(|v| PROTOCOL_VERSIONS.contains(v))
+                    .unwrap_or(PROTOCOL_VERSIONS[0]);
+                Ok(json!({
+                    "protocolVersion": version,
+                    "capabilities": {"tools": {"listChanged": false}},
+                    "serverInfo": {"name": SERVER_NAME, "version": env!("CARGO_PKG_VERSION")},
+                    "instructions": INSTRUCTIONS,
+                }))
+            }
+            "ping" => Ok(json!({})),
+            "tools/list" => Ok(json!({"tools": tools::definitions()})),
+            "tools/call" => {
+                let name = params
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .ok_or((-32602, "tools/call needs a tool name".to_string()))?;
+                let args = params.get("arguments").cloned().unwrap_or(json!({}));
+                let outcome = self
+                    .archive
+                    .call(name, &args)
+                    .ok_or((-32602, format!("unknown tool: {name}")))?;
+                Ok(match outcome {
+                    Ok(v) => json!({"content": [{"type": "text", "text": v.to_string()}]}),
+                    // R11: a tool that cannot answer says why, and the server goes on.
+                    Err(why) => {
+                        json!({"content": [{"type": "text", "text": why}], "isError": true})
+                    }
+                })
+            }
+            _ => Err((-32601, format!("method not found: {method}"))),
+        }
+    }
+}
+
+fn error(id: Value, code: i64, message: &str) -> Value {
+    json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}})
+}
+
+/// Serves `input` until it closes (R1): one answer line per request, flushed at once.
+pub fn serve(
+    server: &mut Server,
+    input: impl BufRead,
+    mut output: impl Write,
+) -> std::io::Result<()> {
+    for line in input.lines() {
+        let line = line?;
+        if line.trim().is_empty() {
+            continue;
+        }
+        if let Some(answer) = server.handle_line(&line) {
+            writeln!(output, "{answer}")?;
+            output.flush()?;
+        }
+    }
+    Ok(())
+}
+
+/// The server's command line, `[--data-dir <dir>]`, served on this process's stdin and
+/// stdout until its input closes; returns the exit code. The app calls it for `--mcp`.
+pub fn run(mut args: impl Iterator<Item = String>) -> i32 {
+    let mut data_dir: Option<PathBuf> = None;
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--data-dir" => data_dir = args.next().map(PathBuf::from),
+            _ => {
+                eprintln!("usage: --mcp [--data-dir <dir>]");
+                return 2;
+            }
+        }
+    }
+    let Some(data_dir) = data_dir.or_else(default_data_dir) else {
+        eprintln!("vfs mcp: no data folder found; pass --data-dir");
+        return 2;
+    };
+    let mut server = Server::new(&data_dir);
+    match serve(
+        &mut server,
+        std::io::stdin().lock(),
+        std::io::stdout().lock(),
+    ) {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("vfs mcp: {e}");
+            1
+        }
+    }
+}

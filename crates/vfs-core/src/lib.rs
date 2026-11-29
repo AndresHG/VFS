@@ -74,6 +74,8 @@ struct Inner {
     indexer: Mutex<Option<IndexerHandle>>,
     /// Open session marker; dropped by `shutdown` or with the last clone (clean shutdown).
     session: Mutex<Option<db::Session>>,
+    /// Opened by [`Vfs::open_read_only`]: every write and the indexer fail (VFS-54 R4).
+    read_only: bool,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -108,8 +110,42 @@ impl Vfs {
                 waiting: Arc::new(AtomicU64::new(0)),
                 indexer: Mutex::new(None),
                 session: Mutex::new(Some(session)),
+                read_only: false,
             }),
         })
+    }
+
+    /// Opens an existing index for reading only, beside an app that may be writing it
+    /// (VFS-54 R4): no session marker, no integrity check or recovery, no migration and no
+    /// root backup. Every call that writes, and starting the indexer, fails with
+    /// `Unavailable`. Starts no thread.
+    pub fn open_read_only(db_path: &Path, config: SearchConfig) -> Result<Vfs> {
+        db::limit_sqlite_heap();
+        let reader = db::open_ro(db_path)?;
+        let search_conn = db::open_ro(db_path)?;
+        let search_interrupt = search_conn.get_interrupt_handle();
+        Ok(Vfs {
+            inner: Arc::new(Inner {
+                db_path: db_path.to_path_buf(),
+                config,
+                reader: Mutex::new(reader),
+                searcher: Mutex::new((search_conn, SearchState::default())),
+                search_interrupt,
+                searches: Arc::new(AtomicU64::new(0)),
+                waiting: Arc::new(AtomicU64::new(0)),
+                indexer: Mutex::new(None),
+                session: Mutex::new(None),
+                read_only: true,
+            }),
+        })
+    }
+
+    /// A write connection, refused on a read-only handle (VFS-54 R4).
+    fn open_rw(&self) -> Result<Connection> {
+        if self.inner.read_only {
+            return Err(Error::Unavailable("index opened read-only".into()));
+        }
+        db::open_rw(&self.inner.db_path)
     }
 
     /// Root changes are committed; a failed backup only weakens recovery (VFS-23 AC-1).
@@ -139,7 +175,7 @@ impl Vfs {
     /// it are taken in (VFS-31 R2).
     pub fn add_root(&self, path: &Path) -> Result<Root> {
         let started = std::time::Instant::now();
-        let mut conn = db::open_rw(&self.inner.db_path)?;
+        let mut conn = self.open_rw()?;
         let (root, taken) = roots::add_root(&mut conn, path)?;
         self.backup_roots(&conn);
         self.notify_roots_changed();
@@ -151,7 +187,7 @@ impl Vfs {
     /// and then sends a progress snapshot without it (VFS-31 R1).
     pub fn remove_root(&self, root_id: i64) -> Result<()> {
         let started = std::time::Instant::now();
-        let mut conn = db::open_rw(&self.inner.db_path)?;
+        let mut conn = self.open_rw()?;
         roots::remove_root(&mut conn, root_id)?;
         self.backup_roots(&conn);
         self.notify_roots_changed();
@@ -163,7 +199,7 @@ impl Vfs {
     /// the running indexer leaves it at once. `NotFound` for an unknown root or one being
     /// removed.
     pub fn set_root_paused(&self, root_id: i64, paused: bool) -> Result<()> {
-        let conn = db::open_rw(&self.inner.db_path)?;
+        let conn = self.open_rw()?;
         roots::set_root_paused(&conn, root_id, paused)?;
         if let Some(h) = lock(&self.inner.indexer).as_ref() {
             h.root_paused(root_id, paused);
@@ -263,6 +299,9 @@ impl Vfs {
         sink: Arc<dyn ProgressSink>,
         options: IndexerOptions,
     ) -> Result<()> {
+        if self.inner.read_only {
+            return Err(Error::Unavailable("index opened read-only".into()));
+        }
         let mut slot = lock(&self.inner.indexer);
         if slot.is_none() {
             *slot = Some(IndexerHandle::spawn(
@@ -295,7 +334,7 @@ impl Vfs {
     /// Turns «Incluir carpetas del sistema y de programas» on or off and, when it changes,
     /// queues a full walk of every root so the index follows (VFS-33 R8).
     pub fn set_include_all_folders(&self, on: bool) -> Result<()> {
-        let conn = db::open_rw(&self.inner.db_path)?;
+        let conn = self.open_rw()?;
         if indexer::include_all(&conn)? == on {
             return Ok(());
         }
@@ -319,7 +358,7 @@ impl Vfs {
     /// files in the background with no walk (VFS-34 R2, R4). Returns the list.
     pub fn add_file_exclusion(&self, pattern: &str) -> Result<Vec<String>> {
         // Read, change and store the list in one write transaction (CLAUDE.md, VFS-2 D18).
-        let mut conn = db::open_rw(&self.inner.db_path)?;
+        let mut conn = self.open_rw()?;
         let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         indexer::patterns::add(&tx, pattern)?;
         let list = indexer::patterns::list(&tx)?;
@@ -335,7 +374,7 @@ impl Vfs {
     /// the files it hid are found again (VFS-34 R5). Returns the list.
     pub fn remove_file_exclusion(&self, pattern: &str) -> Result<Vec<String>> {
         // Read, change and store the list in one write transaction (CLAUDE.md, VFS-2 D18).
-        let mut conn = db::open_rw(&self.inner.db_path)?;
+        let mut conn = self.open_rw()?;
         let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let removed = indexer::patterns::remove(&tx, pattern)?;
         let list = indexer::patterns::list(&tx)?;
@@ -351,7 +390,7 @@ impl Vfs {
     /// (VFS-34 R5, R7). Returns the list.
     pub fn reset_file_exclusions(&self) -> Result<Vec<String>> {
         // Read, change and store the list in one write transaction (CLAUDE.md, VFS-2 D18).
-        let mut conn = db::open_rw(&self.inner.db_path)?;
+        let mut conn = self.open_rw()?;
         let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         indexer::patterns::reset(&tx)?;
         let list = indexer::patterns::list(&tx)?;
@@ -369,7 +408,7 @@ impl Vfs {
     /// Stores the content size limit, which the next content run reads (VFS-34 R6, VFS-2
     /// R21). The name index has no size limit (D1).
     pub fn set_content_max_mb(&self, mb: u64) -> Result<()> {
-        content::set_content_max_mb(&db::open_rw(&self.inner.db_path)?, mb)
+        content::set_content_max_mb(&self.open_rw()?, mb)
     }
 
     /// Queues a full walk of every root when the indexer runs; without it, the stale stamps
@@ -413,14 +452,14 @@ impl Vfs {
     /// Foreground variant for the CLI and tests: processes pending directories on the calling
     /// thread until none is left or `cancel` is set. No watcher, no priority change.
     pub fn scan_to_completion(&self, cancel: &AtomicBool) -> Result<ScanSummary> {
-        let mut conn = db::open_rw(&self.inner.db_path)?;
+        let mut conn = self.open_rw()?;
         indexer::scan_to_completion(&mut conn, cancel)
     }
 
     /// Marks the directories containing `paths` for a shallow re-list (what the watcher does)
     /// and wakes the running indexer to do it now.
     pub fn mark_dirty(&self, paths: &[PathBuf]) -> Result<()> {
-        let mut conn = db::open_rw(&self.inner.db_path)?;
+        let mut conn = self.open_rw()?;
         indexer::mark_dirty(&mut conn, paths)?;
         if let Some(h) = lock(&self.inner.indexer).as_ref() {
             h.wake();
@@ -838,6 +877,27 @@ mod tests {
             .unwrap();
         assert_eq!(keys, 0, "the pause key went with the root");
         vfs.shutdown();
+    }
+
+    /// VFS-54 AC-2: a read-only handle leaves no session marker and refuses every write,
+    /// so the index keeps its roots.
+    #[test]
+    fn a_read_only_handle_writes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("index.db");
+        let root = dir.path().join("datos");
+        std::fs::create_dir(&root).unwrap();
+        Vfs::open(&path).unwrap().shutdown();
+
+        let vfs = Vfs::open_read_only(&path, SearchConfig::default()).unwrap();
+        assert!(!db::session_dir(&path).exists(), "no session marker");
+        assert!(matches!(vfs.add_root(&root), Err(Error::Unavailable(_))));
+        assert!(matches!(
+            vfs.set_include_all_folders(true),
+            Err(Error::Unavailable(_))
+        ));
+        assert!(vfs.list_roots().unwrap().is_empty());
+        assert!(!vfs.include_all_folders().unwrap());
     }
 
     /// The facade is shareable across threads (Tauri state, indexer callbacks).

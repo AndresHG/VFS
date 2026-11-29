@@ -1,0 +1,482 @@
+//! The five tools (VFS-54 R6–R10) over the app's indexes in one data folder. Every index is
+//! opened read-only (R4) and only when a tool needs it; each switch of the app is read on
+//! each call (R5), so turning content, meaning or bookmarks off in the app takes effect at
+//! the next call. A tool that cannot answer returns a plain-words error (R11).
+
+use std::path::{Path, PathBuf};
+
+use serde::Deserialize;
+use serde_json::{json, Value};
+use vfs_bookmarks::{Bookmarks, Source, SourceHit, SourceOptions};
+use vfs_content::{ContentHit, MeaningUse, Query, Searcher};
+use vfs_core::{FileKind, Scope, SearchConfig, SearchFilters, SearchQuery, Vfs};
+use vfs_semantic::client::{WorkerConfig, DEFAULT_MEM_CAP};
+use vfs_semantic::search::{MeaningConfig, MeaningIndex, IDLE_RELEASE, QUERY_TIMEOUT};
+use vfs_semantic::{install, service, LOCAL_MODEL};
+
+/// Index file name inside the data folder (the app's `INDEX_FILE`).
+const INDEX_FILE: &str = "index.db";
+/// Most hits `search_files` returns (R6).
+const MAX_FILE_HITS: u32 = 50;
+/// Most documents `search_documents` returns (R7).
+const MAX_DOCUMENTS: u32 = 20;
+/// Passages shown per document hit: enough to cite, few enough to keep answers short.
+const PASSAGES_PER_DOC: usize = 3;
+/// Chunks `read_passage` may join on each side of the asked one (R8).
+const MAX_NEIGHBOURS: u32 = 2;
+
+const NO_INDEX: &str = "VFS has no index here yet: open VFS and add a folder to search.";
+const CONTENT_OFF: &str = "Search inside documents is off in VFS (Ajustes).";
+const MEANING_OFF: &str = "Search by meaning is off in VFS, or its vectors are not ready yet.";
+
+/// The tools' descriptions and input schemas, as `tools/list` returns them.
+pub fn definitions() -> Value {
+    let kinds = json!({
+        "type": "array",
+        "items": {"type": "string", "enum": ["document", "photo", "video", "audio", "other", "folder"]},
+        "description": "Only these kinds; empty or missing means every kind."
+    });
+    let folder = json!({"type": "string", "description": "Absolute folder path: only items inside it, at any depth."});
+    let read_only = json!({"readOnlyHint": true, "openWorldHint": false});
+    json!([
+        {
+            "name": "search_files",
+            "title": "Search files and bookmarks",
+            "description": "Find files, folders and browser bookmarks by name and folder path, tolerant of typos and accents. Returns each item's absolute path (or a bookmark's address).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Words of the name or path; quotes keep a phrase."},
+                    "kinds": kinds,
+                    "folder": folder,
+                    "names_only": {"type": "boolean", "description": "Match names only, not folder paths."},
+                    "source": {"type": "string", "enum": ["all", "files", "bookmarks"], "description": "Default all."},
+                    "limit": {"type": "integer", "minimum": 1, "maximum": MAX_FILE_HITS, "description": "Default 20."}
+                },
+                "required": ["query"]
+            },
+            "annotations": read_only
+        },
+        {
+            "name": "search_documents",
+            "title": "Search inside documents",
+            "description": "Find documents by what they say: their words (BM25), fused with search by meaning when it is on in VFS. Returns each document's path, title and best passages (file_id and ordinal for read_passage).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Words or a question; quotes keep a phrase."},
+                    "kinds": kinds,
+                    "folder": folder,
+                    "limit": {"type": "integer", "minimum": 1, "maximum": MAX_DOCUMENTS, "description": "Default 8."}
+                },
+                "required": ["query"]
+            },
+            "annotations": read_only
+        },
+        {
+            "name": "read_passage",
+            "title": "Read a passage",
+            "description": "The text of one passage of a document (file_id and ordinal from search_documents or related_documents), with up to 2 neighbouring passages on each side, its path and pages.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "file_id": {"type": "integer"},
+                    "ordinal": {"type": "integer", "minimum": 0},
+                    "before": {"type": "integer", "minimum": 0, "maximum": MAX_NEIGHBOURS, "description": "Default 1."},
+                    "after": {"type": "integer", "minimum": 0, "maximum": MAX_NEIGHBOURS, "description": "Default 1."}
+                },
+                "required": ["file_id", "ordinal"]
+            },
+            "annotations": read_only
+        },
+        {
+            "name": "related_documents",
+            "title": "Related documents",
+            "description": "Up to 5 documents about the same subject as a document (by meaning), each with its path, similarity and closest passage. Needs search by meaning on in VFS.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "file_id": {"type": "integer"},
+                    "limit": {"type": "integer", "minimum": 1, "maximum": vfs_semantic::related::MAX_RELATED, "description": "Default 5."}
+                },
+                "required": ["file_id"]
+            },
+            "annotations": read_only
+        },
+        {
+            "name": "index_status",
+            "title": "Index status",
+            "description": "The indexed folders and file count, and whether search inside documents, search by meaning and bookmarks are on.",
+            "inputSchema": {"type": "object", "properties": {}},
+            "annotations": read_only
+        }
+    ])
+}
+
+/// The app's indexes in one data folder, opened on demand and read-only.
+pub struct Archive {
+    data_dir: PathBuf,
+    index_db: PathBuf,
+    /// The name index, kept open between calls; dropped after an error so the next call
+    /// reopens it (the app may have rebuilt the index).
+    vfs: Option<Vfs>,
+    /// The ranker by meaning: created on the first search by meaning, holding the model only
+    /// until VFS-29's idle release (R2).
+    meaning: Option<MeaningIndex>,
+}
+
+#[derive(Deserialize)]
+struct FilesArgs {
+    query: String,
+    #[serde(default)]
+    kinds: Vec<FileKind>,
+    folder: Option<String>,
+    #[serde(default)]
+    names_only: bool,
+    source: Option<String>,
+    limit: Option<u32>,
+}
+
+#[derive(Deserialize)]
+struct DocumentsArgs {
+    query: String,
+    #[serde(default)]
+    kinds: Vec<FileKind>,
+    folder: Option<String>,
+    limit: Option<u32>,
+}
+
+#[derive(Deserialize)]
+struct PassageArgs {
+    file_id: i64,
+    ordinal: u32,
+    before: Option<u32>,
+    after: Option<u32>,
+}
+
+#[derive(Deserialize)]
+struct RelatedArgs {
+    file_id: i64,
+    limit: Option<usize>,
+}
+
+fn parse<T: for<'de> Deserialize<'de>>(args: &Value) -> Result<T, String> {
+    serde_json::from_value(args.clone()).map_err(|e| format!("invalid arguments: {e}"))
+}
+
+impl Archive {
+    pub fn new(data_dir: &Path) -> Archive {
+        Archive {
+            data_dir: data_dir.to_path_buf(),
+            index_db: data_dir.join(INDEX_FILE),
+            vfs: None,
+            meaning: None,
+        }
+    }
+
+    /// Runs tool `name`; `None` for an unknown tool.
+    pub fn call(&mut self, name: &str, args: &Value) -> Option<Result<Value, String>> {
+        Some(match name {
+            "search_files" => parse(args).and_then(|a| self.search_files(a)),
+            "search_documents" => parse(args).and_then(|a| self.search_documents(a)),
+            "read_passage" => parse(args).and_then(|a| self.read_passage(a)),
+            "related_documents" => parse(args).and_then(|a| self.related_documents(a)),
+            "index_status" => self.index_status(),
+            _ => return None,
+        })
+    }
+
+    fn vfs(&mut self) -> Result<Vfs, String> {
+        if let Some(v) = &self.vfs {
+            return Ok(v.clone());
+        }
+        if !self.index_db.exists() {
+            return Err(NO_INDEX.into());
+        }
+        let v = Vfs::open_read_only(&self.index_db, SearchConfig::default())
+            .map_err(|e| format!("the index could not be read: {e}"))?;
+        self.vfs = Some(v.clone());
+        Ok(v)
+    }
+
+    /// Whether search by meaning serves, as in the app (VFS-29 R11): its switch is on and a
+    /// complete vector set exists.
+    fn meaning_serves(&self) -> bool {
+        service::load_settings(&self.data_dir).enabled
+            && vfs_semantic::store::Store::open_ro(&self.index_db)
+                .ok()
+                .flatten()
+                .and_then(|s| s.search_set().ok().flatten())
+                .is_some()
+    }
+
+    /// The content searcher, fused with meaning while it serves (R5, R7).
+    fn searcher(&mut self) -> Result<Searcher, String> {
+        if !self.index_db.exists() {
+            return Err(NO_INDEX.into());
+        }
+        let s = match Searcher::open(&self.index_db) {
+            Ok(s) => s,
+            Err(vfs_content::Error::Off) => return Err(CONTENT_OFF.into()),
+            Err(e) => return Err(format!("the document store could not be read: {e}")),
+        };
+        if !self.meaning_serves() {
+            return Ok(s);
+        }
+        let ranker = self
+            .meaning
+            .get_or_insert_with(|| meaning_index(&self.data_dir, &self.index_db))
+            .clone();
+        Ok(s.with_meaning(std::sync::Arc::new(ranker)))
+    }
+
+    fn search_files(&mut self, a: FilesArgs) -> Result<Value, String> {
+        let vfs = self.vfs()?;
+        let sources = match a.source.as_deref() {
+            None | Some("all") => Vec::new(),
+            Some("files") => vec![Source::Files],
+            Some("bookmarks") => vec![Source::Bookmarks],
+            Some(other) => return Err(format!("unknown source: {other}")),
+        };
+        let marks = if sources.is_empty() || sources.contains(&Source::Bookmarks) {
+            Bookmarks::open_read_only(&vfs_bookmarks::bookmarks_db_path(&self.index_db))
+                .ok()
+                .flatten()
+        } else {
+            None
+        };
+        let query = SearchQuery {
+            text: a.query,
+            filters: SearchFilters {
+                kinds: a.kinds,
+                folder: a.folder,
+                ..SearchFilters::default()
+            },
+            limit: a.limit.unwrap_or(20).clamp(1, MAX_FILE_HITS),
+            offset: 0,
+            sort: Default::default(),
+            scope: if a.names_only {
+                Scope::Names
+            } else {
+                Scope::All
+            },
+        };
+        let options = SourceOptions {
+            sources,
+            ..SourceOptions::default()
+        };
+        let r = vfs_bookmarks::sources::search_sources(&vfs, marks.as_ref(), &query, &options)
+            .map_err(|e| {
+                self.vfs = None;
+                format!("the search failed: {e}")
+            })?;
+        let hits: Vec<Value> = r.hits.iter().map(source_hit).collect();
+        Ok(json!({"total": r.total, "truncated": r.truncated, "hits": hits}))
+    }
+
+    fn search_documents(&mut self, a: DocumentsArgs) -> Result<Value, String> {
+        let s = self.searcher()?;
+        let filters = SearchFilters {
+            kinds: a.kinds,
+            folder: a.folder,
+            ..SearchFilters::default()
+        };
+        let k = a.limit.unwrap_or(8).clamp(1, MAX_DOCUMENTS);
+        let r = s
+            .retrieve(&Query::Text(a.query), &filters, k, 0)
+            .map_err(|e| format!("the search failed: {e}"))?;
+        let meaning = match r.meaning {
+            MeaningUse::Off => "off",
+            MeaningUse::Used => "used",
+            MeaningUse::Unavailable => "unavailable",
+        };
+        let documents: Vec<Value> = r.hits.iter().map(document).collect();
+        Ok(json!({
+            "meaning": meaning,
+            "partial": r.partial,
+            "total": r.total,
+            "documents": documents,
+        }))
+    }
+
+    fn read_passage(&mut self, a: PassageArgs) -> Result<Value, String> {
+        let s = self.searcher()?;
+        let fail = |e: vfs_content::Error| format!("the passage could not be read: {e}");
+        let before = a.before.unwrap_or(1).min(MAX_NEIGHBOURS);
+        let after = a.after.unwrap_or(1).min(MAX_NEIGHBOURS);
+        let doc = s.document(a.file_id, 0).map_err(fail)?;
+        let text = s
+            .passage_text(a.file_id, a.ordinal, before, after)
+            .map_err(fail)?;
+        let (Some(doc), Some(text)) = (doc, text) else {
+            return Err(format!(
+                "no passage {} in document {}",
+                a.ordinal, a.file_id
+            ));
+        };
+        let mut pages: Vec<u32> = s
+            .chunk_pages(a.file_id)
+            .map_err(fail)?
+            .into_iter()
+            .filter(|(o, _)| (text.first_ordinal..=text.last_ordinal).contains(o))
+            .filter_map(|(_, p)| p)
+            .collect();
+        pages.dedup();
+        Ok(json!({
+            "file_id": a.file_id,
+            "path": path_of(&doc.dir, &doc.name),
+            "title": doc.title,
+            "pages": pages,
+            "first_ordinal": text.first_ordinal,
+            "last_ordinal": text.last_ordinal,
+            "text": text.text,
+        }))
+    }
+
+    fn related_documents(&mut self, a: RelatedArgs) -> Result<Value, String> {
+        if !self.meaning_serves() {
+            return Err(MEANING_OFF.into());
+        }
+        let s = self.searcher()?;
+        let n = a
+            .limit
+            .unwrap_or(vfs_semantic::related::MAX_RELATED)
+            .clamp(1, vfs_semantic::related::MAX_RELATED);
+        let related = vfs_semantic::related::related(&self.index_db, a.file_id, n)
+            .map_err(|e| format!("related documents could not be read: {e}"))?;
+        let triples: Vec<(i64, u32, f32)> = related
+            .iter()
+            .map(|r| (r.file_id, r.ordinal, r.score))
+            .collect();
+        let hits = s
+            .related_hits(&triples)
+            .map_err(|e| format!("related documents could not be read: {e}"))?;
+        let documents: Vec<Value> = hits.iter().map(document).collect();
+        Ok(json!({"documents": documents}))
+    }
+
+    fn index_status(&mut self) -> Result<Value, String> {
+        let vfs = self.vfs()?;
+        let fail = |e: vfs_core::Error| format!("the index could not be read: {e}");
+        let roots: Vec<Value> = vfs
+            .list_roots()
+            .map_err(fail)?
+            .iter()
+            .map(|r| json!({"path": r.path, "files": r.files, "paused": r.paused}))
+            .collect();
+        let files = vfs.stats().map_err(fail)?.files;
+        let bookmarks =
+            Bookmarks::open_read_only(&vfs_bookmarks::bookmarks_db_path(&self.index_db))
+                .ok()
+                .flatten()
+                .is_some_and(|b| b.is_enabled());
+        Ok(json!({
+            "roots": roots,
+            "files": files,
+            "content": Searcher::open(&self.index_db).is_ok(),
+            "meaning": self.meaning_serves(),
+            "bookmarks": bookmarks,
+        }))
+    }
+}
+
+/// The query ranker the app builds (VFS-29 R13, R15): the downloaded worker, one thread,
+/// foreground, the query time limit, released after the idle time.
+fn meaning_index(data_dir: &Path, index_db: &Path) -> MeaningIndex {
+    let model_dir = service::model_dir(data_dir);
+    let worker = WorkerConfig {
+        program: model_dir.join(install::worker_file()),
+        args: Vec::new(),
+        model_dir,
+        model: LOCAL_MODEL,
+        threads: 1,
+        foreground: true,
+        mem_cap: DEFAULT_MEM_CAP,
+        timeout: QUERY_TIMEOUT,
+    };
+    MeaningIndex::new(
+        index_db.to_path_buf(),
+        MeaningConfig {
+            worker,
+            idle: IDLE_RELEASE,
+        },
+    )
+}
+
+fn path_of(dir: &str, name: &str) -> String {
+    Path::new(dir).join(name).to_string_lossy().into_owned()
+}
+
+fn kind_name(kind: FileKind) -> Value {
+    serde_json::to_value(kind).unwrap_or(Value::Null)
+}
+
+fn source_hit(hit: &SourceHit) -> Value {
+    match hit {
+        SourceHit::Files(h) => json!({
+            "type": if h.is_dir { "folder" } else { "file" },
+            "path": path_of(&h.dir, &h.name),
+            "kind": kind_name(h.kind),
+            "size": h.size,
+            "modified": date(h.modified),
+            "cloud_only": h.cloud_only,
+        }),
+        SourceHit::Bookmarks(b) => json!({
+            "type": if b.is_folder { "bookmark_folder" } else { "bookmark" },
+            "title": b.title,
+            "url": b.url,
+            "folder": b.folder.join(" / "),
+            "browser": b.browser,
+            "added": date(b.added),
+        }),
+    }
+}
+
+fn document(h: &ContentHit) -> Value {
+    let passages: Vec<Value> = h
+        .passages
+        .iter()
+        .take(PASSAGES_PER_DOC)
+        .map(|p| json!({"ordinal": p.ordinal, "page": p.page, "snippet": p.snippet}))
+        .collect();
+    json!({
+        "file_id": h.id,
+        "path": path_of(&h.dir, &h.name),
+        "title": h.title,
+        "authors": h.authors,
+        "modified": date(h.modified),
+        "score": h.score,
+        "by_meaning": h.by_meaning,
+        "passages": passages,
+    })
+}
+
+/// A Unix time as a UTC calendar date, `YYYY-MM-DD`; `None` for an unknown date (0 or
+/// negative). Civil-from-days, H. Hinnant's algorithm.
+fn date(unix: i64) -> Option<String> {
+    if unix <= 0 {
+        return None;
+    }
+    let z = unix.div_euclid(86_400) + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    Some(format!("{y:04}-{m:02}-{d:02}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::date;
+
+    #[test]
+    fn dates_are_utc_calendar_days() {
+        assert_eq!(date(0), None);
+        assert_eq!(date(951_782_400).as_deref(), Some("2000-02-29"));
+        assert_eq!(date(1_796_000_000).as_deref(), Some("2026-11-30"));
+    }
+}

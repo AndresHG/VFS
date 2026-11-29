@@ -36,6 +36,7 @@ vfs-content = { path = "../../../crates/vfs-content", default-features = false }
 vfs-ai = { path = "../../../crates/vfs-ai" }
 # VFS-29: search by meaning, without the embedder: ONNX Runtime stays in the vfs-embed worker.
 vfs-semantic = { path = "../../../crates/vfs-semantic" }
+vfs-mcp = { path = "../../../crates/vfs-mcp" }
 # VFS-29 D21: the model download, through the reqwest and rustls already in the binary.
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "rustls-no-provider", "system-proxy"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }

@@ -31,6 +31,20 @@ pub fn write_doc(index_db: &Path, file_id: i64, text: &str) -> Result<()> {
     Ok(())
 }
 
+/// [`write_doc`], and the document's words in the full-text index as the indexer stores
+/// them, so `retrieve` finds it by its words too.
+pub fn write_searchable_doc(index_db: &Path, file_id: i64, text: &str) -> Result<()> {
+    write_doc(index_db, file_id, text)?;
+    let conn = store::open_or_create(index_db)?;
+    let keys = crate::analyze::Analyzer::default().index_text(text);
+    conn.execute("DELETE FROM content_fts WHERE rowid = ?1", [file_id])?;
+    conn.execute(
+        "INSERT INTO content_fts(rowid, title, body) VALUES (?1, '', ?2)",
+        rusqlite::params![file_id, keys],
+    )?;
+    Ok(())
+}
+
 /// Removes document `file_id` and its chunks.
 pub fn remove_doc(index_db: &Path, file_id: i64) -> Result<()> {
     let conn = store::open_or_create(index_db)?;
