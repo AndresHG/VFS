@@ -127,8 +127,9 @@ is silent on success or when Rust is not installed. Hooks fail open.
 
 ## Code
 
-- Check whether a function exists before writing one (`grep` first); check signatures before
-  calling.
+- Reuse before writing: `grep` for a function or module that does the job and use it, or
+  generalize it to serve both callers, never a copy. Next, a mature, widely used library over
+  our own; own code only with a stated, measured reason (rubric R13). Check signatures first.
 - A SQLite transaction that reads before it writes a database another connection also writes
   starts `Immediate`: SQLite never waits to upgrade a read to a write, so the other writer
   fails it with "database is locked" (VFS-2 D18).
