@@ -56,8 +56,14 @@ from; they are stack-agnostic.
   dispatched on the branch (`gh workflow run e2e.yml --ref <branch>`): e2e does not run on
   pull requests (VFS-42: the journey still waited for content under «Todo»).
 
+- **R13. Reuse before writing.** New code does not duplicate logic an existing function or
+  module already covers: it calls it, or generalizes it to serve both callers. Hand-rolled
+  code for a job a mature, widely used library does well (parsers, formats, protocols,
+  algorithms) needs a stated reason in the PR, normally a measurement on the target; a new
+  dependency is an established one, not a little-adopted single-author package (owner's
+  standing instruction: reuse our code and the state of the art, never reinvent).
+
 ## Worth flagging — not blocking
 
-- Duplicated logic that an existing function or module already covers.
 - Error handling for impossible cases, speculative configuration, abstractions with one caller.
 - Changes outside the spec's scope.
