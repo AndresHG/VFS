@@ -426,8 +426,16 @@ fn is_damage(e: &Error) -> bool {
     )
 }
 
+/// A plain SQLite error (not busy, locked or I/O) from the check itself is damage too: an
+/// FTS5 table whose config or structure page was torn fails its integrity hook with
+/// "invalid fts5 file format" instead of reporting "corrupt" (VFS-3 AC-5).
 fn quick_check(conn: &Connection) -> Result<()> {
-    let verdict: String = conn.query_row("PRAGMA quick_check(1)", [], |r| r.get(0))?;
+    let verdict: String = conn
+        .query_row("PRAGMA quick_check(1)", [], |r| r.get(0))
+        .map_err(|e| match e.sqlite_error_code() {
+            Some(rusqlite::ErrorCode::Unknown) => corrupt(e.to_string()),
+            _ => e.into(),
+        })?;
     if verdict == "ok" {
         Ok(())
     } else {
@@ -1983,6 +1991,25 @@ mod tests {
         assert_eq!(count(&conn, "SELECT COUNT(*) FROM roots"), 1);
         assert_eq!(count(&conn, "SELECT COUNT(*) FROM files"), 0);
         assert!(!session_dir(&path).exists(), "the stale marker was removed");
+    }
+
+    /// VFS-3 AC-5: a torn write that zeroes an FTS5 config page makes `quick_check` fail with
+    /// a plain SQLite error ("invalid fts5 file format"), not "corrupt"; the open after an
+    /// unclean exit still treats it as damage and rebuilds the index (stress run, 2026-12-06).
+    #[test]
+    fn unreadable_fts_after_unclean_exit_is_recovered() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("index.db");
+        let conn = open_rw(&path).unwrap();
+        conn.execute("UPDATE files_fts_config SET v = 0 WHERE k = 'version'", [])
+            .unwrap();
+        drop(conn);
+        std::fs::create_dir_all(session_dir(&path)).unwrap();
+        let stale = session_dir(&path).join(format!("99999-0.{SESSION_MARKER_EXT}"));
+        std::fs::write(stale, b"").unwrap();
+        let (_conn, recovered) = open_or_recover(&path).unwrap();
+        assert!(recovered);
+        assert!(bad_path(&path).exists());
     }
 
     /// Two sessions on one index (CLI and app): the first to close leaves the other's marker
