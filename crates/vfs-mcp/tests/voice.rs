@@ -131,26 +131,21 @@ fn files_filter_and_sort_by_date() {
 fn documents_filter_by_date() {
     let (_dir, data, _root) = archive();
     let mut server = Server::new(&data);
-    let r = call(
-        &mut server,
-        "search_documents",
-        json!({"query": "presupuesto", "modified_to": "2025-01-01"}),
+    let mut names = |dates: Value| {
+        let mut args = json!({"query": "presupuesto"});
+        args.as_object_mut()
+            .unwrap()
+            .extend(dates.as_object().unwrap().clone());
+        file_names(&call(&mut server, "search_documents", args)["documents"])
+    };
+    assert_eq!(
+        names(json!({"modified_from": "2025-01-01"})),
+        ["presupuesto-2025.txt"]
     );
-    let names: Vec<String> = r["documents"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|d| {
-            d["path"]
-                .as_str()
-                .unwrap()
-                .rsplit(['/', '\\'])
-                .next()
-                .unwrap()
-                .to_owned()
-        })
-        .collect();
-    assert_eq!(names, ["presupuesto-2024.txt"]);
+    assert_eq!(
+        names(json!({"modified_to": "2025-01-01"})),
+        ["presupuesto-2024.txt"]
+    );
 }
 
 /// VFS-55 AC-7: one call returns the folder by name and the document by content.

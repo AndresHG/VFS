@@ -1,4 +1,4 @@
-//! The five tools (VFS-54 R6–R10) over the app's indexes in one data folder. Every index is
+//! The six tools (VFS-54 R6–R10, VFS-55 R10–R11) over the app's indexes in one data folder. Every index is
 //! opened read-only (R4) and only when a tool needs it; each switch of the app is read on
 //! each call (R5), so turning content, meaning or bookmarks off in the app takes effect at
 //! the next call. A tool that cannot answer returns a plain-words error (R11).
