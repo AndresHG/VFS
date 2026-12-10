@@ -3,20 +3,26 @@
 VFS can answer an AI app on the same computer, such as Claude Desktop or the author's other
 project, through the [Model Context Protocol](https://modelcontextprotocol.io). The app starts
 VFS's executable with `--mcp` and talks to it over standard input and output: no network port
-is opened and the VFS window need not be open. Spec: [VFS-54](../specs/vfs-54-mcp-server/spec.md).
+is opened and the VFS window need not be open. Specs: [VFS-54](../specs/vfs-54-mcp-server/spec.md),
+[VFS-55](../specs/vfs-55-ai-scope-mcp/spec.md).
 
 Everything is read-only. The server reads the indexes VFS already built and never opens,
 changes or moves a file. It follows the switches in VFS's Ajustes: documents only while search
 inside documents is on, meaning and related documents only while search by meaning is on,
-bookmarks only for the browsers switched on. What the AI app does with the answers (for
+bookmarks only for the browsers switched on. Document content also follows «Qué puede leer la
+IA» (the file `ai-scope.json` in the data folder): a hidden folder or file type never reaches
+the AI app as a passage or a result of `search_documents` or `related_documents`, while its
+names stay findable with `search_files`. If that file cannot be read, the AI app gets no
+content at all until it is fixed. What the AI app does with the answers (for
 example sending a passage to its cloud model) is up to that app.
 
 ## Tools
 
 | Tool | What it returns |
 |---|---|
-| `search_files` | Files, folders and bookmarks by name and folder path, with each absolute path or address |
-| `search_documents` | Documents by their words, fused with search by meaning when it is on; path, title, passages |
+| `search` | One call for a spoken question: up to 10 files by name and 5 documents by content, each with one passage |
+| `search_files` | Files, folders and bookmarks by name and folder path, with each absolute path or address; `modified_from` / `modified_to` (YYYY-MM-DD) and `sort` (`relevance`, `newest`, `oldest`) |
+| `search_documents` | Documents by their words, fused with search by meaning when it is on; path, title, passages; `modified_from` / `modified_to` |
 | `read_passage` | The text of one passage (and up to two neighbours on each side), with its path and pages |
 | `related_documents` | Up to 5 documents about the same subject as a document |
 | `index_status` | Indexed folders, file count, which of content, meaning and bookmarks are on, `ai_scope` (`all`, `narrowed` or `unreadable`) and `ai_hidden_documents`, the read documents the AI cannot read |
@@ -24,6 +30,11 @@ example sending a passage to its cloud model) is up to that app.
 The content tools (`search_documents`, `read_passage`, `related_documents`) answer only from what
 the AI may read, set in VFS's Ajustes; a hidden document answers as an unknown one. Names stay
 findable with `search_files`.
+
+Dates are the file's modified date, the one Explorer and Finder show; VFS does not read dates
+written inside documents. The server also offers the prompt `answer_from_my_documents`: it
+tells the AI app's model to answer only from VFS's passages and to cite each path, so the
+answer is written by the app's own model and VFS needs no AI key.
 
 ## Setup
 
@@ -55,6 +66,9 @@ Windows (the installer puts VFS in your user's local programs folder):
   }
 }
 ```
+
+A voice copilot or any other MCP client is set up the same way: the command is the
+executable above, the single argument is `--mcp`.
 
 `--data-dir <folder>` points the server at another VFS data folder; by default it reads the
 one the app uses (`~/Library/Application Support/app.vfs.desktop` on macOS,
