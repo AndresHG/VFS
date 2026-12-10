@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use vfs_core::content::ContentState;
 use vfs_core::{fold_key, FileKind, SearchFilters, SearchQuery};
 
+use crate::ai_scope::AiScope;
 use crate::analyze::{Analyzer, Token};
 use crate::protocol::SkipReason;
 use crate::store;
@@ -240,7 +241,7 @@ struct RootRow {
 }
 
 /// Where a folder filter lets hits come from (`rel = None`: the whole root).
-struct Scope {
+pub(crate) struct Scope {
     root_id: i64,
     rel: Option<String>,
 }
@@ -248,7 +249,7 @@ struct Scope {
 /// Same meaning as name search's folder filter (`vfs-core` `search::resolve_scopes`):
 /// the root the folder lies in plus the directory below it, or every root inside the folder;
 /// compared on folded keys, so case, accents and `\` vs `/` do not matter.
-fn resolve_scopes(conn: &Connection, folder: &str) -> Result<Vec<Scope>> {
+pub(crate) fn resolve_scopes(conn: &Connection, folder: &str) -> Result<Vec<Scope>> {
     let roots: Vec<RootRow> = {
         let mut st = conn.prepare("SELECT id, path, path_key FROM roots")?;
         let rows = st.query_map([], |r| {
@@ -313,10 +314,12 @@ fn resolve_scopes(conn: &Connection, folder: &str) -> Result<Vec<Scope>> {
 }
 
 /// SQL predicate (starting with ` AND`) for the filters, with its parameters; `None` when
-/// the filters exclude every document. Same semantics as name search's `file_clause`.
+/// the filters exclude every document. Same semantics as name search's `file_clause`. `ai`,
+/// when set, also keeps only what the AI may read (VFS-55 R3).
 pub(crate) fn filter_clause(
     conn: &Connection,
     f: &SearchFilters,
+    ai: Option<&crate::ai_scope::AiScope>,
 ) -> Result<Option<(String, Vec<Value>)>> {
     let mut sql = String::new();
     let mut params = Vec::new();
@@ -344,30 +347,42 @@ pub(crate) fn filter_clause(
         if scopes.is_empty() {
             return Ok(None);
         }
-        let mut parts = Vec::new();
-        for s in scopes {
-            match s.rel {
-                // Descendants of `p` are exactly the rel_paths in [p + '/', p + '0').
-                Some(p) => {
-                    parts.push(
-                        "(d.root_id = ? AND (d.rel_path = ? OR (d.rel_path >= ? AND d.rel_path < ?)))",
-                    );
-                    params.extend([
-                        Value::Integer(s.root_id),
-                        Value::Text(p.clone()),
-                        Value::Text(format!("{p}/")),
-                        Value::Text(format!("{p}0")),
-                    ]);
-                }
-                None => {
-                    parts.push("d.root_id = ?");
-                    params.push(Value::Integer(s.root_id));
-                }
-            }
-        }
-        sql.push_str(&format!(" AND ({})", parts.join(" OR ")));
+        sql.push_str(&format!(" AND {}", scopes_sql(&scopes, &mut params)));
+    }
+    if let Some(ai) = ai {
+        let Some((ai_sql, ai_params)) = crate::ai_scope::scope_clause(conn, ai)? else {
+            return Ok(None);
+        };
+        sql.push_str(&ai_sql);
+        params.extend(ai_params);
     }
     Ok(Some((sql, params)))
+}
+
+/// `(… OR …)`: a document's directory lies in one of `scopes` (non-empty), with its parameters.
+pub(crate) fn scopes_sql(scopes: &[Scope], params: &mut Vec<Value>) -> String {
+    let mut parts = Vec::new();
+    for s in scopes {
+        match &s.rel {
+            // Descendants of `p` are exactly the rel_paths in [p + '/', p + '0').
+            Some(p) => {
+                parts.push(
+                    "(d.root_id = ? AND (d.rel_path = ? OR (d.rel_path >= ? AND d.rel_path < ?)))",
+                );
+                params.extend([
+                    Value::Integer(s.root_id),
+                    Value::Text(p.clone()),
+                    Value::Text(format!("{p}/")),
+                    Value::Text(format!("{p}0")),
+                ]);
+            }
+            None => {
+                parts.push("d.root_id = ?");
+                params.push(Value::Integer(s.root_id));
+            }
+        }
+    }
+    format!("({})", parts.join(" OR "))
 }
 
 /// A content query (VFS-2 R15): the user's text, or a structured query built by a caller
@@ -719,13 +734,25 @@ impl Searcher {
         k: u32,
         offset: u32,
     ) -> Result<ContentResponse> {
+        self.retrieve_in(query, filters, None, k, offset)
+    }
+
+    /// [`Searcher::retrieve`] limited to what the AI may read when `ai` is set (VFS-55 R3).
+    pub fn retrieve_in(
+        &self,
+        query: &Query,
+        filters: &SearchFilters,
+        ai: Option<&AiScope>,
+        k: u32,
+        offset: u32,
+    ) -> Result<ContentResponse> {
         let docs = self.doc_count()?;
         let Some(meaning) = self.meaning.as_deref() else {
-            return retrieve_conn(&self.conn, docs, query, filters, None, k, offset);
+            return retrieve_conn(&self.conn, docs, query, filters, ai, None, k, offset);
         };
         let started = Instant::now();
-        let bm25 = retrieve_conn(&self.conn, docs, query, filters, None, offset + k, 0)?;
-        let mut resp = self.retrieve_fused(meaning, bm25, query, filters, k, offset)?;
+        let bm25 = retrieve_conn(&self.conn, docs, query, filters, ai, None, offset + k, 0)?;
+        let mut resp = self.retrieve_fused(meaning, bm25, query, filters, ai, k, offset)?;
         resp.elapsed_ms = started.elapsed().as_millis() as u64;
         Ok(resp)
     }
@@ -749,6 +776,7 @@ impl Searcher {
             docs,
             query,
             &SearchFilters::default(),
+            None,
             Some(file_id),
             k,
             0,
@@ -830,6 +858,36 @@ impl Searcher {
             query.limit,
             query.offset,
         )
+    }
+
+    /// Whether the AI may read stored document `file_id` under `ai` (VFS-55 R2, R3); `false`
+    /// for an unknown or unread document.
+    pub fn is_visible(&self, file_id: i64, ai: &AiScope) -> Result<bool> {
+        Ok(self
+            .inside_filters_ai(&[file_id], &SearchFilters::default(), Some(ai))?
+            .contains(&file_id))
+    }
+
+    /// `(visible, total)`: read documents the AI may read under `ai`, and all read documents
+    /// (VFS-55 R8, R13).
+    pub fn ai_counts(&self, ai: &AiScope) -> Result<(u64, u64)> {
+        let total = count_indexed(&self.conn)?;
+        let Some((sql, params)) = filter_clause(&self.conn, &SearchFilters::default(), Some(ai))?
+        else {
+            return Ok((0, total));
+        };
+        let visible: i64 = self.conn.query_row(
+            &format!(
+                "SELECT count(*) FROM files f
+                 JOIN c.docs dc ON dc.file_id = f.id AND dc.dir_id = f.dir_id AND dc.name = f.name
+                 JOIN dirs d ON d.id = f.dir_id
+                 WHERE dc.state = {}{sql}",
+                ContentState::Indexed as i64
+            ),
+            rusqlite::params_from_iter(params),
+            |r| r.get(0),
+        )?;
+        Ok((visible.max(0) as u64, total))
     }
 
     /// Chunk `ordinal` of `file_id` joined with up to `before` preceding and `after`
@@ -955,11 +1013,13 @@ pub fn retrieve(
 }
 
 /// `file`, when set, limits the search to that one document (VFS-49 R7).
+#[allow(clippy::too_many_arguments)]
 fn retrieve_conn(
     conn: &Connection,
     docs: u64,
     query: &Query,
     filters: &SearchFilters,
+    ai: Option<&AiScope>,
     file: Option<i64>,
     k: u32,
     offset: u32,
@@ -981,7 +1041,7 @@ fn retrieve_conn(
             ..empty
         });
     }
-    let Some(mut filter) = filter_clause(conn, filters)? else {
+    let Some(mut filter) = filter_clause(conn, filters, ai)? else {
         return Ok(ContentResponse {
             elapsed_ms: started.elapsed().as_millis() as u64,
             ..empty

@@ -566,6 +566,7 @@ export const es = {
     [AiErrorCode.STORAGE]: 'No se pueden guardar los datos de las preguntas en este equipo.',
     [AiErrorCode.CAP_REACHED]: 'Este mes ha llegado a su límite de gasto.',
     [AiErrorCode.NO_STORE]: 'Para preguntar, active antes «Buscar también dentro de los documentos» en Ajustes.',
+    [AiErrorCode.SCOPE_UNREADABLE]: 'No se puede leer qué carpetas puede leer la IA, así que no se usa ningún documento. Revíselo en Ajustes.',
     [AiErrorCode.NO_CHAT]: 'Ese chat se ha borrado. Empiece uno nuevo.',
   },
   // ApiError.code -> text, per action. Unknown codes fall back to `generic`.

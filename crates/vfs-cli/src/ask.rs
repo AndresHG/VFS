@@ -40,6 +40,7 @@ pub fn run(a: AskArgs) -> AnyResult<()> {
     let corpus = LocalCorpus {
         searcher: &searcher,
         vfs: &vfs,
+        ai: &vfs_content::ai_scope::ScopeState::Default,
     };
     let mut db = AiDb::open(a.ai_db)?;
     let opts = AskOptions {

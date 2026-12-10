@@ -38,4 +38,5 @@ test-support = []
 
 [dev-dependencies]
 vfs-ai = { path = ".", features = ["test-support"] }
+vfs-content = { path = "../vfs-content", default-features = false, features = ["test-support"] }
 tempfile.workspace = true

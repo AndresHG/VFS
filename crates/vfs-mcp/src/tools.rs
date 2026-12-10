@@ -5,9 +5,10 @@
 
 use std::path::{Path, PathBuf};
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use vfs_bookmarks::{Bookmarks, Source, SourceHit, SourceOptions};
+use vfs_content::ai_scope::{AiScope, ScopeState};
 use vfs_content::{ContentHit, Query, Searcher};
 use vfs_core::{FileKind, Scope, SearchConfig, SearchFilters, SearchQuery, Vfs};
 use vfs_semantic::client::{WorkerConfig, DEFAULT_MEM_CAP};
@@ -35,6 +36,8 @@ const MAX_NEIGHBOURS: u32 = 2;
 const NO_INDEX: &str = "VFS has no index here yet: open VFS and add a folder to search.";
 const CONTENT_OFF: &str = "Search inside documents is off in VFS (Ajustes).";
 const MEANING_OFF: &str = "Search by meaning is off in VFS, or its vectors are not ready yet.";
+const SCOPE_UNREADABLE: &str =
+    "VFS cannot read the setting of which folders the AI may read, so no document content is shared. Check it in VFS (Ajustes).";
 
 /// The tools' descriptions and input schemas, as `tools/list` returns them.
 pub fn definitions() -> Value {
@@ -128,7 +131,7 @@ pub fn definitions() -> Value {
         {
             "name": INDEX_STATUS,
             "title": "Index status",
-            "description": "The indexed folders and file count, and whether search inside documents, search by meaning and bookmarks are on.",
+            "description": "The indexed folders and file count, whether search inside documents, search by meaning and bookmarks are on, and what the AI may read: ai_scope (all, narrowed or unreadable) and ai_hidden_documents.",
             "inputSchema": {"type": "object", "properties": {}},
             "annotations": read_only
         }
@@ -252,6 +255,15 @@ impl Archive {
         Ok(s.with_meaning(std::sync::Arc::new(ranker)))
     }
 
+    /// What the AI may read (VFS-55 R3, R6, R6a), read on each call: `None` shows everything.
+    fn ai_scope(&self) -> Result<Option<AiScope>, String> {
+        match ScopeState::load(&self.data_dir) {
+            ScopeState::Default => Ok(None),
+            ScopeState::Narrowed(s) => Ok(Some(s)),
+            ScopeState::Unreadable => Err(SCOPE_UNREADABLE.into()),
+        }
+    }
+
     fn search_files(&mut self, a: FilesArgs) -> Result<Value, String> {
         let vfs = self.vfs()?;
         let sources: Vec<Source> = a.source.into_iter().collect();
@@ -299,8 +311,9 @@ impl Archive {
             ..SearchFilters::default()
         };
         let k = a.limit.unwrap_or(8).clamp(1, MAX_DOCUMENTS);
+        let ai = self.ai_scope()?;
         let r = s
-            .retrieve(&Query::Text(a.query), &filters, k, 0)
+            .retrieve_in(&Query::Text(a.query), &filters, ai.as_ref(), k, 0)
             .map_err(|e| format!("the search failed: {e}"))?;
         let meaning = serde_json::to_value(r.meaning).unwrap_or(Value::Null);
         let documents: Vec<Value> = r.hits.iter().map(document).collect();
@@ -317,15 +330,19 @@ impl Archive {
         let fail = |e: vfs_content::Error| format!("the passage could not be read: {e}");
         let before = a.before.unwrap_or(1).min(MAX_NEIGHBOURS);
         let after = a.after.unwrap_or(1).min(MAX_NEIGHBOURS);
+        let unknown = || format!("no passage {} in document {}", a.ordinal, a.file_id);
+        // VFS-55 R3: a hidden document answers as an unknown one.
+        if let Some(ai) = self.ai_scope()? {
+            if !s.is_visible(a.file_id, &ai).map_err(fail)? {
+                return Err(unknown());
+            }
+        }
         let doc = s.document(a.file_id, 0).map_err(fail)?;
         let text = s
             .passage_text(a.file_id, a.ordinal, before, after)
             .map_err(fail)?;
         let (Some(doc), Some(text)) = (doc, text) else {
-            return Err(format!(
-                "no passage {} in document {}",
-                a.ordinal, a.file_id
-            ));
+            return Err(unknown());
         };
         let mut pages: Vec<u32> = s
             .chunk_pages(a.file_id)
@@ -351,19 +368,41 @@ impl Archive {
             return Err(MEANING_OFF.into());
         }
         let s = self.searcher()?;
+        let ai = self.ai_scope()?;
+        let fail = |e: vfs_content::Error| format!("related documents could not be read: {e}");
+        // VFS-55 R3: a hidden document has no related list, as an unknown one.
+        if let Some(ai) = &ai {
+            if !s.is_visible(a.file_id, ai).map_err(fail)? {
+                return Ok(json!({"documents": []}));
+            }
+        }
         let n = a
             .limit
             .unwrap_or(vfs_semantic::related::MAX_RELATED)
             .clamp(1, vfs_semantic::related::MAX_RELATED);
-        let related = vfs_semantic::related::related(&self.index_db, a.file_id, n)
+        // Hidden documents are left out of the list, so ask for every candidate when narrowed.
+        let ask = if ai.is_some() {
+            vfs_semantic::related::MAX_RELATED
+        } else {
+            n
+        };
+        let related = vfs_semantic::related::related(&self.index_db, a.file_id, ask)
             .map_err(|e| format!("related documents could not be read: {e}"))?;
         let triples: Vec<(i64, u32, f32)> = related
             .iter()
             .map(|r| (r.file_id, r.ordinal, r.score))
             .collect();
-        let hits = s
-            .related_hits(&triples)
-            .map_err(|e| format!("related documents could not be read: {e}"))?;
+        let mut hits = s.related_hits(&triples).map_err(fail)?;
+        if let Some(ai) = &ai {
+            let mut kept = Vec::with_capacity(hits.len());
+            for h in hits {
+                if s.is_visible(h.id, ai).map_err(fail)? {
+                    kept.push(h);
+                }
+            }
+            hits = kept;
+        }
+        hits.truncate(n);
         let documents: Vec<Value> = hits.iter().map(document).collect();
         Ok(json!({"documents": documents}))
     }
@@ -383,14 +422,41 @@ impl Archive {
                 .ok()
                 .flatten()
                 .is_some_and(|b| b.is_enabled());
+        // VFS-55 R13: whether what the AI may read is narrowed, and how much it hides.
+        let content = Searcher::open(&self.index_db).ok();
+        let (ai_scope, ai_hidden) = match (ScopeState::load(&self.data_dir), &content) {
+            (ScopeState::Default, _) => (AiScopeStatus::All, 0),
+            (ScopeState::Unreadable, _) => (AiScopeStatus::Unreadable, 0),
+            (ScopeState::Narrowed(s), Some(c)) => {
+                let (visible, total) = c
+                    .ai_counts(&s)
+                    .map_err(|e| format!("the document store could not be read: {e}"))?;
+                (AiScopeStatus::Narrowed, total - visible)
+            }
+            (ScopeState::Narrowed(_), None) => (AiScopeStatus::Narrowed, 0),
+        };
         Ok(json!({
             "roots": roots,
             "files": files,
-            "content": Searcher::open(&self.index_db).is_ok(),
+            "content": content.is_some(),
+            "ai_scope": ai_scope,
+            "ai_hidden_documents": ai_hidden,
             "meaning": self.meaning_serves(),
             "bookmarks": bookmarks,
         }))
     }
+}
+
+/// `index_status`' `ai_scope` (VFS-55 R13): what the AI may read.
+#[derive(Serialize, Clone, Copy)]
+#[serde(rename_all = "snake_case")]
+enum AiScopeStatus {
+    /// Everything indexed.
+    All,
+    /// Only what the setting shows.
+    Narrowed,
+    /// The setting cannot be read: nothing (R6a).
+    Unreadable,
 }
 
 /// The query ranker the app builds (VFS-29 R13, R15): the downloaded worker, one thread,

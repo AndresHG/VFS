@@ -19,7 +19,11 @@ example sending a passage to its cloud model) is up to that app.
 | `search_documents` | Documents by their words, fused with search by meaning when it is on; path, title, passages |
 | `read_passage` | The text of one passage (and up to two neighbours on each side), with its path and pages |
 | `related_documents` | Up to 5 documents about the same subject as a document |
-| `index_status` | Indexed folders, file count, and which of content, meaning and bookmarks are on |
+| `index_status` | Indexed folders, file count, which of content, meaning and bookmarks are on, `ai_scope` (`all`, `narrowed` or `unreadable`) and `ai_hidden_documents`, the read documents the AI cannot read |
+
+The content tools (`search_documents`, `read_passage`, `related_documents`) answer only from what
+the AI may read, set in VFS's Ajustes; a hidden document answers as an unknown one. Names stay
+findable with `search_files`.
 
 ## Setup
 

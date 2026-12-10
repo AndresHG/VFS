@@ -311,3 +311,28 @@ fn related_documents_become_hits_with_their_passage() {
     );
     assert_eq!(hits[1].passages[0].ordinal, 0);
 }
+
+/// VFS-55 AC-2 (R3): documents found by meaning obey what the AI may read: one in a hidden
+/// folder never reaches the AI's results.
+#[test]
+fn meaning_hits_obey_the_ai_scope() {
+    let s = setup();
+    let (dentist, water) = (s.id("dentista.txt"), s.id("agua.txt"));
+    let scope = vfs_content::ai_scope::AiScope {
+        exclude: vec![s.root.join("salud").to_string_lossy().into_owned()],
+        ..Default::default()
+    };
+    let r = s
+        .searcher(Fake(Ok(vec![dentist, water])))
+        .retrieve_in(
+            &text("consumo mensual"),
+            &SearchFilters::default(),
+            Some(&scope),
+            5,
+            0,
+        )
+        .unwrap();
+    let ids: Vec<i64> = r.hits.iter().map(|h| h.id).collect();
+    assert!(ids.contains(&water), "{ids:?}");
+    assert!(!ids.contains(&dentist), "{ids:?}");
+}

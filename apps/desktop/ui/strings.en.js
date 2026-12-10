@@ -559,6 +559,7 @@ export const en = {
     [AiErrorCode.STORAGE]: 'The question data cannot be saved on this computer.',
     [AiErrorCode.CAP_REACHED]: 'This month has reached your spending limit.',
     [AiErrorCode.NO_STORE]: 'To ask, first turn on "Also search inside documents" in Settings.',
+    [AiErrorCode.SCOPE_UNREADABLE]: 'The setting of which folders the AI may read cannot be read, so no document is used. Check it in Settings.',
     [AiErrorCode.NO_CHAT]: 'That chat was deleted. Start a new one.',
   },
   errors: {

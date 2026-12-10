@@ -13,6 +13,7 @@ use std::time::Instant;
 
 use chrono::{DateTime, Local};
 use serde::{Deserialize, Serialize};
+use vfs_content::ai_scope::ScopeState;
 use vfs_content::{ContentHit, PassageText, Query, Searcher};
 use vfs_core::{FileKind, SearchFilters, SearchQuery, Vfs};
 
@@ -538,10 +539,23 @@ impl Corpus for InFile<'_> {
     }
 }
 
-/// The app's [`Corpus`]: content search's [`Searcher`] and the name index's [`Vfs`].
+/// The app's [`Corpus`]: content search's [`Searcher`] and the name index's [`Vfs`], limited to
+/// what the AI may read (`ai`, VFS-55 R3, R6a).
 pub struct LocalCorpus<'a> {
     pub searcher: &'a Searcher,
     pub vfs: &'a Vfs,
+    pub ai: &'a ScopeState,
+}
+
+impl LocalCorpus<'_> {
+    /// Whether the AI may read document `file_id`; an error when the scope is unreadable.
+    fn visible(&self, file_id: i64) -> vfs_content::Result<bool> {
+        match self.ai {
+            ScopeState::Default => Ok(true),
+            ScopeState::Narrowed(s) => self.searcher.is_visible(file_id, s),
+            ScopeState::Unreadable => Err(vfs_content::Error::ScopeUnreadable),
+        }
+    }
 }
 
 impl Corpus for LocalCorpus<'_> {
@@ -551,7 +565,12 @@ impl Corpus for LocalCorpus<'_> {
         filters: &SearchFilters,
         k: u32,
     ) -> vfs_content::Result<Vec<ContentHit>> {
-        Ok(self.searcher.retrieve(query, filters, k, 0)?.hits)
+        let ai = match self.ai {
+            ScopeState::Default => None,
+            ScopeState::Narrowed(s) => Some(s),
+            ScopeState::Unreadable => return Err(vfs_content::Error::ScopeUnreadable),
+        };
+        Ok(self.searcher.retrieve_in(query, filters, ai, k, 0)?.hits)
     }
 
     fn passage_text(
@@ -561,6 +580,9 @@ impl Corpus for LocalCorpus<'_> {
         before: u32,
         after: u32,
     ) -> vfs_content::Result<Option<PassageText>> {
+        if !self.visible(file_id)? {
+            return Ok(None);
+        }
         self.searcher.passage_text(file_id, ordinal, before, after)
     }
 
@@ -570,10 +592,16 @@ impl Corpus for LocalCorpus<'_> {
         file_id: i64,
         k: u32,
     ) -> vfs_content::Result<Vec<ContentHit>> {
+        if !self.visible(file_id)? {
+            return Ok(Vec::new());
+        }
         Ok(self.searcher.retrieve_file(query, file_id, k)?.hits)
     }
 
     fn document(&self, file_id: i64, n: u32) -> vfs_content::Result<Option<ContentHit>> {
+        if !self.visible(file_id)? {
+            return Ok(None);
+        }
         self.searcher.document(file_id, n)
     }
 

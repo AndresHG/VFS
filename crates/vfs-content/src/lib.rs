@@ -10,6 +10,7 @@
 //! the app does, depends on this crate without it, so Xberg stays in the worker (VFS-2 D3,
 //! VFS-27 D1). The app's background indexer is [`service`].
 
+pub mod ai_scope;
 pub mod analyze;
 pub mod chunk;
 pub mod cloud;
@@ -46,6 +47,9 @@ pub enum Error {
     /// Content search is not switched on for this index (no content store).
     #[error("content search is off for this index")]
     Off,
+    /// The AI scope file exists but cannot be read: the AI sees no content (VFS-55 R6a).
+    #[error("the setting of what the AI may read cannot be read")]
+    ScopeUnreadable,
     #[error("content store has unknown version {0}")]
     StoreVersion(i64),
     #[error(transparent)]

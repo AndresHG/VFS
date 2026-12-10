@@ -183,6 +183,7 @@ export const AiErrorCode = Object.freeze({
   CAP_REACHED: 'cap_reached', // VFS-28 R10: ask again with confirmed
   NO_STORE: 'no_store',
   NO_CHAT: 'no_chat', // VFS-49 R10: the chat was deleted
+  SCOPE_UNREADABLE: 'scope_unreadable', // VFS-55 R6a: the AI sees no content
 });
 
 /** `AiStatus.key.state` (VFS-28 R1, R3). */
