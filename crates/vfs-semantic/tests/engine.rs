@@ -416,4 +416,14 @@ fn embeds_only_what_the_ai_may_read() {
     let mut e = Fake::new(model("m"));
     let sum = embed(&ScopeState::Unreadable, &mut e);
     assert!(e.sent.is_empty() && sum.dropped == 0 && has_vectors(2));
+
+    // No folder chosen (also an upgrade with no scope file yet): nothing is embedded and the
+    // stored vectors are dropped, a complete empty set.
+    let mut e = Fake::new(model("m"));
+    let sum = embed(&ScopeState::Empty, &mut e);
+    assert!(
+        e.sent.is_empty() && sum.complete && sum.dropped == 1,
+        "{sum:?}"
+    );
+    assert!(Store::open(&db).unwrap().locations().unwrap().is_empty());
 }
