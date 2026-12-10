@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use vfs_bookmarks::{Bookmarks, Source, SourceHit, SourceOptions};
 use vfs_content::ai_scope::{AiScope, ScopeState};
@@ -131,7 +131,7 @@ pub fn definitions() -> Value {
         {
             "name": INDEX_STATUS,
             "title": "Index status",
-            "description": "The indexed folders and file count, and whether search inside documents, search by meaning and bookmarks are on.",
+            "description": "The indexed folders and file count, whether search inside documents, search by meaning and bookmarks are on, and what the AI may read: ai_scope (all, narrowed or unreadable) and ai_hidden_documents.",
             "inputSchema": {"type": "object", "properties": {}},
             "annotations": read_only
         }
@@ -425,15 +425,15 @@ impl Archive {
         // VFS-55 R13: whether what the AI may read is narrowed, and how much it hides.
         let content = Searcher::open(&self.index_db).ok();
         let (ai_scope, ai_hidden) = match (ScopeState::load(&self.data_dir), &content) {
-            (ScopeState::Default, _) => ("all", 0),
-            (ScopeState::Unreadable, _) => ("unreadable", 0),
+            (ScopeState::Default, _) => (AiScopeStatus::All, 0),
+            (ScopeState::Unreadable, _) => (AiScopeStatus::Unreadable, 0),
             (ScopeState::Narrowed(s), Some(c)) => {
                 let (visible, total) = c
                     .ai_counts(&s)
                     .map_err(|e| format!("the document store could not be read: {e}"))?;
-                ("narrowed", total - visible)
+                (AiScopeStatus::Narrowed, total - visible)
             }
-            (ScopeState::Narrowed(_), None) => ("narrowed", 0),
+            (ScopeState::Narrowed(_), None) => (AiScopeStatus::Narrowed, 0),
         };
         Ok(json!({
             "roots": roots,
@@ -445,6 +445,18 @@ impl Archive {
             "bookmarks": bookmarks,
         }))
     }
+}
+
+/// `index_status`' `ai_scope` (VFS-55 R13): what the AI may read.
+#[derive(Serialize, Clone, Copy)]
+#[serde(rename_all = "snake_case")]
+enum AiScopeStatus {
+    /// Everything indexed.
+    All,
+    /// Only what the setting shows.
+    Narrowed,
+    /// The setting cannot be read: nothing (R6a).
+    Unreadable,
 }
 
 /// The query ranker the app builds (VFS-29 R13, R15): the downloaded worker, one thread,
