@@ -141,7 +141,11 @@ impl Server {
                     .call(name, &args)
                     .ok_or((-32602, format!("unknown tool: {name}")))?;
                 Ok(match outcome {
-                    Ok(v) => json!({"content": [{"type": "text", "text": v.to_string()}]}),
+                    Ok(v) => {
+                        let mut content = vec![json!({"type": "text", "text": v.to_string()})];
+                        content.extend(resource_links(&v));
+                        json!({"content": content, "structuredContent": v})
+                    }
                     // R11: a tool that cannot answer says why, and the server goes on.
                     Err(why) => {
                         json!({"content": [{"type": "text", "text": why}], "isError": true})
@@ -151,6 +155,39 @@ impl Server {
             _ => Err((-32601, format!("method not found: {method}"))),
         }
     }
+}
+
+/// Most `resource_link`s one result carries: its first hits.
+const MAX_LINKS: usize = 20;
+
+/// Each distinct `path` in a result as a `resource_link` with its `file://` URI (VFS-55 R20),
+/// in result order. A client may open one; the server never reads or reveals it.
+fn resource_links(v: &Value) -> Vec<Value> {
+    fn walk(v: &Value, out: &mut Vec<String>) {
+        match v {
+            Value::Object(m) => {
+                if let Some(Value::String(p)) = m.get("path") {
+                    if !out.contains(p) {
+                        out.push(p.clone());
+                    }
+                }
+                m.values().for_each(|v| walk(v, out));
+            }
+            Value::Array(a) => a.iter().for_each(|v| walk(v, out)),
+            _ => {}
+        }
+    }
+    let mut paths = Vec::new();
+    walk(v, &mut paths);
+    paths
+        .into_iter()
+        .filter_map(|p| {
+            let uri = url::Url::from_file_path(&p).ok()?;
+            let name = Path::new(&p).file_name()?.to_string_lossy().into_owned();
+            Some(json!({"type": "resource_link", "uri": uri.as_str(), "name": name}))
+        })
+        .take(MAX_LINKS)
+        .collect()
 }
 
 fn error(id: Value, code: i64, message: &str) -> Value {

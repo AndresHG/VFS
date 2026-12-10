@@ -1,5 +1,6 @@
-//! The MCP additions for voice copilots and AI apps (VFS-55 R10–R12): date filters and order,
-//! the combined `search`, and the answering prompt, over a hand-built index.
+//! The MCP additions for voice copilots and AI apps (VFS-55 R10–R20): date filters and order,
+//! the combined `search`, the answering prompt, passages, reading by place and structured
+//! results, over a hand-built index.
 
 use std::path::PathBuf;
 
@@ -18,6 +19,9 @@ fn request(server: &mut Server, method: &str, params: Value) -> Value {
     server.handle_line(&line.to_string()).unwrap()
 }
 
+/// Calls a tool and checks the result as VFS-55 AC-15 asks: `structuredContent` equals the
+/// text and has the fields and types of the tool's `outputSchema`, and every path also comes
+/// as a `resource_link`.
 fn call(server: &mut Server, tool: &str, args: Value) -> Value {
     let r = request(
         server,
@@ -25,7 +29,63 @@ fn call(server: &mut Server, tool: &str, args: Value) -> Value {
         json!({"name": tool, "arguments": args}),
     );
     assert_ne!(r["result"]["isError"], json!(true), "{r}");
-    serde_json::from_str(r["result"]["content"][0]["text"].as_str().unwrap()).unwrap()
+    let content = r["result"]["content"].as_array().unwrap();
+    let v: Value = serde_json::from_str(content[0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(r["result"]["structuredContent"], v);
+    let tools = request(server, "tools/list", json!({}));
+    let schema = tools["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == tool)
+        .unwrap()["outputSchema"]
+        .clone();
+    for key in schema["required"].as_array().unwrap() {
+        let key = key.as_str().unwrap();
+        let ty = &schema["properties"][key]["type"];
+        let types: Vec<&str> = match ty {
+            Value::Array(a) => a.iter().map(|t| t.as_str().unwrap()).collect(),
+            t => vec![t.as_str().unwrap()],
+        };
+        let got = match &v[key] {
+            Value::Null => "null",
+            Value::Bool(_) => "boolean",
+            Value::Number(n) if n.is_i64() || n.is_u64() => "integer",
+            Value::Number(_) => "number",
+            Value::String(_) => "string",
+            Value::Array(_) => "array",
+            Value::Object(_) => "object",
+        };
+        assert!(types.contains(&got), "{tool}.{key}: {got} not in {types:?}");
+    }
+    let links: Vec<&str> = content[1..]
+        .iter()
+        .map(|c| {
+            assert_eq!(c["type"], "resource_link");
+            c["uri"].as_str().unwrap()
+        })
+        .collect();
+    let text = v.to_string();
+    if text.contains("\"path\"") {
+        assert!(
+            !links.is_empty() && links.iter().all(|u| u.starts_with("file://")),
+            "{r}"
+        );
+    }
+    v
+}
+
+fn call_err(server: &mut Server, tool: &str, args: Value) -> String {
+    let r = request(
+        server,
+        "tools/call",
+        json!({"name": tool, "arguments": args}),
+    );
+    assert_eq!(r["result"]["isError"], json!(true), "{r}");
+    r["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap()
+        .to_owned()
 }
 
 /// `(temp, data folder, root)`: a folder `Proyecto Faro`, and files 1 `presupuesto-2024.txt`
@@ -267,4 +327,112 @@ fn retrieve_fuses_phrasings_within_documents_and_budget() {
     );
     assert!(r["chars"].as_u64().unwrap() <= 20, "{r}");
     assert_eq!(r["truncated"], true);
+}
+
+/// VFS-55 AC-13 (R16): a document reads in whole passages up to the budget, on from
+/// `next_ordinal` to the end; by path too.
+#[test]
+fn documents_read_in_ranges() {
+    let (_dir, data, root) = archive();
+    let index = data.join("index.db");
+    let top = 1;
+    let long: String = (0..12)
+        .map(|i| format!("Capítulo {i} del presupuesto final. ").repeat(60) + "\n\n")
+        .collect();
+    vfs_content::testing::write_searchable_doc_at(&index, 3, top, "presupuesto-final.txt", &long)
+        .unwrap();
+    let mut server = Server::new(&data);
+    let mut ordinal = 0;
+    let mut text = String::new();
+    let mut reads = 0;
+    loop {
+        let r = call(
+            &mut server,
+            "read_document",
+            json!({"file_id": 3, "ordinal": ordinal, "max_chars": 3000}),
+        );
+        assert_eq!(r["first_ordinal"], ordinal);
+        let piece = r["text"].as_str().unwrap();
+        assert!(piece.chars().count() <= 3000);
+        text.push_str(piece);
+        reads += 1;
+        match r["next_ordinal"].as_u64() {
+            Some(n) => ordinal = n,
+            None => break,
+        }
+    }
+    assert!(reads > 1, "one read held it all");
+    assert!(text.contains("Capítulo 0") && text.contains("Capítulo 11"));
+    let path = root.join("presupuesto-2024.txt");
+    let r = call(
+        &mut server,
+        "read_document",
+        json!({"path": path.to_string_lossy()}),
+    );
+    assert_eq!(r["file_id"], 1);
+    assert!(r["text"].as_str().unwrap().contains("reforma"));
+    assert_eq!(r["next_ordinal"], Value::Null);
+}
+
+/// VFS-55 AC-14 (R17, R18, R19): a folder lists its entries; no query lists the newest
+/// files of a folder; a file's card says whether the AI may read it.
+#[test]
+fn folders_list_and_files_have_cards() {
+    let (_dir, data, root) = archive();
+    let mut server = Server::new(&data);
+    let r = call(&mut server, "list_folder", json!({}));
+    assert_eq!(r["total"], 1);
+    let r = call(
+        &mut server,
+        "list_folder",
+        json!({"path": root.to_string_lossy()}),
+    );
+    assert_eq!(r["total"], 4);
+    let e = r["entries"].as_array().unwrap();
+    assert_eq!(
+        (e[0]["type"].as_str(), e[0]["name"].as_str()),
+        (Some("folder"), Some("Proyecto Faro"))
+    );
+    assert_eq!(e[1]["name"], "presupuesto-2024.txt");
+    assert_eq!(e[1]["size"], 10);
+    let r = call(
+        &mut server,
+        "list_folder",
+        json!({"path": root.to_string_lossy(), "sort": "newest", "offset": 1, "limit": 1}),
+    );
+    assert_eq!(
+        (r["total"].as_u64(), r["offset"].as_u64()),
+        (Some(4), Some(1))
+    );
+    assert_eq!(file_names(&r["entries"]), ["presupuesto-2025.txt"]);
+
+    let r = call(
+        &mut server,
+        "search_files",
+        json!({"folder": root.to_string_lossy(), "kinds": ["document"], "sort": "newest"}),
+    );
+    assert_eq!(
+        file_names(&r["hits"]),
+        [
+            "presupuesto-final.txt",
+            "presupuesto-2025.txt",
+            "presupuesto-2024.txt"
+        ]
+    );
+    assert!(call_err(&mut server, "search_files", json!({})).contains("give a query"));
+
+    let path = root.join("presupuesto-2024.txt");
+    let card = call(
+        &mut server,
+        "file_info",
+        json!({"path": path.to_string_lossy()}),
+    );
+    assert_eq!(card["file_id"], 1);
+    assert_eq!(card["ai_readable"], true);
+    assert_eq!(card["content"]["state"], "indexed");
+    vfs_content::ai_scope::save(&data, &Default::default()).unwrap();
+    let card = call(&mut server, "file_info", json!({"file_id": 1}));
+    assert_eq!(card["ai_readable"], false);
+    assert_eq!(card["content"], Value::Null);
+    assert!(card["ai_note"].as_str().unwrap().contains("No folder"));
 }

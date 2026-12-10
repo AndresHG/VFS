@@ -162,8 +162,8 @@ Tests cite these ids (`VFS-55 AC-<m>`) in their doc comments.
 - AC-13 (R16) Given a visible document of 20 passages, When `read_document` reads from ordinal 0,
   Then it returns passages up to the budget and `next_ordinal`; reading on from there returns
   the rest; for a hidden document, the unknown-document error.
-- AC-14 (R17, R18, R19) Given a folder with 2 subfolders and 3 files, When `list_folder` lists it,
-  Then 5 entries with sizes and dates; When `search_files` asks with no query, a folder and
+- AC-14 (R17, R18, R19) Given a folder with a subfolder and 3 files, When `list_folder` lists it,
+  Then 4 entries with sizes and dates; When `search_files` asks with no query, a folder and
   `sort` `newest`, Then its files newest first; When `file_info` asks for one file's path, Then
   its card says whether the AI may read it.
 - AC-15 (R20) Given any tool call, Then the result has `structuredContent` matching the tool's

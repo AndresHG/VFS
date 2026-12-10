@@ -202,6 +202,10 @@ fn shows_only_what_the_scope_allows() {
     )
     .unwrap_err();
     assert_eq!(hidden.replace(" 0 ", " 9 "), unknown);
+    // VFS-55 AC-13: read_document answers a hidden document as an unknown one.
+    let hidden = call(&mut server, "read_document", json!({"file_id": 2})).unwrap_err();
+    let unknown = call(&mut server, "read_document", json!({"file_id": 99})).unwrap_err();
+    assert_eq!(hidden.replace(" 2", " 99"), unknown);
     assert!(call(
         &mut server,
         "read_passage",

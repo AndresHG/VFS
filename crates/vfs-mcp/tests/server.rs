@@ -111,7 +111,10 @@ fn speaks_the_protocol() {
             "search_documents",
             "read_passage",
             "related_documents",
-            "index_status"
+            "index_status",
+            "read_document",
+            "list_folder",
+            "file_info"
         ]
     );
     let unknown = request(&mut server, 3, "resources/list", json!({}));

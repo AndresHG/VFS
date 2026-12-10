@@ -22,16 +22,24 @@ example sending a passage to its cloud model) is up to that app.
 | Tool | What it returns |
 |---|---|
 | `search` | One call for a spoken question: up to 10 files by name and 5 documents by content, each with one passage |
-| `search_files` | Files, folders and bookmarks by name and folder path, with each absolute path or address; `modified_from` / `modified_to` (YYYY-MM-DD) and `sort` (`relevance`, `newest`, `oldest`) |
+| `search_files` | Files, folders and bookmarks by name and folder path, with each absolute path or address; `modified_from` / `modified_to` (YYYY-MM-DD) and `sort` (`relevance`, `newest`, `oldest`); with no query and a filter, what the filter keeps, such as the newest files of a folder |
 | `retrieve` | The best passages, with their text, for a question asked in up to 4 phrasings (`queries`), fused without duplicates; `file_ids` limits it to up to 20 given documents (other filters then do not apply), `max_chars` caps the text (default 12,000) |
 | `search_documents` | Documents by their words, fused with search by meaning when it is on; path, title, passages; `modified_from` / `modified_to` |
+| `read_document` | A document's text by `file_id` or path, in whole passages from `ordinal` up to `max_chars` (default 8,000), with `next_ordinal` to read on |
+| `list_folder` | An indexed folder's subfolders and files (sizes, dates, counts), by name or newest, paged; no path lists the indexed folders |
+| `file_info` | One file's card by path or `file_id`: kind, size, date, whether its content is read and whether the AI may read it |
 | `read_passage` | The text of one passage (and up to two neighbours on each side), with its path and pages |
 | `related_documents` | Up to 5 documents about the same subject as a document |
 | `index_status` | Indexed folders, file count, which of content, meaning and bookmarks are on, `ai_scope` (`empty`, `chosen` or `unreadable`) and `ai_hidden_documents`, the read documents the AI cannot read |
 
-The content tools (`search_documents`, `read_passage`, `related_documents`) answer only from what
+The content tools (`retrieve`, `search_documents`, `read_document`, `read_passage`,
+`related_documents`) answer only from what
 the AI may read, set in VFS's Ajustes; a hidden document answers as an unknown one. Names stay
 findable with `search_files`.
+
+Every result also comes as `structuredContent` that matches the tool's `outputSchema`, and each
+path in it as a `resource_link` with a `file://` URI. Searches report `total` and take `offset`
+to page.
 
 Dates are the file's modified date, the one Explorer and Finder show; VFS does not read dates
 written inside documents. The server also offers the prompt `answer_from_my_documents`: it

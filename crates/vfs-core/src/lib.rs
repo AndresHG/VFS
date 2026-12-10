@@ -2,6 +2,7 @@
 //! No UI dependency; used by `vfs-cli` and the Tauri app through the [`Vfs`] facade.
 
 pub mod api;
+pub mod browse;
 pub mod content;
 pub mod db;
 mod error;
@@ -256,6 +257,36 @@ impl Vfs {
     /// Kind and target of an indexed shortcut or link (VFS-18), from the index only.
     pub fn link_target(&self, file_id: i64) -> Result<LinkTarget> {
         db::link_of(&lock(&self.inner.reader), file_id)
+    }
+
+    /// The indexed folder or file at an absolute path (VFS-55 R17, R19).
+    pub fn locate(&self, path: &str) -> Result<Option<browse::Located>> {
+        browse::locate(&lock(&self.inner.reader), path)
+    }
+
+    /// The card of an indexed file (VFS-55 R19).
+    pub fn file_entry(&self, file_id: i64) -> Result<Option<browse::Entry>> {
+        browse::file_entry(&lock(&self.inner.reader), file_id)
+    }
+
+    /// The roots as folders, or a folder's direct entries in pages (VFS-55 R17): `None` lists
+    /// the roots, whole.
+    pub fn list_dir(
+        &self,
+        dir_id: Option<i64>,
+        order: browse::ListOrder,
+        offset: usize,
+        limit: usize,
+    ) -> Result<(Vec<browse::Entry>, u64)> {
+        let conn = lock(&self.inner.reader);
+        match dir_id {
+            Some(id) => browse::list_dir(&conn, id, order, offset, limit),
+            None => {
+                let roots = browse::list_roots(&conn)?;
+                let total = roots.len() as u64;
+                Ok((roots, total))
+            }
+        }
     }
 
     /// Absolute path of an indexed folder (a hit with `is_dir`).

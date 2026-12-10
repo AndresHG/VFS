@@ -7811,6 +7811,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "url",
  "vfs-bookmarks",
  "vfs-content",
  "vfs-core",
