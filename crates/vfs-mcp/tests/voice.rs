@@ -8,9 +8,10 @@ use vfs_core::db::{self, ingest};
 use vfs_core::Vfs;
 use vfs_mcp::Server;
 
-/// 2024-06-01 and 2025-06-01, UTC.
+/// 2024-06-01, 2025-06-01 and 2025-09-01, UTC.
 const IN_2024: i64 = 1_717_200_000;
 const IN_2025: i64 = 1_748_736_000;
+const LATE_2025: i64 = 1_756_684_800;
 
 fn request(server: &mut Server, method: &str, params: Value) -> Value {
     let line = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
@@ -29,7 +30,8 @@ fn call(server: &mut Server, tool: &str, args: Value) -> Value {
 
 /// `(temp, data folder, root)`: a folder `Proyecto Faro`, and files 1 `presupuesto-2024.txt`
 /// and 2 `presupuesto-2025.txt` in the root, modified in 2024 and 2025, whose texts say
-/// «presupuesto»; the 2025 one mentions «proyecto faro».
+/// «presupuesto»; the 2025 one mentions «proyecto faro». File 3 `presupuesto-final.txt`,
+/// modified late in 2025, has no text.
 fn archive() -> (tempfile::TempDir, PathBuf, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
     let data = dir.path().join("data");
@@ -49,6 +51,7 @@ fn archive() -> (tempfile::TempDir, PathBuf, PathBuf) {
     for (name, mtime) in [
         ("presupuesto-2024.txt", IN_2024),
         ("presupuesto-2025.txt", IN_2025),
+        ("presupuesto-final.txt", LATE_2025),
     ] {
         let f = ingest::NewFile {
             name,
@@ -89,35 +92,38 @@ fn file_names(hits: &Value) -> Vec<String> {
         .collect()
 }
 
-/// VFS-55 AC-6: date filters and newest-first order on names.
+/// VFS-55 AC-6: a date filter and newest-first order on names, in one call.
 #[test]
 fn files_filter_and_sort_by_date() {
     let (_dir, data, _root) = archive();
     let mut server = Server::new(&data);
-    let r = call(
-        &mut server,
-        "search_files",
-        json!({"query": "presupuesto", "sort": "newest"}),
+    let names =
+        |server: &mut Server, args: Value| file_names(&call(server, "search_files", args)["hits"]);
+    assert_eq!(
+        names(
+            &mut server,
+            json!({"query": "presupuesto", "modified_from": "2025-01-01", "sort": "newest"})
+        ),
+        ["presupuesto-final.txt", "presupuesto-2025.txt"]
     );
     assert_eq!(
-        file_names(&r["hits"]),
-        ["presupuesto-2025.txt", "presupuesto-2024.txt"]
-    );
-    let r = call(
-        &mut server,
-        "search_files",
-        json!({"query": "presupuesto", "sort": "oldest"}),
+        names(
+            &mut server,
+            json!({"query": "presupuesto", "modified_to": "2025-01-01"})
+        ),
+        ["presupuesto-2024.txt"]
     );
     assert_eq!(
-        file_names(&r["hits"]),
-        ["presupuesto-2024.txt", "presupuesto-2025.txt"]
+        names(
+            &mut server,
+            json!({"query": "presupuesto", "sort": "oldest"})
+        ),
+        [
+            "presupuesto-2024.txt",
+            "presupuesto-2025.txt",
+            "presupuesto-final.txt"
+        ]
     );
-    let r = call(
-        &mut server,
-        "search_files",
-        json!({"query": "presupuesto", "modified_from": "2025-01-01"}),
-    );
-    assert_eq!(file_names(&r["hits"]), ["presupuesto-2025.txt"]);
 }
 
 /// VFS-55 AC-6b: date filters on content.

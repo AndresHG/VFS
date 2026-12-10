@@ -60,6 +60,10 @@ pub fn definitions() -> Value {
         .into_iter()
         .map(|s| serde_json::to_value(s).unwrap_or(Value::Null))
         .collect();
+    let sort_names: Vec<Value> = [FileSort::Relevance, FileSort::Newest, FileSort::Oldest]
+        .into_iter()
+        .map(|s| serde_json::to_value(s).unwrap_or(Value::Null))
+        .collect();
     let kinds = json!({
         "type": "array",
         "items": {"type": "string", "enum": kind_names},
@@ -99,7 +103,7 @@ pub fn definitions() -> Value {
                     "source": {"type": "string", "enum": source_names, "description": "Only this source; missing means files and bookmarks."},
                     "modified_from": modified_from,
                     "modified_to": modified_to,
-                    "sort": {"type": "string", "enum": ["relevance", "newest", "oldest"], "description": "Default relevance; newest or oldest order by modified date."},
+                    "sort": {"type": "string", "enum": sort_names, "description": "Default relevance; newest or oldest order by modified date."},
                     "limit": {"type": "integer", "minimum": 1, "maximum": MAX_FILE_HITS, "description": "Default 20."}
                 },
                 "required": ["query"]
@@ -193,7 +197,7 @@ struct FilesArgs {
 }
 
 /// `search_files`' orders (VFS-55 R10): content results stay ranked by relevance (D8).
-#[derive(Deserialize, Default, Clone, Copy)]
+#[derive(Serialize, Deserialize, Default, Clone, Copy)]
 #[serde(rename_all = "snake_case")]
 enum FileSort {
     #[default]
@@ -655,28 +659,11 @@ fn dates(from: &Option<String>, to: &Option<String>) -> Result<(Option<i64>, Opt
     Ok((one(from)?, one(to)?))
 }
 
-/// A `YYYY-MM-DD` day as the Unix time of its UTC midnight. Days-from-civil, H. Hinnant's
-/// algorithm, the inverse of [`date`].
+/// A `YYYY-MM-DD` day as the Unix time of its UTC midnight; an impossible day is an error.
 fn parse_date(s: &str) -> Result<i64, String> {
-    let bad = || format!("invalid date {s:?}: use YYYY-MM-DD");
-    let mut it = s
-        .trim()
-        .splitn(3, '-')
-        .map(|p| p.parse::<i64>().map_err(|_| bad()));
-    let (y, m, d) = match (it.next(), it.next(), it.next()) {
-        (Some(y), Some(m), Some(d)) => (y?, m?, d?),
-        _ => return Err(bad()),
-    };
-    if !(1..=12).contains(&m) || !(1..=31).contains(&d) {
-        return Err(bad());
-    }
-    let y = if m <= 2 { y - 1 } else { y };
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let mp = if m > 2 { m - 3 } else { m + 9 };
-    let doy = (153 * mp + 2) / 5 + d - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    Ok((era * 146_097 + doe - 719_468) * 86_400)
+    chrono::NaiveDate::parse_from_str(s.trim(), "%Y-%m-%d")
+        .map(|d| d.and_time(chrono::NaiveTime::MIN).and_utc().timestamp())
+        .map_err(|_| format!("invalid date {s:?}: use YYYY-MM-DD"))
 }
 
 /// A Unix time as a UTC calendar date, `YYYY-MM-DD`; `None` for an unknown date (0 or
@@ -717,6 +704,7 @@ mod tests {
             Some("2026-11-30")
         );
         assert!(parse_date("2026-13-01").is_err());
+        assert!(parse_date("2026-02-31").is_err());
         assert!(parse_date("ayer").is_err());
     }
 }
