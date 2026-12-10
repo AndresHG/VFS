@@ -100,6 +100,8 @@ pub enum AiErrorCode {
     NoChat,
     /// The setting of what the AI may read cannot be read (VFS-55 R6a).
     ScopeUnreadable,
+    /// No folder is chosen for the AI yet (VFS-55 R1).
+    ScopeEmpty,
 }
 
 impl AiErrorCode {
@@ -124,6 +126,7 @@ impl AiErrorCode {
             NoStore,
             NoChat,
             ScopeUnreadable,
+            ScopeEmpty,
         ]
     }
 
@@ -615,6 +618,9 @@ pub(crate) fn ask_error(e: AskError) -> ApiError {
             AiErrorCode::ScopeUnreadable,
             "the AI scope file cannot be read",
         ),
+        AskError::Content(vfs_content::Error::ScopeEmpty) => {
+            api_error(AiErrorCode::ScopeEmpty, "no folder is chosen for the AI")
+        }
         AskError::Content(e) => storage_error(e),
         AskError::Db(e) => storage_error(e),
     }

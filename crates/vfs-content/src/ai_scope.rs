@@ -1,7 +1,8 @@
-//! What the AI may read (VFS-55 R1, R2, R5, R6, R6a): folders and document types whose content
-//! the Chat and the MCP server return. Names and folders stay searchable whatever the scope
-//! (R4), and the VFS window's own content search ignores it. The scope is a filter at query
-//! time over `content.db`: changing it re-reads nothing.
+//! What the AI may read (VFS-55 R1, R2, R5, R6, R6a): the folders and document types whose
+//! content the Chat and the MCP server return, chosen by the user; nothing until they choose.
+//! Names and folders stay searchable whatever the scope (R4), and the VFS window's own search
+//! by words ignores it. For the AI the scope is a filter at query time over `content.db`:
+//! changing it re-reads nothing.
 
 use std::path::Path;
 
@@ -28,10 +29,10 @@ pub const TYPE_GROUPS: &[(&str, &[&str])] = &[
     ("rtf", &["rtf"]),
 ];
 
-/// A narrowed scope (R1, R2). Every indexed folder is included unless an entry says otherwise:
-/// a document is visible when the deepest folder of `include` or `exclude` holding it is an
-/// included one, or when none holds it. So excluding a folder hides it, and including a
-/// subfolder of an excluded folder shows that subfolder again. An empty `types` means every type.
+/// The chosen scope (R1, R2). Nothing is visible unless an entry says so: a document is visible
+/// when the deepest folder of `include` or `exclude` holding it is an included one. So including
+/// a folder shows it, and excluding a subfolder of an included folder hides that subfolder
+/// again. An empty `types` means every type.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AiScope {
     #[serde(default)]
@@ -42,21 +43,17 @@ pub struct AiScope {
     pub types: Vec<String>,
 }
 
-impl AiScope {
-    /// Whether this scope hides nothing (the default, R1).
-    pub fn is_default(&self) -> bool {
-        self.include.is_empty() && self.exclude.is_empty() && self.types.is_empty()
-    }
-}
-
 /// The scope as read from disk (R6a).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ScopeState {
-    /// No file, or a file that hides nothing: the AI sees every read document.
-    Default,
-    Narrowed(AiScope),
+    /// No file, or no folder included: the AI sees no content until the user chooses (R1).
+    Empty,
+    Chosen(AiScope),
     /// The file exists but cannot be read or parsed: the AI sees no content (fail closed, D7).
     Unreadable,
+    /// Every read document, for tools that open an index of their own (the CLI, tests); never
+    /// read from the file.
+    All,
 }
 
 impl ScopeState {
@@ -65,27 +62,32 @@ impl ScopeState {
         let path = data_dir.join(SCOPE_FILE);
         let bytes = match std::fs::read(&path) {
             Ok(b) => b,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return ScopeState::Default,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return ScopeState::Empty,
             Err(_) => return ScopeState::Unreadable,
         };
         match serde_json::from_slice::<AiScope>(&bytes) {
-            Ok(s) if s.is_default() => ScopeState::Default,
-            Ok(s) => ScopeState::Narrowed(s),
+            Ok(s) if s.include.is_empty() => ScopeState::Empty,
+            Ok(s) => ScopeState::Chosen(s),
             Err(_) => ScopeState::Unreadable,
+        }
+    }
+
+    /// The filter content queries apply: `None` for every document, an error when the AI may
+    /// read nothing ([`Error::ScopeEmpty`](crate::Error::ScopeEmpty),
+    /// [`Error::ScopeUnreadable`](crate::Error::ScopeUnreadable)).
+    pub fn filter(&self) -> Result<Option<&AiScope>> {
+        match self {
+            ScopeState::All => Ok(None),
+            ScopeState::Chosen(s) => Ok(Some(s)),
+            ScopeState::Empty => Err(crate::Error::ScopeEmpty),
+            ScopeState::Unreadable => Err(crate::Error::ScopeUnreadable),
         }
     }
 }
 
-/// Writes `scope` to `data_dir` atomically (a temporary file, then a rename), or removes the
-/// file when the scope hides nothing.
+/// Writes `scope` to `data_dir` atomically: a temporary file, then a rename.
 pub fn save(data_dir: &Path, scope: &AiScope) -> std::io::Result<()> {
     let path = data_dir.join(SCOPE_FILE);
-    if scope.is_default() {
-        return match std::fs::remove_file(&path) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
-            _ => Ok(()),
-        };
-    }
     let tmp = data_dir.join(format!("{SCOPE_FILE}.tmp"));
     std::fs::write(&tmp, serde_json::to_vec_pretty(scope)?)?;
     std::fs::rename(&tmp, &path)
@@ -122,8 +124,9 @@ fn strictly_inside(inner: &str, outer: &str) -> bool {
 }
 
 /// Drops the entries that change nothing: one whose nearest holding entry has its kind, an
-/// include no entry holds (everything is shown by default), and an include also listed as an
-/// exclude (the exclude wins). Afterwards every entry's nearest holder has the other kind.
+/// exclude no entry holds (nothing is shown by default), and an include also listed as an
+/// exclude (the exclude wins). Afterwards every entry's nearest holder has the other kind, and
+/// every top entry is an include.
 fn normalize(entries: Vec<Entry>) -> Vec<Entry> {
     // First the ties: an include also excluded loses, and a key listed twice counts once.
     let mut unique: Vec<Entry> = Vec::new();
@@ -146,7 +149,7 @@ fn normalize(entries: Vec<Entry>) -> Vec<Entry> {
                 .max_by_key(|o| o.key.len());
             match holder {
                 Some(h) => h.include != e.include,
-                None => !e.include,
+                None => e.include,
             }
         })
         .collect();
@@ -186,6 +189,7 @@ fn held_sql(entries: &[Entry], n: &Entry, params: &mut Vec<Value>) -> String {
 
 /// SQL predicate (starting with ` AND`) that keeps the documents `scope` shows, over the
 /// `files f` and `dirs d` aliases content search uses; `None` when it shows none.
+/// `held(top include) OR …`, where `held(N)` is «in N and not held by an entry inside N».
 pub(crate) fn scope_clause(
     conn: &Connection,
     scope: &AiScope,
@@ -206,13 +210,14 @@ pub(crate) fn scope_clause(
     let entries = normalize(entries);
     let mut params = Vec::new();
     let mut sql = String::new();
-    let hidden: Vec<String> = children(&entries, None)
+    let shown: Vec<String> = children(&entries, None)
         .into_iter()
         .map(|e| held_sql(&entries, e, &mut params))
         .collect();
-    if !hidden.is_empty() {
-        sql.push_str(&format!(" AND NOT ({})", hidden.join(" OR ")));
+    if shown.is_empty() {
+        return Ok(None);
     }
+    sql.push_str(&format!(" AND ({})", shown.join(" OR ")));
     if !scope.types.is_empty() {
         let exts = extensions(&scope.types);
         if exts.is_empty() {
@@ -251,8 +256,8 @@ mod tests {
         }
     }
 
-    /// Whether a document in folder `doc` is hidden: the same tree walk `scope_clause` turns
-    /// into SQL.
+    /// Whether a document in folder `doc` is hidden: the negation of the tree walk
+    /// `scope_clause` turns into SQL.
     fn hidden(entries: &[Entry], doc: &str) -> bool {
         fn held(entries: &[Entry], n: &Entry, doc: &str) -> bool {
             (doc == n.key || strictly_inside(doc, &n.key))
@@ -260,65 +265,71 @@ mod tests {
                     .iter()
                     .any(|c| held(entries, c, doc))
         }
-        children(entries, None)
+        !children(entries, None)
             .iter()
             .any(|e| held(entries, e, doc))
     }
 
-    /// VFS-55 AC-1: the deepest folder wins, whatever redundant entries the file holds.
+    /// VFS-55 AC-1: nothing is visible until included, and the deepest folder wins, whatever
+    /// redundant entries the file holds.
     #[test]
     fn the_deepest_folder_wins() {
+        assert!(hidden(&normalize(vec![]), "/r/x"));
         let a = normalize(vec![entry("/r", true), entry("/r/privado", false)]);
         assert!(hidden(&a, "/r/privado/x"));
         assert!(!hidden(&a, "/r/otro"));
+        assert!(hidden(&a, "/s/otro"));
         let b = normalize(vec![
-            entry("/a", false),
+            entry("/a", true),
             entry("/a/b", false),
             entry("/a/b/c", true),
         ]);
         assert!(!hidden(&b, "/a/b/c/d"));
         assert!(hidden(&b, "/a/b/x"));
-        assert!(hidden(&b, "/a/y"));
+        assert!(!hidden(&b, "/a/y"));
         for c in [
             normalize(vec![entry("/a", false), entry("/a", true)]),
             normalize(vec![entry("/a", true), entry("/a", false)]),
             normalize(vec![
-                entry("/a", false),
                 entry("/a/b", false),
                 entry("/a", true),
-            ]),
-            normalize(vec![
-                entry("/a", true),
-                entry("/a/b", false),
                 entry("/a", false),
             ]),
+            normalize(vec![entry("/a/b", true), entry("/a/b", false)]),
         ] {
             assert!(hidden(&c, "/a/x"));
             assert!(hidden(&c, "/a/b/x"));
         }
         let d = normalize(vec![
-            entry("/a", false),
+            entry("/a", true),
             entry("/a/b", true),
             entry("/a/b/c", false),
+            entry("/z", false),
         ]);
         assert!(hidden(&d, "/a/b/c/x"));
         assert!(!hidden(&d, "/a/b/x"));
+        assert!(hidden(&d, "/z/x"));
     }
 
-    /// VFS-55 AC-9: no file is the default; an unparseable file fails closed.
+    /// VFS-55 AC-9: no file, or no folder chosen, is empty; an unparseable file fails closed.
     #[test]
-    fn missing_is_default_and_corrupt_is_unreadable() {
+    fn missing_is_empty_and_corrupt_is_unreadable() {
         let dir = tempfile::tempdir().unwrap();
-        assert_eq!(ScopeState::load(dir.path()), ScopeState::Default);
+        assert_eq!(ScopeState::load(dir.path()), ScopeState::Empty);
         std::fs::write(dir.path().join(SCOPE_FILE), b"{\"include\": [").unwrap();
         assert_eq!(ScopeState::load(dir.path()), ScopeState::Unreadable);
+        let only_types = AiScope {
+            types: vec!["pdf".into()],
+            ..AiScope::default()
+        };
+        save(dir.path(), &only_types).unwrap();
+        assert_eq!(ScopeState::load(dir.path()), ScopeState::Empty);
         let s = AiScope {
+            include: vec!["/a".into()],
             exclude: vec!["/a/b".into()],
             ..AiScope::default()
         };
         save(dir.path(), &s).unwrap();
-        assert_eq!(ScopeState::load(dir.path()), ScopeState::Narrowed(s));
-        save(dir.path(), &AiScope::default()).unwrap();
-        assert!(!dir.path().join(SCOPE_FILE).exists());
+        assert_eq!(ScopeState::load(dir.path()), ScopeState::Chosen(s));
     }
 }

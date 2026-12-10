@@ -1,6 +1,6 @@
 //! What the AI may read (VFS-55), through the MCP server over a hand-built index: one root
 //! `datos` with `privado` and `privado/publicable` inside, a document in each, and a Word
-//! file at the top.
+//! file at the top. The AI reads nothing until folders are chosen (R1).
 
 use std::path::{Path, PathBuf};
 
@@ -86,12 +86,13 @@ fn names(r: &Value) -> Vec<String> {
     v
 }
 
+/// Chooses the root without `privado`, but with `privado/publicable`, and `types`.
 fn narrow(data: &Path, root: &Path, types: &[&str]) {
     let p = |rel: &str| root.join(rel).to_string_lossy().into_owned();
     save(
         data,
         &AiScope {
-            include: vec![p("privado/publicable")],
+            include: vec![root.to_string_lossy().into_owned(), p("privado/publicable")],
             exclude: vec![p("privado")],
             types: types.iter().map(|t| t.to_string()).collect(),
         },
@@ -99,12 +100,28 @@ fn narrow(data: &Path, root: &Path, types: &[&str]) {
     .unwrap();
 }
 
-/// VFS-55 AC-1, AC-2, AC-4: the deepest folder wins, types narrow further, a hidden passage is
-/// the same error as an unknown one, and a running server honours a change on its next call.
+/// VFS-55 AC-1, AC-2, AC-4: nothing until chosen, the deepest folder wins, types narrow
+/// further, a hidden passage is the same error as an unknown one, and a running server honours
+/// a change on its next call.
 #[test]
 fn shows_only_what_the_scope_allows() {
     let (_dir, data, root) = archive();
     let mut server = Server::new(&data);
+    let none = call(
+        &mut server,
+        "search_documents",
+        json!({"query": "hipoteca"}),
+    )
+    .unwrap_err();
+    assert!(none.contains("No folder is chosen"), "{none}");
+    save(
+        &data,
+        &AiScope {
+            include: vec![root.to_string_lossy().into_owned()],
+            ..AiScope::default()
+        },
+    )
+    .unwrap();
     let all = call(
         &mut server,
         "search_documents",
@@ -196,8 +213,8 @@ fn names_stay_searchable() {
     );
 }
 
-/// VFS-55 AC-9, AC-10: a corrupt scope file hides all content and the status says so; a
-/// narrowed scope reports how many read documents it hides.
+/// VFS-55 AC-9, AC-10: a corrupt scope file hides all content and the status says so; the
+/// status reports how many read documents the AI cannot read.
 #[test]
 fn fails_closed_and_reports_the_scope() {
     let (_dir, data, root) = archive();
@@ -205,14 +222,14 @@ fn fails_closed_and_reports_the_scope() {
     let s = call(&mut server, "index_status", json!({})).unwrap();
     assert_eq!(
         (&s["ai_scope"], &s["ai_hidden_documents"]),
-        (&json!("all"), &json!(0))
+        (&json!("empty"), &json!(4))
     );
 
     narrow(&data, &root, &[]);
     let s = call(&mut server, "index_status", json!({})).unwrap();
     assert_eq!(
         (&s["ai_scope"], &s["ai_hidden_documents"]),
-        (&json!("narrowed"), &json!(1))
+        (&json!("chosen"), &json!(1))
     );
 
     std::fs::write(data.join(SCOPE_FILE), b"{\"exclude\": [").unwrap();
@@ -276,6 +293,14 @@ fn related_documents_hide_what_the_scope_hides() {
     std::fs::write(
         data.join(vfs_semantic::service::SETTINGS_FILE),
         br#"{"enabled": true}"#,
+    )
+    .unwrap();
+    save(
+        &data,
+        &AiScope {
+            include: vec![root.to_string_lossy().into_owned()],
+            ..AiScope::default()
+        },
     )
     .unwrap();
     let mut server = Server::new(&data);

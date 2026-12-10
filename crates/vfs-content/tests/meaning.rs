@@ -319,6 +319,7 @@ fn meaning_hits_obey_the_ai_scope() {
     let s = setup();
     let (dentist, water) = (s.id("dentista.txt"), s.id("agua.txt"));
     let scope = vfs_content::ai_scope::AiScope {
+        include: vec![s.root.to_string_lossy().into_owned()],
         exclude: vec![s.root.join("salud").to_string_lossy().into_owned()],
         ..Default::default()
     };

@@ -10,10 +10,11 @@ Everything is read-only. The server reads the indexes VFS already built and neve
 changes or moves a file. It follows the switches in VFS's Ajustes: documents only while search
 inside documents is on, meaning and related documents only while search by meaning is on,
 bookmarks only for the browsers switched on. Document content also follows «Qué puede leer la
-IA» (the file `ai-scope.json` in the data folder): a hidden folder or file type never reaches
-the AI app as a passage or a result of `search_documents` or `related_documents`, while its
-names stay findable with `search_files`. If that file cannot be read, the AI app gets no
-content at all until it is fixed. What the AI app does with the answers (for
+IA» (the file `ai-scope.json` in the data folder): the AI app reads only the folders and file
+types chosen there, and nothing until some folder is chosen. Other documents never reach it as
+a passage or a result of `search_documents` or `related_documents`, while their names stay
+findable with `search_files`. If that file cannot be read, the AI app gets no content at all
+until it is fixed. What the AI app does with the answers (for
 example sending a passage to its cloud model) is up to that app.
 
 ## Tools
@@ -25,7 +26,7 @@ example sending a passage to its cloud model) is up to that app.
 | `search_documents` | Documents by their words, fused with search by meaning when it is on; path, title, passages; `modified_from` / `modified_to` |
 | `read_passage` | The text of one passage (and up to two neighbours on each side), with its path and pages |
 | `related_documents` | Up to 5 documents about the same subject as a document |
-| `index_status` | Indexed folders, file count, which of content, meaning and bookmarks are on, `ai_scope` (`all`, `narrowed` or `unreadable`) and `ai_hidden_documents`, the read documents the AI cannot read |
+| `index_status` | Indexed folders, file count, which of content, meaning and bookmarks are on, `ai_scope` (`empty`, `chosen` or `unreadable`) and `ai_hidden_documents`, the read documents the AI cannot read |
 
 The content tools (`search_documents`, `read_passage`, `related_documents`) answer only from what
 the AI may read, set in VFS's Ajustes; a hidden document answers as an unknown one. Names stay

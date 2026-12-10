@@ -548,12 +548,11 @@ pub struct LocalCorpus<'a> {
 }
 
 impl LocalCorpus<'_> {
-    /// Whether the AI may read document `file_id`; an error when the scope is unreadable.
+    /// Whether the AI may read document `file_id`; an error when it may read nothing.
     fn visible(&self, file_id: i64) -> vfs_content::Result<bool> {
-        match self.ai {
-            ScopeState::Default => Ok(true),
-            ScopeState::Narrowed(s) => self.searcher.is_visible(file_id, s),
-            ScopeState::Unreadable => Err(vfs_content::Error::ScopeUnreadable),
+        match self.ai.filter()? {
+            None => Ok(true),
+            Some(s) => self.searcher.is_visible(file_id, s),
         }
     }
 }
@@ -565,11 +564,7 @@ impl Corpus for LocalCorpus<'_> {
         filters: &SearchFilters,
         k: u32,
     ) -> vfs_content::Result<Vec<ContentHit>> {
-        let ai = match self.ai {
-            ScopeState::Default => None,
-            ScopeState::Narrowed(s) => Some(s),
-            ScopeState::Unreadable => return Err(vfs_content::Error::ScopeUnreadable),
-        };
+        let ai = self.ai.filter()?;
         Ok(self.searcher.retrieve_in(query, filters, ai, k, 0)?.hits)
     }
 

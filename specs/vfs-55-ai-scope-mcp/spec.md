@@ -27,14 +27,18 @@ and cannot filter by date.
 
 What the AI sees («Visible para la IA»)
 
-- R1. THE app SHALL keep one AI scope: folders shown again (`include`), folders hidden
-  (`exclude`), each an indexed root or a folder inside one, and a set of document types (PDF,
-  Word, Excel, PowerPoint, text and Markdown, OpenDocument, RTF), matched by file extension
-  (new: `SearchFilters.kinds` only knows «Document»). Every indexed folder and every type is
-  visible by default, so 0.5 behaviour is unchanged until the user narrows it.
+- R1. THE app SHALL keep one AI scope: folders the user chooses (`include`), folders taken out
+  of them again (`exclude`), each an indexed root or a folder inside one, and a set of document
+  types (PDF, Word, Excel, PowerPoint, text and Markdown, OpenDocument, RTF), matched by file
+  extension (new: `SearchFilters.kinds` only knows «Document»). Nothing is visible until the
+  user includes a folder (opt-in, owner 2026-12-10: archives of millions of files); an empty
+  type set means every type.
 - R2. A document SHALL be visible to the AI WHEN its type is selected and the deepest folder of
-  the scope holding it is an included one, or no folder of the scope holds it (an included
-  folder inside an excluded one is visible).
+  the scope holding it is an included one (an excluded folder inside an included one is hidden;
+  an included folder inside an excluded one is visible again).
+- R2a. WHILE no folder is included, THE Chat SHALL answer a question with one line that sends
+  the user to «Qué puede leer la IA» in Ajustes, and THE MCP content tools SHALL return a
+  plain-words tool error saying no folder is chosen; names and folders stay searchable (R4).
 - R3. THE Chat (VFS-49), and THE MCP tools `search_documents`, `read_passage`,
   `related_documents` and `search` (its content part), SHALL return only passages and documents
   visible to the AI. A `read_passage` (`file_id`, `ordinal`) or `related_documents` (`file_id`)
@@ -43,12 +47,18 @@ What the AI sees («Visible para la IA»)
 - R4. Names, folders, dates and sizes SHALL stay searchable by the AI everywhere
   (`search_files`, the name part of `search`), whatever the AI scope, so «¿dónde está X?» always
   answers (owner, 2026-12-10, 2B). Content search inside the VFS window SHALL be unaffected.
-- R5. THE AI scope SHALL be a filter at query time over the stores VFS already has: no new
-  index, no re-reading and no re-embedding when it changes; a change applies to the next question.
+- R5. For the Chat and MCP, THE AI scope SHALL be a filter at query time over the stores VFS
+  already has: no new index and no re-reading when it changes; a change applies to the next
+  question.
+- R5a. THE meaning index (VFS-29, VFS-53) SHALL embed only documents visible to the AI: a run
+  embeds what the scope shows and drops the vectors of what it no longer shows, and a scope
+  change starts a run. Search by words keeps reading every indexed document (owner, 2026-12-10:
+  embedding a whole archive costs too much; words are cheap). While no folder is included,
+  nothing is embedded, and an unreadable scope file stops runs without dropping vectors.
 - R6. THE scope SHALL live in one small file in the app data folder, written by the app
   atomically and read (never written) by the MCP server on each call, so a change in Ajustes
   reaches a running MCP server without a restart.
-- R6a. WHEN the scope file is missing, THE scope SHALL be the default (everything visible, R1).
+- R6a. WHEN the scope file is missing, THE scope SHALL be empty (nothing visible, R1, R2a).
   IF the scope file exists but cannot be read or parsed, THEN THE Chat and the MCP content tools
   SHALL return no content, `index_status` SHALL say the scope is unreadable, and the Chat SHALL
   say so in one line (fail closed, D7); names and folders stay searchable (R4).
@@ -81,16 +91,42 @@ MCP for voice copilots and AI apps
   how to answer from VFS: search first, read passages, cite each path, and say when nothing was
   found. It SHALL hold no model call: the client's own model writes the answer (owner,
   2026-12-10, 1A).
-- R13. `index_status` SHALL also report whether the AI scope is narrowed and how many read
-  documents it hides, so a client can tell the user why something is missing.
+- R13. `index_status` SHALL also report the AI scope (`empty`, `chosen` or `unreadable`) and how
+  many read documents the AI cannot read, so a client can tell the user why something is missing.
+
+MCP retrieval and reading (owner, 2026-12-10: core and package A; no reveal in folder, absolute
+paths only)
+
+- R14. A tool `retrieve` SHALL return the best passages (not documents) of the visible archive,
+  each with its text, score, path, pages, `file_id` and `ordinal`, under the folder, type and
+  date filters of `search_documents`; through the same retrieval the Chat uses.
+- R15. `retrieve` SHALL accept `queries` (up to 4 phrasings of one question), fused into one
+  list without duplicates as the Chat's rounds are; `file_ids`, to retrieve only inside those
+  documents; and `max_chars`, a budget on the total passage text, besides `limit`.
+- R16. A tool `read_document` SHALL return a visible document's text by `file_id` or path in
+  ranges of passages, from an `ordinal`, up to about 8,000 characters, with `next_ordinal` to
+  continue; a hidden document SHALL be the same error as an unknown one.
+- R17. A tool `list_folder` SHALL list an indexed folder's direct subfolders and files with
+  size, modified date and counts, sorted by name or date, paged; names, so visible whatever the
+  scope (R4).
+- R18. `search_files` SHALL accept an empty query WHEN a date, folder or type filter is given,
+  so «lo último que guardé» answers with `sort` `newest`.
+- R19. A tool `file_info` SHALL turn a path into its card: `file_id`, size, dates, kind, whether
+  its content is read, its pages, and whether the AI may read it (and if not, why).
+- R20. Every tool SHALL declare an `outputSchema` and return `structuredContent` (with the same
+  JSON as text), each result path also as a `resource_link` with a `file://` URI, and searches
+  SHALL report `total` and `offset` for paging.
 
 ## Acceptance scenarios
 
 Tests cite these ids (`VFS-55 AC-<m>`) in their doc comments.
 
-- AC-1 (R1, R2) Given roots A and B, A/privado excluded and A/privado/publicable included, When
-  visibility is asked, Then A/x.pdf, A/privado/publicable/y.pdf and B/z.docx are visible and
-  A/privado/w.pdf is not; with only PDF selected, B/z.docx is not.
+- AC-1 (R1, R2) Given roots A and B, nothing chosen, When visibility is asked, Then nothing is
+  visible. Given A and B included, A/privado excluded and A/privado/publicable included, Then
+  A/x.pdf, A/privado/publicable/y.pdf and B/z.docx are visible and A/privado/w.pdf is not; with
+  only PDF selected, B/z.docx is not.
+- AC-1b (R2a) Given no folder chosen, When the Chat asks or `search_documents` is called, Then
+  the Chat's error is `scope_empty` and the tool error says no folder is chosen.
 - AC-2 (R3) Given A/privado excluded and a document there with the word «hipoteca», When
   `search_documents` or the Chat retrieval asks for «hipoteca», Then no hit or passage comes
   from A/privado; `read_passage` on its passage id is the same tool error as an unknown id.
@@ -113,10 +149,25 @@ Tests cite these ids (`VFS-55 AC-<m>`) in their doc comments.
   call.
 - AC-9 (R6a) Given a corrupt or truncated scope file, When `search_documents`, `read_passage` or
   the Chat retrieval asks, Then no content is returned and `index_status` reports the scope as
-  unreadable; with no scope file at all, content is visible as by default.
-- AC-10 (R8, R13) Given 10 read documents of which 3 sit in an excluded folder, When
-  `index_status` is called or the Ajustes screen loads, Then both report the scope as narrowed
-  with 3 hidden (7 of 10 visible).
+  unreadable; with no scope file at all, the scope is empty (AC-1b).
+- AC-10 (R8, R13) Given 10 read documents of which 3 sit in an excluded folder of an included
+  root, When `index_status` is called or the Ajustes screen loads, Then both report the scope as
+  chosen with 3 hidden (7 of 10 visible); with nothing chosen, as empty with 10 hidden.
+- AC-11 (R5a) Given a root with folders A and B, A included, When a meaning run completes, Then
+  only A's documents have vectors; When B is then included and A excluded, Then the next run
+  embeds B's and drops A's.
+- AC-12 (R14, R15) Given documents about «hipoteca» in two files, When `retrieve` asks with two
+  phrasings, Then passages come back once each, ranked; with `file_ids` of one file, only its
+  passages; with `max_chars` 500, their text totals at most 500 characters.
+- AC-13 (R16) Given a visible document of 20 passages, When `read_document` reads from ordinal 0,
+  Then it returns passages up to the budget and `next_ordinal`; reading on from there returns
+  the rest; for a hidden document, the unknown-document error.
+- AC-14 (R17, R18, R19) Given a folder with 2 subfolders and 3 files, When `list_folder` lists it,
+  Then 5 entries with sizes and dates; When `search_files` asks with no query, a folder and
+  `sort` `newest`, Then its files newest first; When `file_info` asks for one file's path, Then
+  its card says whether the AI may read it.
+- AC-15 (R20) Given any tool call, Then the result has `structuredContent` matching the tool's
+  `outputSchema`, and each path also comes as a `resource_link`.
 - The time budgets of R9 (100 ms per expand) and R11 (1 s) are checked with `vfs bench` numbers in
   the PRs that build them, not by a unit test.
 
@@ -156,10 +207,13 @@ Tests cite these ids (`VFS-55 AC-<m>`) in their doc comments.
    Chat and in the four MCP content tools, fail-closed on a bad file (AC-1 to AC-4, AC-9).
 2. **MCP for voice copilots**: date filters and sort (AC-6, AC-6b), `search` (AC-7), the prompt
    (AC-8), `index_status` fields (AC-10); `docs/mcp.md` with a setup snippet for the voice copilot.
-3. **Ajustes screen**: the lazy tree with tri-state checkboxes and type chips (AC-5, AC-10), both
+3. **Opt-in scope** (R1, R2, R2a, R6a, R13; AC-1, AC-1b, AC-9, AC-10), with this spec update.
+4. **Meaning follows the scope** (R5a, AC-11).
+5. **MCP retrieval** (R14, R15; AC-12), then **MCP reading** (R16–R20; AC-13 to AC-15).
+6. **Ajustes screen**: the lazy tree with tri-state checkboxes and type chips (AC-5, AC-10), both
    catalogs (ES, EN), checked in WKWebView as well as Chrome.
-4. **Release 0.6**: Chrome and Brave bookmarks (VFS-44) and the MCP server (VFS-54), already in
-   main, plus 1–3; notes and the roadmap row.
+7. **Release 0.6**: Chrome and Brave bookmarks (VFS-44) and the MCP server (VFS-54), already in
+   main, plus 1–6; notes and the roadmap row.
 
 ## Decisions
 
@@ -171,8 +225,11 @@ Tests cite these ids (`VFS-55 AC-<m>`) in their doc comments.
 | D4 | Which date answers «¿cuándo?» | The file's modified date, already indexed | owner (4A) | 2026-12-10 |
 | D5 | Where the scope is stored | A JSON file in the app data folder, not `index.db`: the MCP server opens indexes read-only and must see changes without a restart | agent | 2026-12-10 |
 | D6 | Filter or separate index | Filter at query time: zero index cost, instant changes | agent | 2026-12-10 |
-| D7 | Fail mode | Closed: if the scope file exists but cannot be read, the AI sees no content; a missing file is the default (everything visible) | agent | 2026-12-10 |
+| D7 | Fail mode | Closed: if the scope file exists but cannot be read, the AI sees no content; a missing file is an empty scope (D9) | agent | 2026-12-10 |
 | D8 | Sort by date for content | Not in 0.6: date filters only; the client orders what it gets | agent | 2026-12-10 |
+| D9 | Default scope | Opt-in: nothing until the user includes folders; the 0.5 Chat asks for a choice | owner | 2026-12-10 |
+| D10 | What the meaning index embeds | Only what the AI scope shows; words still cover everything | owner | 2026-12-10 |
+| D11 | MCP additions in 0.6 | Retrieval core and package A; no reveal in folder over MCP | owner | 2026-12-10 |
 
 ## Open questions
 

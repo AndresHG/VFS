@@ -78,6 +78,12 @@ fn archive() -> (tempfile::TempDir, PathBuf, PathBuf) {
     for (id, name, text) in texts {
         vfs_content::testing::write_searchable_doc_at(&index, id, top, name, text).unwrap();
     }
+    // VFS-55 R1: the AI reads nothing until folders are chosen; these tests let it read all.
+    let all = vfs_content::ai_scope::AiScope {
+        include: vec![root.to_string_lossy().into_owned()],
+        ..Default::default()
+    };
+    vfs_content::ai_scope::save(&data, &all).unwrap();
     (dir, data, root)
 }
 

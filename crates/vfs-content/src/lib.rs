@@ -50,6 +50,9 @@ pub enum Error {
     /// The AI scope file exists but cannot be read: the AI sees no content (VFS-55 R6a).
     #[error("the setting of what the AI may read cannot be read")]
     ScopeUnreadable,
+    /// No folder is chosen for the AI: it sees no content until the user chooses (VFS-55 R1).
+    #[error("no folder is chosen for the AI to read")]
+    ScopeEmpty,
     #[error("content store has unknown version {0}")]
     StoreVersion(i64),
     #[error(transparent)]
