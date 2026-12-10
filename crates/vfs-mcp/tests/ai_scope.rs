@@ -160,7 +160,7 @@ fn names_stay_searchable() {
     let r = call(&mut server, "search_files", json!({"query": "w.pdf"})).unwrap();
     assert_eq!(
         r["hits"][0]["path"],
-        json!(root.join("privado/w.pdf").to_string_lossy())
+        json!(root.join("privado").join("w.pdf").to_string_lossy())
     );
 }
 
