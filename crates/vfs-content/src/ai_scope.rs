@@ -125,13 +125,22 @@ fn strictly_inside(inner: &str, outer: &str) -> bool {
 /// include no entry holds (everything is shown by default), and an include also listed as an
 /// exclude (the exclude wins). Afterwards every entry's nearest holder has the other kind.
 fn normalize(entries: Vec<Entry>) -> Vec<Entry> {
-    let keep: Vec<bool> = entries
+    // First the ties: an include also excluded loses, and a key listed twice counts once.
+    let mut unique: Vec<Entry> = Vec::new();
+    for e in entries {
+        if let Some(o) = unique.iter_mut().find(|o| o.key == e.key) {
+            if !e.include {
+                *o = e;
+            }
+        } else {
+            unique.push(e);
+        }
+    }
+    // Then, with no two entries on one key, the nearest holder of each is unique.
+    let keep: Vec<bool> = unique
         .iter()
         .map(|e| {
-            if e.include && entries.iter().any(|o| !o.include && o.key == e.key) {
-                return false;
-            }
-            let holder = entries
+            let holder = unique
                 .iter()
                 .filter(|o| strictly_inside(&e.key, &o.key))
                 .max_by_key(|o| o.key.len());
@@ -141,16 +150,11 @@ fn normalize(entries: Vec<Entry>) -> Vec<Entry> {
             }
         })
         .collect();
-    let mut kept: Vec<Entry> = Vec::new();
-    for (e, k) in entries.into_iter().zip(keep) {
-        if k && !kept
-            .iter()
-            .any(|o| o.key == e.key && o.include == e.include)
-        {
-            kept.push(e);
-        }
-    }
-    kept
+    unique
+        .into_iter()
+        .zip(keep)
+        .filter_map(|(e, k)| k.then_some(e))
+        .collect()
 }
 
 /// The entries directly inside `parent` (`None`: the top) of a [`normalize`]d list.
@@ -275,8 +279,23 @@ mod tests {
         assert!(!hidden(&b, "/a/b/c/d"));
         assert!(hidden(&b, "/a/b/x"));
         assert!(hidden(&b, "/a/y"));
-        let c = normalize(vec![entry("/a", false), entry("/a", true)]);
-        assert!(hidden(&c, "/a/x"));
+        for c in [
+            normalize(vec![entry("/a", false), entry("/a", true)]),
+            normalize(vec![entry("/a", true), entry("/a", false)]),
+            normalize(vec![
+                entry("/a", false),
+                entry("/a/b", false),
+                entry("/a", true),
+            ]),
+            normalize(vec![
+                entry("/a", true),
+                entry("/a/b", false),
+                entry("/a", false),
+            ]),
+        ] {
+            assert!(hidden(&c, "/a/x"));
+            assert!(hidden(&c, "/a/b/x"));
+        }
         let d = normalize(vec![
             entry("/a", false),
             entry("/a/b", true),
