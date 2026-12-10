@@ -113,6 +113,14 @@ fn shows_only_what_the_scope_allows() {
     .unwrap();
     assert_eq!(names(&all), ["w.pdf", "x.pdf", "y.pdf", "z.docx"]);
 
+    let stores = || {
+        ["content.db", "vectors.db"].map(|f| {
+            std::fs::metadata(data.join(f))
+                .ok()
+                .map(|m| (m.len(), m.modified().unwrap()))
+        })
+    };
+    let before = stores();
     narrow(&data, &root, &[]);
     let r = call(
         &mut server,
@@ -121,6 +129,7 @@ fn shows_only_what_the_scope_allows() {
     )
     .unwrap();
     assert_eq!(names(&r), ["x.pdf", "y.pdf", "z.docx"]);
+    assert_eq!(stores(), before, "a scope change writes no store");
     let hidden = call(
         &mut server,
         "read_passage",
@@ -151,13 +160,25 @@ fn shows_only_what_the_scope_allows() {
     assert_eq!(names(&r), ["x.pdf", "y.pdf"]);
 }
 
-/// VFS-55 AC-3: names and folders stay searchable whatever the scope.
+/// VFS-55 AC-3: names and folders stay searchable whatever the scope, and so does the
+/// window's own content search.
 #[test]
 fn names_stay_searchable() {
     let (_dir, data, root) = archive();
     narrow(&data, &root, &["pdf"]);
     let mut server = Server::new(&data);
     let r = call(&mut server, "search_files", json!({"query": "w.pdf"})).unwrap();
+    // The VFS window's own content search ignores the AI scope.
+    let window = vfs_content::Searcher::open(&data.join("index.db"))
+        .unwrap()
+        .retrieve(
+            &vfs_content::Query::Text("hipoteca".into()),
+            &vfs_core::SearchFilters::default(),
+            10,
+            0,
+        )
+        .unwrap();
+    assert!(window.hits.iter().any(|h| h.name == "w.pdf"));
     assert_eq!(
         r["hits"][0]["path"],
         json!(root.join("privado").join("w.pdf").to_string_lossy())
@@ -194,4 +215,65 @@ fn fails_closed_and_reports_the_scope() {
     let s = call(&mut server, "index_status", json!({})).unwrap();
     assert_eq!(s["ai_scope"], "unreadable");
     assert!(call(&mut server, "search_files", json!({"query": "x.pdf"})).is_ok());
+}
+
+/// Vectors on one axis for PDFs and another for the Word file, so the PDFs are related.
+struct ByType;
+
+impl vfs_semantic::Embedder for ByType {
+    fn model(&self) -> vfs_semantic::ModelId {
+        vfs_semantic::ModelId {
+            name: "by-type",
+            dim: 16,
+            ..vfs_semantic::LOCAL_MODEL
+        }
+    }
+    fn embed(
+        &mut self,
+        texts: &[String],
+        _query: bool,
+        _stop: &std::sync::atomic::AtomicBool,
+    ) -> Result<Vec<Vec<f32>>, vfs_semantic::EmbedError> {
+        Ok(texts
+            .iter()
+            .map(|t| {
+                let noise = vfs_semantic::worker::fake_vector(t, 16);
+                let mut v: Vec<f32> = noise.iter().map(|n| 0.5 + 0.1 * n).collect();
+                v[usize::from(t.contains(".docx"))] += 1.0;
+                vfs_semantic::quant::normalise(&mut v);
+                v
+            })
+            .collect())
+    }
+}
+
+/// VFS-55 AC-2 (R3): related documents leave hidden documents out, and a hidden document has
+/// no related list, as an unknown one.
+#[test]
+fn related_documents_hide_what_the_scope_hides() {
+    let (_dir, data, root) = archive();
+    let index = data.join("index.db");
+    let sum = vfs_semantic::run(
+        &index,
+        &mut ByType,
+        &vfs_semantic::RunOptions::default(),
+        &std::sync::atomic::AtomicBool::new(false),
+        &mut |_| true,
+    )
+    .unwrap();
+    assert!(sum.complete, "{sum:?}");
+    std::fs::write(
+        data.join(vfs_semantic::service::SETTINGS_FILE),
+        br#"{"enabled": true}"#,
+    )
+    .unwrap();
+    let mut server = Server::new(&data);
+    let related = |server: &mut Server, id: i64| {
+        names(&call(server, "related_documents", json!({"file_id": id})).unwrap())
+    };
+    assert_eq!(related(&mut server, 1), ["w.pdf", "y.pdf"]);
+
+    narrow(&data, &root, &[]);
+    assert_eq!(related(&mut server, 1), ["y.pdf"]);
+    assert!(related(&mut server, 2).is_empty());
 }
