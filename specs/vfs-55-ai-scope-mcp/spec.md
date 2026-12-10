@@ -27,14 +27,14 @@ and cannot filter by date.
 
 What the AI sees («Visible para la IA»)
 
-- R1. THE app SHALL keep one AI scope: a set of included folders (each an indexed root or a
-  folder inside one), a set of excluded folders inside included ones, and a set of document
-  types (PDF, Word, Excel, PowerPoint, text and Markdown, OpenDocument, RTF), matched by file
-  extension (new: `SearchFilters.kinds` only knows «Document»). By default every
-  indexed root and every type is included, so 0.5 behaviour is unchanged until the user narrows it.
-- R2. A document SHALL be visible to the AI WHEN its path is inside an included folder, not
-  inside an excluded folder deeper than that included one, and its type is selected. The
-  deepest matching folder wins (an included folder inside an excluded one is visible).
+- R1. THE app SHALL keep one AI scope: folders shown again (`include`), folders hidden
+  (`exclude`), each an indexed root or a folder inside one, and a set of document types (PDF,
+  Word, Excel, PowerPoint, text and Markdown, OpenDocument, RTF), matched by file extension
+  (new: `SearchFilters.kinds` only knows «Document»). Every indexed folder and every type is
+  visible by default, so 0.5 behaviour is unchanged until the user narrows it.
+- R2. A document SHALL be visible to the AI WHEN its type is selected and the deepest folder of
+  the scope holding it is an included one, or no folder of the scope holds it (an included
+  folder inside an excluded one is visible).
 - R3. THE Chat (VFS-49), and THE MCP tools `search_documents`, `read_passage`,
   `related_documents` and `search` (its content part), SHALL return only passages and documents
   visible to the AI. A `read_passage` (`file_id`, `ordinal`) or `related_documents` (`file_id`)

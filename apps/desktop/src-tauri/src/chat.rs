@@ -347,9 +347,14 @@ pub fn ai_chat_send<R: Runtime>(
     off_runtime(|| {
         let searcher = crate::meaning::searcher(&app, &ai.index_db)
             .map_err(|e| ask_error(ask::AskError::Content(e)))?;
+        // VFS-55 R6: read on each question, so a change in Ajustes applies to the next one.
+        let ai_scope = vfs_content::ai_scope::ScopeState::load(
+            ai.index_db.parent().unwrap_or(std::path::Path::new(".")),
+        );
         let corpus = LocalCorpus {
             searcher: &searcher,
             vfs: &vfs,
+            ai: &ai_scope,
         };
         ai.chat_send_over(
             &corpus,

@@ -108,12 +108,14 @@ impl Searcher {
     /// `retrieve` with meaning (R11): BM25's top `offset + k` and the ranker's documents,
     /// fused. BM25's list is left out when no document has every query word (`partial`,
     /// D17). When the ranker cannot answer, BM25's own response, marked [`MeaningUse::Unavailable`].
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn retrieve_fused(
         &self,
         meaning: &dyn Meaning,
         bm25: ContentResponse,
         query: &Query,
         filters: &SearchFilters,
+        ai: Option<&crate::ai_scope::AiScope>,
         k: u32,
         offset: u32,
     ) -> Result<ContentResponse> {
@@ -136,7 +138,7 @@ impl Searcher {
             }
         }
         let allowed =
-            self.inside_filters(&by_doc.iter().map(|d| d.0).collect::<Vec<_>>(), filters)?;
+            self.inside_filters_ai(&by_doc.iter().map(|d| d.0).collect::<Vec<_>>(), filters, ai)?;
         by_doc.retain(|(id, _)| allowed.contains(id));
         by_doc.truncate(want);
 
@@ -195,12 +197,17 @@ impl Searcher {
         Ok(out)
     }
 
-    /// The ids among `ids` that are stored documents inside `filters`.
-    fn inside_filters(&self, ids: &[i64], filters: &SearchFilters) -> Result<Vec<i64>> {
+    /// The ids among `ids` that are stored documents inside `filters` and, when set, `ai`.
+    pub(crate) fn inside_filters_ai(
+        &self,
+        ids: &[i64],
+        filters: &SearchFilters,
+        ai: Option<&crate::ai_scope::AiScope>,
+    ) -> Result<Vec<i64>> {
         if ids.is_empty() {
             return Ok(Vec::new());
         }
-        let Some((filter_sql, filter_params)) = filter_clause(&self.conn, filters)? else {
+        let Some((filter_sql, filter_params)) = filter_clause(&self.conn, filters, ai)? else {
             return Ok(Vec::new());
         };
         let marks = vec!["?"; ids.len()].join(",");

@@ -237,6 +237,7 @@ fn golden_retrieval_sends_every_gold_passage() {
     let corpus = LocalCorpus {
         searcher: &searcher,
         vfs: &vfs,
+        ai: &vfs_content::ai_scope::ScopeState::Default,
     };
     let rec = recorded();
     let mut misses = Vec::new();
@@ -269,6 +270,7 @@ fn golden_recorded_answers_check_offline() {
     let corpus = LocalCorpus {
         searcher: &searcher,
         vfs: &vfs,
+        ai: &vfs_content::ai_scope::ScopeState::Default,
     };
     let rec = recorded();
     let mut failures = Vec::new();
@@ -341,6 +343,7 @@ fn dump(out: &Path, db: &Path) {
     let corpus = LocalCorpus {
         searcher: &searcher,
         vfs: &vfs,
+        ai: &vfs_content::ai_scope::ScopeState::Default,
     };
     let rec = recorded();
     let mut sent = String::new();
@@ -463,6 +466,7 @@ itself. Set found to true and cite nothing.";
         let corpus = LocalCorpus {
             searcher: &searcher,
             vfs: &vfs,
+            ai: &vfs_content::ai_scope::ScopeState::Default,
         };
         let tmp = tempfile::tempdir().unwrap();
         let mut ai_db = AiDb::open(&tmp.path().join("ai.db")).unwrap();

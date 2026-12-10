@@ -98,6 +98,8 @@ pub enum AiErrorCode {
     NoStore,
     /// The chat was deleted (VFS-49 R10).
     NoChat,
+    /// The setting of what the AI may read cannot be read (VFS-55 R6a).
+    ScopeUnreadable,
 }
 
 impl AiErrorCode {
@@ -121,6 +123,7 @@ impl AiErrorCode {
             CapReached,
             NoStore,
             NoChat,
+            ScopeUnreadable,
         ]
     }
 
@@ -608,6 +611,10 @@ pub(crate) fn ask_error(e: AskError) -> ApiError {
         AskError::Content(vfs_content::Error::Off) => {
             api_error(AiErrorCode::NoStore, "content search is off")
         }
+        AskError::Content(vfs_content::Error::ScopeUnreadable) => api_error(
+            AiErrorCode::ScopeUnreadable,
+            "the AI scope file cannot be read",
+        ),
         AskError::Content(e) => storage_error(e),
         AskError::Db(e) => storage_error(e),
     }
