@@ -121,8 +121,39 @@ fn strictly_inside(inner: &str, outer: &str) -> bool {
         .is_some_and(|rest| rest.starts_with('/'))
 }
 
-/// The entries directly inside `parent` (`None`: the top), whose kind differs from what holds
-/// them: an entry of the same kind as its nearest holder changes nothing.
+/// Drops the entries that change nothing: one whose nearest holding entry has its kind, an
+/// include no entry holds (everything is shown by default), and an include also listed as an
+/// exclude (the exclude wins). Afterwards every entry's nearest holder has the other kind.
+fn normalize(entries: Vec<Entry>) -> Vec<Entry> {
+    let keep: Vec<bool> = entries
+        .iter()
+        .map(|e| {
+            if e.include && entries.iter().any(|o| !o.include && o.key == e.key) {
+                return false;
+            }
+            let holder = entries
+                .iter()
+                .filter(|o| strictly_inside(&e.key, &o.key))
+                .max_by_key(|o| o.key.len());
+            match holder {
+                Some(h) => h.include != e.include,
+                None => !e.include,
+            }
+        })
+        .collect();
+    let mut kept: Vec<Entry> = Vec::new();
+    for (e, k) in entries.into_iter().zip(keep) {
+        if k && !kept
+            .iter()
+            .any(|o| o.key == e.key && o.include == e.include)
+        {
+            kept.push(e);
+        }
+    }
+    kept
+}
+
+/// The entries directly inside `parent` (`None`: the top) of a [`normalize`]d list.
 fn children<'a>(entries: &'a [Entry], parent: Option<&'a Entry>) -> Vec<&'a Entry> {
     let holds =
         |outer: Option<&Entry>, e: &Entry| outer.is_none_or(|o| strictly_inside(&e.key, &o.key));
@@ -135,7 +166,6 @@ fn children<'a>(entries: &'a [Entry], parent: Option<&'a Entry>) -> Vec<&'a Entr
                 .iter()
                 .any(|o| holds(parent, o) && strictly_inside(&e.key, &o.key))
         })
-        .filter(|e| e.include != parent.is_none_or(|p| p.include))
         .collect()
 }
 
@@ -169,6 +199,7 @@ pub(crate) fn scope_clause(
             }
         }
     }
+    let entries = normalize(entries);
     let mut params = Vec::new();
     let mut sql = String::new();
     let hidden: Vec<String> = children(&entries, None)
@@ -206,6 +237,53 @@ mod tests {
             let n = TYPE_GROUPS.iter().filter(|(_, e)| e.contains(ext)).count();
             assert_eq!(n, 1, "{ext}");
         }
+    }
+
+    fn entry(key: &str, include: bool) -> Entry {
+        Entry {
+            key: key.to_owned(),
+            include,
+            scopes: Vec::new(),
+        }
+    }
+
+    /// Whether a document in folder `doc` is hidden: the same tree walk `scope_clause` turns
+    /// into SQL.
+    fn hidden(entries: &[Entry], doc: &str) -> bool {
+        fn held(entries: &[Entry], n: &Entry, doc: &str) -> bool {
+            (doc == n.key || strictly_inside(doc, &n.key))
+                && !children(entries, Some(n))
+                    .iter()
+                    .any(|c| held(entries, c, doc))
+        }
+        children(entries, None)
+            .iter()
+            .any(|e| held(entries, e, doc))
+    }
+
+    /// VFS-55 AC-1: the deepest folder wins, whatever redundant entries the file holds.
+    #[test]
+    fn the_deepest_folder_wins() {
+        let a = normalize(vec![entry("/r", true), entry("/r/privado", false)]);
+        assert!(hidden(&a, "/r/privado/x"));
+        assert!(!hidden(&a, "/r/otro"));
+        let b = normalize(vec![
+            entry("/a", false),
+            entry("/a/b", false),
+            entry("/a/b/c", true),
+        ]);
+        assert!(!hidden(&b, "/a/b/c/d"));
+        assert!(hidden(&b, "/a/b/x"));
+        assert!(hidden(&b, "/a/y"));
+        let c = normalize(vec![entry("/a", false), entry("/a", true)]);
+        assert!(hidden(&c, "/a/x"));
+        let d = normalize(vec![
+            entry("/a", false),
+            entry("/a/b", true),
+            entry("/a/b/c", false),
+        ]);
+        assert!(hidden(&d, "/a/b/c/x"));
+        assert!(!hidden(&d, "/a/b/x"));
     }
 
     /// VFS-55 AC-9: no file is the default; an unparseable file fails closed.
