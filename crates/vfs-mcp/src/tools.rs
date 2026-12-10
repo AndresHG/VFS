@@ -224,15 +224,6 @@ struct SearchArgs {
     modified_to: Option<String>,
 }
 
-/// What the AI may read, as `index_status` reports it (VFS-55 R13).
-#[derive(serde::Serialize)]
-#[serde(rename_all = "snake_case")]
-enum AiScopeStatus {
-    All,
-    Narrowed,
-    Unreadable,
-}
-
 #[derive(Deserialize)]
 struct DocumentsArgs {
     query: String,
