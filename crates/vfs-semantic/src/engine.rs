@@ -1,5 +1,5 @@
-//! The embedding run (VFS-29 R5–R7, R10, D10): embeds every distinct chunk text of
-//! `content.db` that the current vector set lacks, in batches stored one transaction each, so
+//! The embedding run (VFS-29 R5–R7, R10, D10): embeds every distinct chunk text of the
+//! documents the AI may read (VFS-55 R5a) that the current vector set lacks, in batches stored one transaction each, so
 //! a run stopped at any point resumes where it was and sends no text twice. Once the content
 //! indexer has nothing queued, texts no chunk has any more are dropped, the set is complete and
 //! it replaces any older one.
@@ -10,6 +10,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use serde::Serialize;
+
+use vfs_content::ai_scope::ScopeState;
 
 use crate::store::{text_hash, Store, TextHash};
 use crate::{ModelId, Result};
@@ -79,17 +81,30 @@ pub struct RunSummary {
     pub elapsed_ms: u64,
 }
 
-/// Embeds what the vector set of `embedder`'s model lacks (see the module docs). `progress`
-/// is called after every stored batch; it may wait (the pace, VFS-27 R7) and returns whether
-/// to go on.
+/// Embeds what the vector set of `embedder`'s model lacks among the documents `ai` shows (see
+/// the module docs); an unreadable scope runs nothing and drops nothing (VFS-55 R5a).
+/// `progress` is called after every stored batch; it may wait (the pace, VFS-27 R7) and
+/// returns whether to go on.
 pub fn run(
     index_db: &Path,
+    ai: &ScopeState,
     embedder: &mut dyn Embedder,
     opts: &RunOptions,
     stop: &AtomicBool,
     progress: &mut dyn FnMut(Progress) -> bool,
 ) -> Result<RunSummary> {
     let started = Instant::now();
+    let visible: Option<HashSet<i64>> = match ai {
+        ScopeState::All => None,
+        ScopeState::Chosen(s) => Some(vfs_content::Searcher::open(index_db)?.ai_doc_ids(s)?),
+        ScopeState::Empty => Some(HashSet::new()),
+        ScopeState::Unreadable => {
+            return Ok(RunSummary {
+                elapsed_ms: started.elapsed().as_millis() as u64,
+                ..RunSummary::default()
+            })
+        }
+    };
     let content = vfs_content::ChunkReader::open(index_db)?;
     let mut store = Store::open(index_db)?;
     let set = store.set_id(&embedder.model())?;
@@ -99,7 +114,11 @@ pub fn run(
     let mut seen: HashSet<TextHash> = HashSet::new();
     let mut pending: Vec<(i64, u32)> = Vec::new();
     let mut locations: Vec<(TextHash, i64, u32)> = Vec::new();
-    for file_id in content.doc_ids()? {
+    let doc_ids = content.doc_ids()?;
+    for &file_id in &doc_ids {
+        if visible.as_ref().is_some_and(|v| !v.contains(&file_id)) {
+            continue;
+        }
         for (ordinal, text) in content.chunk_texts(file_id)? {
             let h = text_hash(&text);
             locations.push((h, file_id, ordinal));
@@ -211,8 +230,9 @@ pub fn run(
 
     // The set covers the archive only when no document waits to be read and the store holds
     // text: while the store is rebuilt or still filling, missing texts are just not there yet.
-    // Only then are vectors of vanished texts dropped and an older set replaced (R6, R10).
-    if going && content.queue_empty()? && !seen.is_empty() {
+    // Only then are vectors of vanished texts dropped, those of documents the AI scope no
+    // longer shows too, and an older set replaced (R6, R10; VFS-55 R5a).
+    if going && content.queue_empty()? && !doc_ids.is_empty() {
         let gone: Vec<TextHash> = stored.difference(&seen).copied().collect();
         store.delete(set, &gone)?;
         sum.dropped = gone.len() as u64;

@@ -868,6 +868,26 @@ impl Searcher {
             .contains(&file_id))
     }
 
+    /// Ids of the read documents the AI may read under `ai` (VFS-55 R5a: what the meaning
+    /// index embeds).
+    pub fn ai_doc_ids(&self, ai: &AiScope) -> Result<std::collections::HashSet<i64>> {
+        let Some((sql, params)) = filter_clause(&self.conn, &SearchFilters::default(), Some(ai))?
+        else {
+            return Ok(Default::default());
+        };
+        let mut st = self.conn.prepare(&format!(
+            "SELECT f.id FROM files f
+             JOIN c.docs dc ON dc.file_id = f.id AND dc.dir_id = f.dir_id AND dc.name = f.name
+             JOIN dirs d ON d.id = f.dir_id
+             WHERE dc.state = {}{sql}",
+            ContentState::Indexed as i64
+        ))?;
+        let ids = st
+            .query_map(rusqlite::params_from_iter(params), |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(ids)
+    }
+
     /// `(visible, total)`: read documents the AI may read under `ai`, and all read documents
     /// (VFS-55 R8, R13).
     pub fn ai_counts(&self, ai: &AiScope) -> Result<(u64, u64)> {

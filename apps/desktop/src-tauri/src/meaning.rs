@@ -125,6 +125,7 @@ impl MeaningRuns {
             pace: vfs_content::pace::PaceConfig::default(),
             change_quiet: service::CHANGE_QUIET,
             retry_first: service::RETRY_FIRST,
+            follow_ai_scope: true,
         };
         let emitter = app.clone();
         let svc = MeaningService::start(

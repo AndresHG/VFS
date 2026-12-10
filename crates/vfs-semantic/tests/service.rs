@@ -129,6 +129,7 @@ impl App {
             },
             change_quiet: Duration::from_millis(100),
             retry_first: Duration::from_millis(100),
+            follow_ai_scope: false,
         };
         let server = Server(
             HashMap::from([("https://h/model".to_string(), b"model".to_vec())]),

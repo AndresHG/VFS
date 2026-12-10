@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
+use vfs_content::ai_scope::ScopeState;
 use vfs_semantic::quant;
 use vfs_semantic::related::{self, MAX_RELATED, MIN_SIMILARITY};
 use vfs_semantic::store::{self, Store};
@@ -79,6 +80,7 @@ fn text(subject: &str, seed: &str, chunks: usize) -> String {
 fn embed(db: &Path) -> RunSummary {
     run(
         db,
+        &ScopeState::All,
         &mut Topical,
         &RunOptions { batch: 8 },
         &AtomicBool::new(false),

@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
+use vfs_content::ai_scope::ScopeState;
 use vfs_semantic::store::{self, Store};
 use vfs_semantic::worker::fake_vector;
 use vfs_semantic::{run, EmbedError, Embedder, ModelId, RunOptions, RunSummary, LOCAL_MODEL};
@@ -87,6 +88,7 @@ fn long_text(seed: &str, chunks: usize) -> String {
 fn embed(db: &Path, e: &mut Fake) -> RunSummary {
     run(
         db,
+        &ScopeState::All,
         e,
         &RunOptions { batch: 2 },
         &AtomicBool::new(false),
@@ -337,4 +339,81 @@ fn an_unchanged_archive_writes_nothing() {
     vfs_content::testing::write_doc(&a.db, 2, "Segundo documento, cambiado.").unwrap();
     embed(&a.db, &mut Fake::new(model("m")));
     assert_ne!(version(), before, "a changed chunk is written");
+}
+
+/// VFS-55 AC-11 (R5a): a run embeds only the folders the AI may read, and a scope change drops
+/// what it no longer shows and embeds what it now shows; an unreadable scope changes nothing.
+#[test]
+fn embeds_only_what_the_ai_may_read() {
+    use vfs_content::ai_scope::AiScope;
+    use vfs_core::db::{self, ingest};
+
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("index.db");
+    let root = dir.path().join("datos");
+    vfs_core::Vfs::open(&db).unwrap().shutdown();
+    let mut conn = db::open_rw(&db).unwrap();
+    let tx = conn.transaction().unwrap();
+    let root_id = ingest::insert_root(&tx, "test", &root.to_string_lossy()).unwrap();
+    let top: i64 = tx
+        .query_row("SELECT id FROM dirs WHERE root_id = ?1", [root_id], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    let a = ingest::insert_dir(&tx, root_id, top, "A", 1).unwrap();
+    let b = ingest::insert_dir(&tx, root_id, top, "B", 1).unwrap();
+    for (dir_id, name) in [(a, "a.txt"), (b, "b.txt")] {
+        let f = ingest::NewFile {
+            name,
+            size: 1,
+            mtime: 1,
+            lossy: false,
+        };
+        ingest::insert_file(&tx, dir_id, &f).unwrap();
+    }
+    tx.commit().unwrap();
+    drop(conn);
+    for (id, dir_id, name) in [(1, a, "a.txt"), (2, b, "b.txt")] {
+        let text = format!("El texto de {name}.");
+        vfs_content::testing::write_searchable_doc_at(&db, id, dir_id, name, &text).unwrap();
+    }
+    let only = |rel: &str| {
+        ScopeState::Chosen(AiScope {
+            include: vec![root.join(rel).to_string_lossy().into_owned()],
+            ..AiScope::default()
+        })
+    };
+    let embed = |ai: &ScopeState, e: &mut Fake| {
+        run(
+            &db,
+            ai,
+            e,
+            &RunOptions::default(),
+            &AtomicBool::new(false),
+            &mut |_| true,
+        )
+        .unwrap()
+    };
+    let has_vectors = |file_id: i64| {
+        !Store::open(&db)
+            .unwrap()
+            .chunk_hashes(file_id)
+            .unwrap()
+            .is_empty()
+    };
+
+    let mut e = Fake::new(model("m"));
+    assert!(embed(&only("A"), &mut e).complete);
+    assert_eq!(e.sent, ["El texto de a.txt."]);
+    assert!(has_vectors(1) && !has_vectors(2));
+
+    let mut e = Fake::new(model("m"));
+    let sum = embed(&only("B"), &mut e);
+    assert!(sum.complete && sum.dropped == 1, "{sum:?}");
+    assert_eq!(e.sent, ["El texto de b.txt."]);
+    assert!(!has_vectors(1) && has_vectors(2));
+
+    let mut e = Fake::new(model("m"));
+    let sum = embed(&ScopeState::Unreadable, &mut e);
+    assert!(e.sent.is_empty() && sum.dropped == 0 && has_vectors(2));
 }

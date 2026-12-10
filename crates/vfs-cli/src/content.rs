@@ -321,6 +321,7 @@ pub fn embed_index(
     let mut last = Instant::now();
     let sum = vfs_semantic::run(
         db,
+        &vfs_content::ai_scope::ScopeState::All,
         &mut embedder,
         &vfs_semantic::RunOptions::default(),
         &stop,
