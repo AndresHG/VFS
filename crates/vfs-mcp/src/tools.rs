@@ -15,8 +15,11 @@ use vfs_semantic::client::{WorkerConfig, DEFAULT_MEM_CAP};
 use vfs_semantic::search::{MeaningConfig, MeaningIndex, IDLE_RELEASE, QUERY_TIMEOUT};
 use vfs_semantic::{install, service, LOCAL_MODEL};
 
+mod retrieve;
+
 /// The tools' names, as `tools/list` advertises them and `tools/call` takes them.
 const SEARCH: &str = "search";
+const RETRIEVE: &str = "retrieve";
 const SEARCH_FILES: &str = "search_files";
 const SEARCH_DOCUMENTS: &str = "search_documents";
 const READ_PASSAGE: &str = "read_passage";
@@ -88,6 +91,26 @@ pub fn definitions() -> Value {
                     "modified_to": modified_to
                 },
                 "required": ["query"]
+            },
+            "annotations": read_only
+        },
+        {
+            "name": RETRIEVE,
+            "title": "Retrieve passages",
+            "description": "The best passages of the user's documents to answer a question (retrieval for RAG): each with its text, score, path, page, file_id and ordinal, best first. Send 2 or 3 phrasings in queries to find more; file_ids limits it to documents already found; max_chars caps the total text. Cite each passage's path.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "The question or its keywords."},
+                    "queries": {"type": "array", "items": {"type": "string"}, "maxItems": retrieve::MAX_QUERIES, "description": "Other phrasings of the same question; results are fused without duplicates."},
+                    "kinds": kinds,
+                    "folder": folder,
+                    "modified_from": modified_from,
+                    "modified_to": modified_to,
+                    "file_ids": {"type": "array", "items": {"type": "integer"}, "description": "Only inside these documents (file_id from another result)."},
+                    "limit": {"type": "integer", "minimum": 1, "maximum": retrieve::MAX_PASSAGES, "description": "Most passages; default 10."},
+                    "max_chars": {"type": "integer", "minimum": 1, "description": "Most characters of passage text in all; default 12000."}
+                }
             },
             "annotations": read_only
         },
@@ -281,6 +304,7 @@ impl Archive {
     pub fn call(&mut self, name: &str, args: &Value) -> Option<Result<Value, String>> {
         Some(match name {
             SEARCH => parse(args).and_then(|a| self.search(a)),
+            RETRIEVE => parse(args).and_then(|a| self.retrieve(a)),
             SEARCH_FILES => parse(args).and_then(|a| self.search_files(a)),
             SEARCH_DOCUMENTS => parse(args).and_then(|a| self.search_documents(a)),
             READ_PASSAGE => parse(args).and_then(|a| self.read_passage(a)),
