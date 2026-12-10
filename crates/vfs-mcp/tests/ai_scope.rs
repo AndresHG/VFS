@@ -100,9 +100,9 @@ fn narrow(data: &Path, root: &Path, types: &[&str]) {
     .unwrap();
 }
 
-/// VFS-55 AC-1, AC-2, AC-4: nothing until chosen, the deepest folder wins, types narrow
-/// further, a hidden passage is the same error as an unknown one, and a running server honours
-/// a change on its next call.
+/// VFS-55 AC-1, AC-1b, AC-2, AC-4: nothing until chosen (the error says no folder is chosen),
+/// the deepest folder wins, types narrow further, a hidden passage is the same error as an
+/// unknown one, and a running server honours a change on its next call.
 #[test]
 fn shows_only_what_the_scope_allows() {
     let (_dir, data, root) = archive();

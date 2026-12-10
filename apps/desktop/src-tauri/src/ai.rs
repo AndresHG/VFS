@@ -674,6 +674,14 @@ pub fn ai_cancel(ai: State<'_, AiState>, ask_id: u64) {
 mod tests {
     use super::*;
 
+    /// VFS-55 AC-1b: with no folder chosen the Chat gets the `scope_empty` code, which the UI
+    /// turns into «elige qué puede leer la IA».
+    #[test]
+    fn an_empty_scope_is_its_own_error() {
+        let e = ask_error(AskError::Content(vfs_content::Error::ScopeEmpty));
+        assert_eq!(e.code, "scope_empty");
+    }
+
     /// VFS-46 AC-7: with no saved settings AI is off and the cheap tier is on.
     #[test]
     fn settings_default_off_and_round_trip() {
