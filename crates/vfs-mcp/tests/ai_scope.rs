@@ -113,12 +113,23 @@ fn shows_only_what_the_scope_allows() {
     .unwrap();
     assert_eq!(names(&all), ["w.pdf", "x.pdf", "y.pdf", "z.docx"]);
 
+    // Every database of the data folder (the index and the stores); a read touches their
+    // shared-memory files, never the databases or their logs.
     let stores = || {
-        ["content.db", "vectors.db"].map(|f| {
-            std::fs::metadata(data.join(f))
-                .ok()
-                .map(|m| (m.len(), m.modified().unwrap()))
-        })
+        let mut v: Vec<_> = std::fs::read_dir(&data)
+            .unwrap()
+            .flatten()
+            .filter(|e| {
+                let n = e.file_name().to_string_lossy().into_owned();
+                n.ends_with(".db") || n.ends_with(".db-wal")
+            })
+            .map(|e| {
+                let m = e.metadata().unwrap();
+                (e.file_name(), m.len(), m.modified().unwrap())
+            })
+            .collect();
+        v.sort();
+        v
     };
     let before = stores();
     narrow(&data, &root, &[]);
