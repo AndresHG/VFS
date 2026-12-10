@@ -14,9 +14,9 @@
 
 ## Problem
 
-The owner wants to use his archive from the AI apps he already has, above all his own voice
-copilot (the author's other project), and Claude Desktop: «¿dónde tenía este proyecto?»,
-«¿cuándo hice esto?», and questions answered from his documents. VFS-54 already serves search
+The owner wants to use their archive from the AI apps they already have, above all their own
+voice copilot (the author's other project), and Claude Desktop: «¿dónde tenía este proyecto?»,
+«¿cuándo hice esto?», and questions answered from their documents. VFS-54 already serves search
 and passages over MCP, but today every document VFS reads is visible to any AI that asks, through
 the Chat or through MCP; there is no way to keep a folder of contracts or medical papers
 searchable on this computer but out of every AI. And a spoken question wants one quick call
@@ -29,15 +29,17 @@ What the AI sees («Visible para la IA»)
 
 - R1. THE app SHALL keep one AI scope: a set of included folders (each an indexed root or a
   folder inside one), a set of excluded folders inside included ones, and a set of document
-  types (PDF, Word, Excel, PowerPoint, text and Markdown, OpenDocument, RTF). By default every
+  types (PDF, Word, Excel, PowerPoint, text and Markdown, OpenDocument, RTF), matched by file
+  extension (new: `SearchFilters.kinds` only knows «Document»). By default every
   indexed root and every type is included, so 0.5 behaviour is unchanged until the user narrows it.
 - R2. A document SHALL be visible to the AI WHEN its path is inside an included folder, not
   inside an excluded folder deeper than that included one, and its type is selected. The
   deepest matching folder wins (an included folder inside an excluded one is visible).
 - R3. THE Chat (VFS-49), and THE MCP tools `search_documents`, `read_passage`,
   `related_documents` and `search` (its content part), SHALL return only passages and documents
-  visible to the AI. A passage asked for by id that is not visible SHALL be a plain-words tool
-  error, the same as an unknown id, so a client cannot read hidden text by guessing ids.
+  visible to the AI. A `read_passage` (`file_id`, `ordinal`) or `related_documents` (`file_id`)
+  call on a document that is not visible SHALL be the same plain-words tool error as an unknown
+  id, so a client cannot read hidden text by guessing ids; related lists SHALL omit hidden documents.
 - R4. Names, folders, dates and sizes SHALL stay searchable by the AI everywhere
   (`search_files`, the name part of `search`), whatever the AI scope, so «¿dónde está X?» always
   answers (owner, 2026-12-10, 2B). Content search inside the VFS window SHALL be unaffected.
@@ -46,23 +48,28 @@ What the AI sees («Visible para la IA»)
 - R6. THE scope SHALL live in one small file in the app data folder, written by the app
   atomically and read (never written) by the MCP server on each call, so a change in Ajustes
   reaches a running MCP server without a restart.
+- R6a. WHEN the scope file is missing, THE scope SHALL be the default (everything visible, R1).
+  IF the scope file exists but cannot be read or parsed, THEN THE Chat and the MCP content tools
+  SHALL return no content, `index_status` SHALL say the scope is unreadable, and the Chat SHALL
+  say so in one line (fail closed, D7); names and folders stay searchable (R4).
 
 Settings screen (Ajustes → «Preguntar (IA)»)
 
 - R7. Ajustes SHALL show «Qué puede leer la IA»: the tree of indexed folders with a tri-state
   checkbox per folder (checked, unchecked, mixed when some subfolder differs), lazily expanded
-  one level at a time from the index, and a row of type chips. Unchecking a folder hides its
+  one level at a time from the index (`dirs` by `parent_id`, index `dirs_parent`), and a row of type chips. Unchecking a folder hides its
   content from the AI; checking one inside it brings that subfolder back.
 - R8. THE screen SHALL say in one line that names and folders remain findable, and show how many
   read documents the AI can see out of the total.
-- R9. Expanding a folder SHALL read only that folder's direct subfolders from the index (VFS-7)
-  and answer within 100 ms on the 238,000-file development index; the tree SHALL never list files.
+- R9. Expanding a folder SHALL read only that folder's direct subfolders from `dirs` and answer within 100 ms on the 238,000-file development index; the tree SHALL never list files.
 
 MCP for voice copilots and AI apps
 
 - R10. `search_files` and `search_documents` SHALL accept `modified_from` and `modified_to`
-  (ISO dates; from inclusive, to exclusive) and `sort` (`relevance`, `newest`, `oldest`),
-  mapped onto the core's existing `SearchFilters` and sort, so «¿cuándo hice esto?» and
+  (ISO dates; from inclusive, to exclusive), mapped onto the existing `SearchFilters` dates;
+  `search_files` SHALL also accept `sort` (`relevance`, `newest`, `oldest`), mapped onto the name
+  search's existing `SortOrder`. Content results stay ranked by relevance (content retrieval has
+  no sort, and ordering fused results by date would change how much a search reads), so «¿cuándo hice esto?» and
   «lo último que guardé sobre X» answer in one call (owner, 2026-12-10, 4A: the file's modified
   date; dates written inside a document are read from its passages by the client).
 - R11. A new tool `search` SHALL answer one query with, in one response, the best folders and
@@ -96,12 +103,22 @@ Tests cite these ids (`VFS-55 AC-<m>`) in their doc comments.
   saves one excluded and one included folder.
 - AC-6 (R10) Given files modified in 2024 and 2025, When `search_files` asks with
   `modified_from` 2025-01-01 and `sort` `newest`, Then only 2025 files come back, newest first.
+- AC-6b (R10) Given documents with the word «presupuesto» modified in 2024 and 2025, When
+  `search_documents` asks with `modified_from` 2025-01-01, Then only the 2025 documents come back.
 - AC-7 (R11) Given an index with a folder «Proyecto Faro» and a document mentioning it, When
   `search` asks for «proyecto faro», Then the response holds the folder with its path and the
   document with a passage, in one call.
 - AC-8 (R12) Given the server, When a client sends `prompts/list` and `prompts/get` for
   `answer_from_my_documents`, Then it receives the prompt text and the server makes no network
   call.
+- AC-9 (R6a) Given a corrupt or truncated scope file, When `search_documents`, `read_passage` or
+  the Chat retrieval asks, Then no content is returned and `index_status` reports the scope as
+  unreadable; with no scope file at all, content is visible as by default.
+- AC-10 (R8, R13) Given 10 read documents of which 3 sit in an excluded folder, When
+  `index_status` is called or the Ajustes screen loads, Then both report the scope as narrowed
+  with 3 hidden (7 of 10 visible).
+- The time budgets of R9 (100 ms per expand) and R11 (1 s) are checked with `vfs bench` numbers in
+  the PRs that build them, not by a unit test.
 
 ## Non-goals
 
@@ -115,16 +132,16 @@ Tests cite these ids (`VFS-55 AC-<m>`) in their doc comments.
 ## Pre-mortem
 
 - Slow PC and HDD: the filter is a path-prefix and extension check on hits VFS already fetched;
-  the tree reads one folder's children per expand from `index.db` (VFS-7). No scan, no I/O
+  the tree reads one folder's children per expand from `index.db` (`dirs_parent`). No scan, no I/O
   between questions.
 - Paths over 260 characters, NFC/NFD, case: scope folders are stored as the index's own paths
   and compared with the index's comparison, as `SearchFilters.folder` already does.
 - Antivirus: one small settings file, written atomically (temp file and rename).
-- Killed mid-write: the rename is atomic; an unreadable file means «everything visible» is
-  wrong for privacy, so an unreadable or missing-but-expected scope file SHALL hide all content
-  from the AI and say so in `index_status` and the Chat, never fail open.
-- A million matches: limits stay as in VFS-54; the filter applies before the limit, with the
-  core fetching extra candidates so a narrowed scope still fills the page.
+- Killed mid-write: the rename is atomic; an unreadable file fails closed (R6a, AC-9). A file
+  the user deletes by hand falls back to the default, as on a fresh install.
+- A million matches: limits stay as in VFS-54. The filter is pushed into retrieval as a path
+  and extension condition, so a narrowed scope still fills the page without over-fetching; the
+  PR reports `vfs bench` numbers before and after (rubric R7).
 - Permission-denied, links, cloud placeholders: n/a because no user file is opened.
 - Opening, writing, moving or deleting user files: no.
 - A root removed while its folders are in the scope: entries outside every root are ignored and
@@ -136,10 +153,10 @@ Tests cite these ids (`VFS-55 AC-<m>`) in their doc comments.
 ## Plan (PRs, in order)
 
 1. **Core AI scope**: the scope file, the visibility check (AC-1), applied in retrieval for the
-   Chat and in the four MCP content tools, fail-closed on a bad file (AC-2 to AC-4).
-2. **MCP for voice copilots**: date filters and sort (AC-6), `search` (AC-7), the prompt
-   (AC-8), `index_status` fields; `docs/mcp.md` with a setup snippet for the voice copilot.
-3. **Ajustes screen**: the lazy tree with tri-state checkboxes and type chips (AC-5), both
+   Chat and in the four MCP content tools, fail-closed on a bad file (AC-1 to AC-4, AC-9).
+2. **MCP for voice copilots**: date filters and sort (AC-6, AC-6b), `search` (AC-7), the prompt
+   (AC-8), `index_status` fields (AC-10); `docs/mcp.md` with a setup snippet for the voice copilot.
+3. **Ajustes screen**: the lazy tree with tri-state checkboxes and type chips (AC-5, AC-10), both
    catalogs (ES, EN), checked in WKWebView as well as Chrome.
 4. **Release 0.6**: Chrome and Brave bookmarks (VFS-44) and the MCP server (VFS-54), already in
    main, plus 1–3; notes and the roadmap row.
@@ -154,7 +171,8 @@ Tests cite these ids (`VFS-55 AC-<m>`) in their doc comments.
 | D4 | Which date answers «¿cuándo?» | The file's modified date, already indexed | owner (4A) | 2026-12-10 |
 | D5 | Where the scope is stored | A JSON file in the app data folder, not `index.db`: the MCP server opens indexes read-only and must see changes without a restart | agent | 2026-12-10 |
 | D6 | Filter or separate index | Filter at query time: zero index cost, instant changes | agent | 2026-12-10 |
-| D7 | Fail mode | Closed: if the scope cannot be read, the AI sees no content | agent | 2026-12-10 |
+| D7 | Fail mode | Closed: if the scope file exists but cannot be read, the AI sees no content; a missing file is the default (everything visible) | agent | 2026-12-10 |
+| D8 | Sort by date for content | Not in 0.6: date filters only; the client orders what it gets | agent | 2026-12-10 |
 
 ## Open questions
 
