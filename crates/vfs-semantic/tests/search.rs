@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
+use vfs_content::ai_scope::ScopeState;
 use vfs_content::{Meaning, MeaningUnavailable};
 use vfs_semantic::client::WorkerConfig;
 use vfs_semantic::search::{MeaningConfig, MeaningIndex};
@@ -45,6 +46,7 @@ fn index(docs: &[(i64, &str)]) -> (tempfile::TempDir, PathBuf) {
     }
     let sum = run(
         &db,
+        &ScopeState::All,
         &mut Fake,
         &RunOptions::default(),
         &AtomicBool::new(false),

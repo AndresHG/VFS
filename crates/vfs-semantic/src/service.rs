@@ -108,6 +108,9 @@ pub struct ServiceConfig {
     pub change_quiet: Duration,
     /// [`RETRY_FIRST`] in the app.
     pub retry_first: Duration,
+    /// True in the app: embed only what the AI may read, from the scope file in `data_dir`
+    /// (VFS-55 R5a). False embeds every read document.
+    pub follow_ai_scope: bool,
 }
 
 /// The model folder for a data folder.
@@ -518,8 +521,15 @@ fn step(shared: &Shared, probes: &mut dyn Probes) -> Step {
         s.total = 0;
         s.seconds_left = None;
     });
+    // VFS-55 R5a: read on each run, so a scope change applies to the next one.
+    let ai = if cfg.follow_ai_scope {
+        vfs_content::ai_scope::ScopeState::load(&cfg.data_dir)
+    } else {
+        vfs_content::ai_scope::ScopeState::All
+    };
     let result = crate::run(
         &cfg.index_db,
+        &ai,
         &mut embedder,
         &RunOptions::default(),
         &shared.stop,

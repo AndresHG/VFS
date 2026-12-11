@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
-use vfs_content::ai_scope::{save, AiScope, SCOPE_FILE};
+use vfs_content::ai_scope::{save, AiScope, ScopeState, SCOPE_FILE};
 use vfs_core::db::{self, ingest};
 use vfs_core::Vfs;
 use vfs_mcp::Server;
@@ -281,8 +281,10 @@ impl vfs_semantic::Embedder for ByType {
 fn related_documents_hide_what_the_scope_hides() {
     let (_dir, data, root) = archive();
     let index = data.join("index.db");
+    // Every document gets vectors; the scope applies when the MCP server answers.
     let sum = vfs_semantic::run(
         &index,
+        &ScopeState::All,
         &mut ByType,
         &vfs_semantic::RunOptions::default(),
         &std::sync::atomic::AtomicBool::new(false),

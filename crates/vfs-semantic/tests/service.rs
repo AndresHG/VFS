@@ -70,6 +70,8 @@ struct App {
     /// Raise `busy`, once, when this many texts are embedded (a pace wait part way through a
     /// run).
     busy_after: Option<u64>,
+    /// Embed only what the AI may read, as the app does (VFS-55 R5a).
+    follow_ai_scope: bool,
 }
 
 impl App {
@@ -89,6 +91,7 @@ impl App {
             log: Arc::default(),
             fail_first: 0,
             busy_after: None,
+            follow_ai_scope: false,
         }
     }
 
@@ -129,6 +132,7 @@ impl App {
             },
             change_quiet: Duration::from_millis(100),
             retry_first: Duration::from_millis(100),
+            follow_ai_scope: self.follow_ai_scope,
         };
         let server = Server(
             HashMap::from([("https://h/model".to_string(), b"model".to_vec())]),
@@ -218,6 +222,22 @@ fn switched_on_it_downloads_embeds_and_serves() {
         service::load_settings(&app.data).enabled,
         "kept in meaning.json"
     );
+}
+
+/// VFS-55 AC-11 (R5a): following the AI scope, as the app does, with no folder chosen the
+/// run embeds nothing.
+#[test]
+fn it_embeds_only_what_the_ai_may_read() {
+    let app = App {
+        follow_ai_scope: true,
+        ..App::new(3)
+    };
+    let svc = app.start("https://h/model");
+    svc.set_enabled(true);
+    let s = wait_for(&svc, "finished", |s| s.phase == Phase::Finished);
+    assert_eq!((s.done, s.total), (0, 0), "{s:?}");
+    let store = vfs_semantic::store::Store::open(&app.db).unwrap();
+    assert!(store.locations().unwrap().is_empty());
 }
 
 /// VFS-29 AC-4 (R4): with the switch on, a document content indexing reads later is
