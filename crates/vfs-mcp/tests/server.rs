@@ -99,6 +99,7 @@ fn speaks_the_protocol() {
     assert_eq!(
         names,
         [
+            "search",
             "search_files",
             "search_documents",
             "read_passage",

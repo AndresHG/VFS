@@ -7807,6 +7807,7 @@ dependencies = [
 name = "vfs-mcp"
 version = "0.5.0"
 dependencies = [
+ "chrono",
  "serde",
  "serde_json",
  "tempfile",

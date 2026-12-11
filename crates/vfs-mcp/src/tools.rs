@@ -1,4 +1,4 @@
-//! The five tools (VFS-54 R6–R10) over the app's indexes in one data folder. Every index is
+//! The six tools (VFS-54 R6–R10, VFS-55 R10–R11) over the app's indexes in one data folder. Every index is
 //! opened read-only (R4) and only when a tool needs it; each switch of the app is read on
 //! each call (R5), so turning content, meaning or bookmarks off in the app takes effect at
 //! the next call. A tool that cannot answer returns a plain-words error (R11).
@@ -16,6 +16,7 @@ use vfs_semantic::search::{MeaningConfig, MeaningIndex, IDLE_RELEASE, QUERY_TIME
 use vfs_semantic::{install, service, LOCAL_MODEL};
 
 /// The tools' names, as `tools/list` advertises them and `tools/call` takes them.
+const SEARCH: &str = "search";
 const SEARCH_FILES: &str = "search_files";
 const SEARCH_DOCUMENTS: &str = "search_documents";
 const READ_PASSAGE: &str = "read_passage";
@@ -28,6 +29,9 @@ const INDEX_FILE: &str = "index.db";
 const MAX_FILE_HITS: u32 = 50;
 /// Most documents `search_documents` returns (R7).
 const MAX_DOCUMENTS: u32 = 20;
+/// What `search` returns at most: folders and files by name, documents by content (VFS-55 R11).
+const SEARCH_FILE_HITS: u32 = 10;
+const SEARCH_DOC_HITS: u32 = 5;
 /// Passages shown per document hit: enough to cite, few enough to keep answers short.
 const PASSAGES_PER_DOC: usize = 3;
 /// Chunks `read_passage` may join on each side of the asked one (R8).
@@ -56,14 +60,35 @@ pub fn definitions() -> Value {
         .into_iter()
         .map(|s| serde_json::to_value(s).unwrap_or(Value::Null))
         .collect();
+    let sort_names: Vec<Value> = [FileSort::Relevance, FileSort::Newest, FileSort::Oldest]
+        .into_iter()
+        .map(|s| serde_json::to_value(s).unwrap_or(Value::Null))
+        .collect();
     let kinds = json!({
         "type": "array",
         "items": {"type": "string", "enum": kind_names},
         "description": "Only these kinds; empty or missing means every kind."
     });
     let folder = json!({"type": "string", "description": "Absolute folder path: only items inside it, at any depth."});
+    let modified_from = json!({"type": "string", "format": "date", "description": "YYYY-MM-DD: only items modified on or after this day (UTC)."});
+    let modified_to = json!({"type": "string", "format": "date", "description": "YYYY-MM-DD: only items modified before this day (UTC)."});
     let read_only = json!({"readOnlyHint": true, "openWorldHint": false});
     json!([
+        {
+            "name": SEARCH,
+            "title": "Search everything",
+            "description": "Use this first. One query, one call: the best folders and files by name (with paths and modified dates) and the best documents by what they say (each with its best passage). Answers «where is X?», «when did I do X?» (dates) and finds what to read. Go deeper with search_files, search_documents and read_passage.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Words, a name or a question."},
+                    "modified_from": modified_from,
+                    "modified_to": modified_to
+                },
+                "required": ["query"]
+            },
+            "annotations": read_only
+        },
         {
             "name": SEARCH_FILES,
             "title": "Search files and bookmarks",
@@ -76,6 +101,9 @@ pub fn definitions() -> Value {
                     "folder": folder,
                     "names_only": {"type": "boolean", "description": "Match names only, not folder paths."},
                     "source": {"type": "string", "enum": source_names, "description": "Only this source; missing means files and bookmarks."},
+                    "modified_from": modified_from,
+                    "modified_to": modified_to,
+                    "sort": {"type": "string", "enum": sort_names, "description": "Default relevance; newest or oldest order by modified date."},
                     "limit": {"type": "integer", "minimum": 1, "maximum": MAX_FILE_HITS, "description": "Default 20."}
                 },
                 "required": ["query"]
@@ -92,6 +120,8 @@ pub fn definitions() -> Value {
                     "query": {"type": "string", "description": "Words or a question; quotes keep a phrase."},
                     "kinds": kinds,
                     "folder": folder,
+                    "modified_from": modified_from,
+                    "modified_to": modified_to,
                     "limit": {"type": "integer", "minimum": 1, "maximum": MAX_DOCUMENTS, "description": "Default 8."}
                 },
                 "required": ["query"]
@@ -159,7 +189,39 @@ struct FilesArgs {
     #[serde(default)]
     names_only: bool,
     source: Option<Source>,
+    modified_from: Option<String>,
+    modified_to: Option<String>,
+    #[serde(default)]
+    sort: FileSort,
     limit: Option<u32>,
+}
+
+/// `search_files`' orders (VFS-55 R10): content results stay ranked by relevance (D8).
+#[derive(Serialize, Deserialize, Default, Clone, Copy)]
+#[serde(rename_all = "snake_case")]
+enum FileSort {
+    #[default]
+    Relevance,
+    Newest,
+    Oldest,
+}
+
+impl From<FileSort> for vfs_bookmarks::SortOrder {
+    fn from(s: FileSort) -> vfs_bookmarks::SortOrder {
+        use vfs_bookmarks::SortOrder;
+        match s {
+            FileSort::Relevance => SortOrder::Relevance,
+            FileSort::Newest => SortOrder::Newest,
+            FileSort::Oldest => SortOrder::Oldest,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct SearchArgs {
+    query: String,
+    modified_from: Option<String>,
+    modified_to: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -168,6 +230,8 @@ struct DocumentsArgs {
     #[serde(default)]
     kinds: Vec<FileKind>,
     folder: Option<String>,
+    modified_from: Option<String>,
+    modified_to: Option<String>,
     limit: Option<u32>,
 }
 
@@ -202,6 +266,7 @@ impl Archive {
     /// Runs tool `name`; `None` for an unknown tool.
     pub fn call(&mut self, name: &str, args: &Value) -> Option<Result<Value, String>> {
         Some(match name {
+            SEARCH => parse(args).and_then(|a| self.search(a)),
             SEARCH_FILES => parse(args).and_then(|a| self.search_files(a)),
             SEARCH_DOCUMENTS => parse(args).and_then(|a| self.search_documents(a)),
             READ_PASSAGE => parse(args).and_then(|a| self.read_passage(a)),
@@ -274,11 +339,14 @@ impl Archive {
         } else {
             None
         };
+        let (modified_from, modified_to) = dates(&a.modified_from, &a.modified_to)?;
         let query = SearchQuery {
             text: a.query,
             filters: SearchFilters {
                 kinds: a.kinds,
                 folder: a.folder,
+                modified_from,
+                modified_to,
                 ..SearchFilters::default()
             },
             limit: a.limit.unwrap_or(20).clamp(1, MAX_FILE_HITS),
@@ -292,6 +360,7 @@ impl Archive {
         };
         let options = SourceOptions {
             sources,
+            sort: a.sort.into(),
             ..SourceOptions::default()
         };
         let r = vfs_bookmarks::sources::search_sources(&vfs, marks.as_ref(), &query, &options)
@@ -304,10 +373,13 @@ impl Archive {
     }
 
     fn search_documents(&mut self, a: DocumentsArgs) -> Result<Value, String> {
+        let (modified_from, modified_to) = dates(&a.modified_from, &a.modified_to)?;
         let s = self.searcher()?;
         let filters = SearchFilters {
             kinds: a.kinds,
             folder: a.folder,
+            modified_from,
+            modified_to,
             ..SearchFilters::default()
         };
         let k = a.limit.unwrap_or(8).clamp(1, MAX_DOCUMENTS);
@@ -322,6 +394,48 @@ impl Archive {
             "partial": r.partial,
             "total": r.total,
             "documents": documents,
+        }))
+    }
+
+    /// Names and content in one call (VFS-55 R11). The name part always answers (R4); when
+    /// content cannot (off, no store, scope unreadable), `documents` is empty and
+    /// `documents_note` says why.
+    fn search(&mut self, a: SearchArgs) -> Result<Value, String> {
+        let files = self.search_files(FilesArgs {
+            query: a.query.clone(),
+            kinds: Vec::new(),
+            folder: None,
+            names_only: false,
+            source: Some(Source::Files),
+            modified_from: a.modified_from.clone(),
+            modified_to: a.modified_to.clone(),
+            sort: FileSort::Relevance,
+            limit: Some(SEARCH_FILE_HITS),
+        })?;
+        let docs = self.search_documents(DocumentsArgs {
+            query: a.query,
+            kinds: Vec::new(),
+            folder: None,
+            modified_from: a.modified_from,
+            modified_to: a.modified_to,
+            limit: Some(SEARCH_DOC_HITS),
+        });
+        let (documents, meaning, note) = match docs {
+            Ok(mut d) => {
+                for doc in d["documents"].as_array_mut().into_iter().flatten() {
+                    if let Some(p) = doc["passages"].as_array_mut() {
+                        p.truncate(1);
+                    }
+                }
+                (d["documents"].take(), d["meaning"].take(), Value::Null)
+            }
+            Err(why) => (json!([]), Value::Null, json!(why)),
+        };
+        Ok(json!({
+            "files": files["hits"],
+            "documents": documents,
+            "meaning": meaning,
+            "documents_note": note,
         }))
     }
 
@@ -530,6 +644,19 @@ fn document(h: &ContentHit) -> Value {
     })
 }
 
+/// `modified_from` and `modified_to` as Unix times (VFS-55 R10).
+fn dates(from: &Option<String>, to: &Option<String>) -> Result<(Option<i64>, Option<i64>), String> {
+    let one = |d: &Option<String>| d.as_deref().map(parse_date).transpose();
+    Ok((one(from)?, one(to)?))
+}
+
+/// A `YYYY-MM-DD` day as the Unix time of its UTC midnight; an impossible day is an error.
+fn parse_date(s: &str) -> Result<i64, String> {
+    chrono::NaiveDate::parse_from_str(s.trim(), "%Y-%m-%d")
+        .map(|d| d.and_time(chrono::NaiveTime::MIN).and_utc().timestamp())
+        .map_err(|_| format!("invalid date {s:?}: use YYYY-MM-DD"))
+}
+
 /// A Unix time as a UTC calendar date, `YYYY-MM-DD`; `None` for an unknown date (0 or
 /// negative). Civil-from-days, H. Hinnant's algorithm.
 fn date(unix: i64) -> Option<String> {
@@ -550,12 +677,25 @@ fn date(unix: i64) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::date;
+    use super::{date, parse_date};
 
     #[test]
     fn dates_are_utc_calendar_days() {
         assert_eq!(date(0), None);
         assert_eq!(date(951_782_400).as_deref(), Some("2000-02-29"));
         assert_eq!(date(1_796_000_000).as_deref(), Some("2026-11-30"));
+    }
+
+    /// VFS-55 R10: a date parses to its UTC midnight and back.
+    #[test]
+    fn dates_parse_to_utc_midnight() {
+        assert_eq!(parse_date("2000-02-29"), Ok(951_782_400));
+        assert_eq!(
+            date(parse_date("2026-11-30").unwrap()).as_deref(),
+            Some("2026-11-30")
+        );
+        assert!(parse_date("2026-13-01").is_err());
+        assert!(parse_date("2026-02-31").is_err());
+        assert!(parse_date("ayer").is_err());
     }
 }
