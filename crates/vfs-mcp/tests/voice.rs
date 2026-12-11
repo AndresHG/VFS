@@ -218,3 +218,53 @@ fn offers_the_answering_prompt() {
     let unknown = request(&mut server, "prompts/get", json!({"name": "otro"}));
     assert_eq!(unknown["error"]["code"], -32602);
 }
+
+/// VFS-55 AC-12 (R14, R15): passages for several phrasings come once each, best first; within
+/// given documents only; and within a budget of characters.
+#[test]
+fn retrieve_fuses_phrasings_within_documents_and_budget() {
+    let (_dir, data, _root) = archive();
+    let mut server = Server::new(&data);
+    let r = call(
+        &mut server,
+        "retrieve",
+        json!({"queries": ["presupuesto", "reforma del baño"]}),
+    );
+    let ps = r["passages"].as_array().unwrap();
+    let keys: Vec<(i64, i64)> = ps
+        .iter()
+        .map(|p| {
+            (
+                p["file_id"].as_i64().unwrap(),
+                p["ordinal"].as_i64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(keys, [(1, 0), (2, 0)], "{r}");
+    assert!(ps[0]["path"]
+        .as_str()
+        .unwrap()
+        .ends_with("presupuesto-2024.txt"));
+    assert!(ps[0]["text"].as_str().unwrap().contains("reforma"));
+
+    let r = call(
+        &mut server,
+        "retrieve",
+        json!({"query": "presupuesto", "file_ids": [2]}),
+    );
+    let ids: Vec<i64> = r["passages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["file_id"].as_i64().unwrap())
+        .collect();
+    assert_eq!(ids, [2]);
+
+    let r = call(
+        &mut server,
+        "retrieve",
+        json!({"query": "presupuesto", "max_chars": 20}),
+    );
+    assert!(r["chars"].as_u64().unwrap() <= 20, "{r}");
+    assert_eq!(r["truncated"], true);
+}

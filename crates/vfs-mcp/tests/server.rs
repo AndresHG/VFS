@@ -106,6 +106,7 @@ fn speaks_the_protocol() {
         names,
         [
             "search",
+            "retrieve",
             "search_files",
             "search_documents",
             "read_passage",

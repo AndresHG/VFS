@@ -101,7 +101,7 @@ paths only)
   each with its text, score, path, pages, `file_id` and `ordinal`, under the folder, type and
   date filters of `search_documents`; through the same retrieval the Chat uses.
 - R15. `retrieve` SHALL accept `queries` (up to 4 phrasings of one question), fused into one
-  list without duplicates as the Chat's rounds are; `file_ids`, to retrieve only inside those
+  list without duplicates by reciprocal rank; `file_ids`, to retrieve only inside those
   documents; and `max_chars`, a budget on the total passage text, besides `limit`.
 - R16. A tool `read_document` SHALL return a visible document's text by `file_id` or path in
   ranges of passages, from an `ordinal`, up to about 8,000 characters, with `next_ordinal` to

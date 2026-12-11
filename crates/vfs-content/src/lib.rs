@@ -38,8 +38,8 @@ pub use indexer::{
 pub use meaning::{Meaning, MeaningHit, MeaningUnavailable, MeaningUse};
 pub use reader::ChunkReader;
 pub use search::{
-    retrieve, search, ContentHit, ContentResponse, Passage, PassageText, Query, Searcher,
-    StructuredQuery, UnreadReason,
+    passage_order, retrieve, search, ContentHit, ContentResponse, Passage, PassageText, Query,
+    Searcher, StructuredQuery, UnreadReason,
 };
 
 #[derive(Debug, thiserror::Error)]

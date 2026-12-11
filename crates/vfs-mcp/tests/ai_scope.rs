@@ -158,6 +158,37 @@ fn shows_only_what_the_scope_allows() {
     .unwrap();
     assert_eq!(names(&r), ["x.pdf", "y.pdf", "z.docx"]);
     assert_eq!(stores(), before, "a scope change writes no store");
+    // VFS-55 AC-12 with R3: retrieve leaves hidden documents out, asked by id too.
+    let ids = |r: &Value| -> Vec<i64> {
+        let mut v: Vec<i64> = r["passages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p["file_id"].as_i64().unwrap())
+            .collect();
+        v.sort();
+        v
+    };
+    let r = call(&mut server, "retrieve", json!({"query": "hipoteca"})).unwrap();
+    assert_eq!(ids(&r), [1, 3, 4]);
+    let r = call(
+        &mut server,
+        "retrieve",
+        json!({"query": "hipoteca", "file_ids": [2, 3]}),
+    )
+    .unwrap();
+    assert_eq!(ids(&r), [3]);
+    let r = call(
+        &mut server,
+        "retrieve",
+        json!({"query": "hipoteca", "file_ids": [2]}),
+    )
+    .unwrap();
+    assert_eq!(
+        ids(&r),
+        Vec::<i64>::new(),
+        "only hidden ids: nothing, not the archive"
+    );
     let hidden = call(
         &mut server,
         "read_passage",
@@ -236,6 +267,7 @@ fn fails_closed_and_reports_the_scope() {
     for (tool, args) in [
         ("search_documents", json!({"query": "hipoteca"})),
         ("read_passage", json!({"file_id": 1, "ordinal": 0})),
+        ("retrieve", json!({"query": "hipoteca"})),
     ] {
         let err = call(&mut server, tool, args).unwrap_err();
         assert!(err.contains("cannot read the setting"), "{tool}: {err}");
