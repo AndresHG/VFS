@@ -194,6 +194,10 @@ fn tool_list() -> Value {
         .into_iter()
         .map(|s| serde_json::to_value(s).unwrap_or(Value::Null))
         .collect();
+    let list_sorts: Vec<Value> = [browse::ListSort::Name, browse::ListSort::Newest]
+        .into_iter()
+        .map(|s| serde_json::to_value(s).unwrap_or(Value::Null))
+        .collect();
     let kinds = json!({
         "type": "array",
         "items": {"type": "string", "enum": kind_names},
@@ -339,7 +343,7 @@ fn tool_list() -> Value {
                 "type": "object",
                 "properties": {
                     "path": {"type": "string"},
-                    "sort": {"type": "string", "enum": ["name", "newest"], "description": "Default name (folders first)."},
+                    "sort": {"type": "string", "enum": list_sorts, "description": "Default name (folders first)."},
                     "offset": {"type": "integer", "minimum": 0},
                     "limit": {"type": "integer", "minimum": 1, "maximum": browse::MAX_ENTRIES, "description": "Default 50."}
                 }
@@ -825,6 +829,15 @@ fn path_of(dir: &str, name: &str) -> String {
     Path::new(dir).join(name).to_string_lossy().into_owned()
 }
 
+/// What a hit or folder entry is: `folder` or `file`.
+fn entry_type(is_dir: bool) -> &'static str {
+    if is_dir {
+        "folder"
+    } else {
+        "file"
+    }
+}
+
 fn kind_name(kind: FileKind) -> Value {
     serde_json::to_value(kind).unwrap_or(Value::Null)
 }
@@ -832,7 +845,7 @@ fn kind_name(kind: FileKind) -> Value {
 fn source_hit(hit: &SourceHit) -> Value {
     match hit {
         SourceHit::Files(h) => json!({
-            "type": if h.is_dir { "folder" } else { "file" },
+            "type": entry_type(h.is_dir),
             "path": path_of(&h.dir, &h.name),
             "kind": kind_name(h.kind),
             "size": h.size,

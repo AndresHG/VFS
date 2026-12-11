@@ -1,11 +1,11 @@
 //! Reading the archive by place (VFS-55 R16, R17, R19): a document's text in ranges, a
 //! folder's entries, and one file's card.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use vfs_core::browse::{Entry, Indexed, ListOrder};
 
-use super::{date, kind_name, Archive};
+use super::{date, entry_type, kind_name, Archive};
 
 /// Characters `read_document` returns by default and at most (R16).
 const DEFAULT_READ: usize = 8_000;
@@ -33,7 +33,7 @@ pub(super) struct ListArgs {
     limit: Option<usize>,
 }
 
-#[derive(Deserialize, Default, Clone, Copy)]
+#[derive(Deserialize, Serialize, Default, Clone, Copy)]
 #[serde(rename_all = "snake_case")]
 pub(super) enum ListSort {
     #[default]
@@ -50,7 +50,7 @@ pub(super) struct InfoArgs {
 fn entry(e: &Entry) -> Value {
     if e.is_dir {
         json!({
-            "type": "folder",
+            "type": entry_type(true),
             "path": e.path,
             "name": e.name,
             "modified": date(e.modified),
@@ -59,7 +59,7 @@ fn entry(e: &Entry) -> Value {
         })
     } else {
         json!({
-            "type": "file",
+            "type": entry_type(false),
             "file_id": e.id,
             "path": e.path,
             "name": e.name,
