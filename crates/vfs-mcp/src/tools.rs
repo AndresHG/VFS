@@ -1,5 +1,5 @@
-//! The six tools (VFS-54 R6–R10, VFS-55 R10–R11) over the app's indexes in one data folder. Every index is
-//! opened read-only (R4) and only when a tool needs it; each switch of the app is read on
+//! The tools (VFS-54 R6–R10, VFS-55 R10–R20) over the app's indexes in one data folder. Every
+//! index is opened read-only (R4) and only when a tool needs it; each switch of the app is read on
 //! each call (R5), so turning content, meaning or bookmarks off in the app takes effect at
 //! the next call. A tool that cannot answer returns a plain-words error (R11).
 
@@ -63,95 +63,112 @@ pub fn definitions() -> Value {
 }
 
 /// An object schema with these properties, all required (VFS-55 R20).
-fn object(props: &[(&str, &str)]) -> Value {
+/// A JSON type in an output schema; `Opt*` may also be `null`.
+#[derive(Clone, Copy)]
+enum Ty {
+    Str,
+    Int,
+    Bool,
+    Arr,
+    OptStr,
+    OptInt,
+    OptObj,
+}
+
+impl Ty {
+    fn schema(self) -> Value {
+        match self {
+            Ty::Str => json!("string"),
+            Ty::Int => json!("integer"),
+            Ty::Bool => json!("boolean"),
+            Ty::Arr => json!("array"),
+            Ty::OptStr => json!(["string", "null"]),
+            Ty::OptInt => json!(["integer", "null"]),
+            Ty::OptObj => json!(["object", "null"]),
+        }
+    }
+}
+
+fn object(props: &[(&str, Ty)]) -> Value {
     let properties: serde_json::Map<String, Value> = props
         .iter()
-        .map(|(k, t)| {
-            let ty: Value = match *t {
-                "string?" => json!(["string", "null"]),
-                "integer?" => json!(["integer", "null"]),
-                "object?" => json!(["object", "null"]),
-                t => json!(t),
-            };
-            (k.to_string(), json!({"type": ty}))
-        })
+        .map(|(k, t)| (k.to_string(), json!({"type": t.schema()})))
         .collect();
     let required: Vec<&str> = props.iter().map(|(k, _)| *k).collect();
     json!({"type": "object", "properties": properties, "required": required})
 }
 
-/// What each tool returns as `structuredContent` (VFS-55 R20).
 fn output_schema(tool: &str) -> Value {
     match tool {
         SEARCH => object(&[
-            ("files", "array"),
-            ("documents", "array"),
-            ("meaning", "string?"),
-            ("documents_note", "string?"),
+            ("files", Ty::Arr),
+            ("documents", Ty::Arr),
+            ("meaning", Ty::OptStr),
+            ("documents_note", Ty::OptStr),
         ]),
         RETRIEVE => object(&[
-            ("passages", "array"),
-            ("chars", "integer"),
-            ("truncated", "boolean"),
+            ("passages", Ty::Arr),
+            ("chars", Ty::Int),
+            ("truncated", Ty::Bool),
         ]),
         SEARCH_FILES => object(&[
-            ("total", "integer"),
-            ("offset", "integer"),
-            ("truncated", "boolean"),
-            ("hits", "array"),
+            ("total", Ty::Int),
+            ("offset", Ty::Int),
+            ("truncated", Ty::Bool),
+            ("hits", Ty::Arr),
         ]),
         SEARCH_DOCUMENTS => object(&[
-            ("meaning", "string?"),
-            ("partial", "boolean"),
-            ("total", "integer"),
-            ("offset", "integer"),
-            ("documents", "array"),
+            ("meaning", Ty::OptStr),
+            ("partial", Ty::Bool),
+            ("total", Ty::Int),
+            ("offset", Ty::Int),
+            ("documents", Ty::Arr),
         ]),
         READ_PASSAGE => object(&[
-            ("file_id", "integer"),
-            ("path", "string"),
-            ("title", "string?"),
-            ("pages", "array"),
-            ("first_ordinal", "integer"),
-            ("last_ordinal", "integer"),
-            ("text", "string"),
+            ("file_id", Ty::Int),
+            ("path", Ty::Str),
+            ("title", Ty::OptStr),
+            ("pages", Ty::Arr),
+            ("first_ordinal", Ty::Int),
+            ("last_ordinal", Ty::Int),
+            ("text", Ty::Str),
         ]),
-        RELATED_DOCUMENTS => object(&[("documents", "array")]),
+        RELATED_DOCUMENTS => object(&[("documents", Ty::Arr)]),
         INDEX_STATUS => object(&[
-            ("roots", "array"),
-            ("files", "integer"),
-            ("content", "boolean"),
-            ("ai_scope", "string"),
-            ("ai_hidden_documents", "integer?"),
-            ("meaning", "boolean"),
-            ("bookmarks", "boolean"),
+            ("roots", Ty::Arr),
+            ("files", Ty::Int),
+            ("content", Ty::Bool),
+            ("ai_scope", Ty::Str),
+            ("ai_hidden_documents", Ty::OptInt),
+            ("meaning", Ty::Bool),
+            ("bookmarks", Ty::Bool),
         ]),
         READ_DOCUMENT => object(&[
-            ("file_id", "integer"),
-            ("path", "string"),
-            ("title", "string?"),
-            ("first_ordinal", "integer"),
-            ("last_ordinal", "integer"),
-            ("next_ordinal", "integer?"),
-            ("pages", "array"),
-            ("text", "string"),
+            ("file_id", Ty::Int),
+            ("path", Ty::Str),
+            ("title", Ty::OptStr),
+            ("first_ordinal", Ty::Int),
+            ("last_ordinal", Ty::Int),
+            ("next_ordinal", Ty::OptInt),
+            ("pages", Ty::Arr),
+            ("text", Ty::Str),
         ]),
         LIST_FOLDER => object(&[
-            ("total", "integer"),
-            ("offset", "integer"),
-            ("entries", "array"),
+            ("total", Ty::Int),
+            ("offset", Ty::Int),
+            ("entries", Ty::Arr),
         ]),
         FILE_INFO => object(&[
-            ("type", "string"),
-            ("file_id", "integer"),
-            ("path", "string"),
-            ("name", "string"),
-            ("kind", "string"),
-            ("size", "integer"),
-            ("modified", "string?"),
-            ("content", "object?"),
-            ("ai_readable", "boolean"),
-            ("ai_note", "string?"),
+            ("type", Ty::Str),
+            ("file_id", Ty::Int),
+            ("path", Ty::Str),
+            ("name", Ty::Str),
+            ("kind", Ty::Str),
+            ("size", Ty::Int),
+            ("modified", Ty::OptStr),
+            ("content", Ty::OptObj),
+            ("ai_readable", Ty::Bool),
+            ("ai_note", Ty::OptStr),
         ]),
         _ => json!({"type": "object"}),
     }

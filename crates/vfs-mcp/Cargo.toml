@@ -18,7 +18,8 @@ vfs-content = { path = "../vfs-content", default-features = false }
 vfs-semantic = { path = "../vfs-semantic" }
 serde.workspace = true
 serde_json.workspace = true
-url = "2"
+# A `file://` URI per path (VFS-55 R20); no dependencies of its own.
+percent-encoding = "2"
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 
 [dev-dependencies]
