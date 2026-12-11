@@ -23,7 +23,7 @@ example sending a passage to its cloud model) is up to that app.
 |---|---|
 | `search` | One call for a spoken question: up to 10 files by name and 5 documents by content, each with one passage |
 | `search_files` | Files, folders and bookmarks by name and folder path, with each absolute path or address; `modified_from` / `modified_to` (YYYY-MM-DD) and `sort` (`relevance`, `newest`, `oldest`) |
-| `retrieve` | The best passages, with their text, for a question asked in up to 4 phrasings (`queries`), fused without duplicates; `file_ids` limits it to given documents, `max_chars` caps the text (default 12,000) |
+| `retrieve` | The best passages, with their text, for a question asked in up to 4 phrasings (`queries`), fused without duplicates; `file_ids` limits it to up to 20 given documents (other filters then do not apply), `max_chars` caps the text (default 12,000) |
 | `search_documents` | Documents by their words, fused with search by meaning when it is on; path, title, passages; `modified_from` / `modified_to` |
 | `read_passage` | The text of one passage (and up to two neighbours on each side), with its path and pages |
 | `related_documents` | Up to 5 documents about the same subject as a document |

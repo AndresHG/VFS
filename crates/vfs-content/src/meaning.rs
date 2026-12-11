@@ -6,6 +6,7 @@
 //! trait, so it never depends on vectors or models.
 
 use std::collections::HashMap;
+use std::hash::Hash;
 
 use rusqlite::types::Value;
 use rusqlite::OptionalExtension;
@@ -84,24 +85,25 @@ pub fn query_text(query: &Query) -> String {
 /// Reciprocal rank fusion of ranked id lists: each list adds `1 / (RRF_K + rank)`; ties
 /// break on the order of the first list, then the id.
 pub fn rrf(lists: &[&[i64]]) -> Vec<i64> {
-    let mut score: HashMap<i64, (f64, usize)> = HashMap::new();
+    rrf_scored(lists).into_iter().map(|(id, _)| id).collect()
+}
+
+/// [`rrf`] over any key, with each key's fused score, best first; ties keep first-seen order.
+pub fn rrf_scored<K: Copy + Eq + Hash>(lists: &[&[K]]) -> Vec<(K, f64)> {
+    let mut score: HashMap<K, (f64, usize)> = HashMap::new();
     let mut seen = 0usize;
     for list in lists {
-        for (rank, id) in list.iter().enumerate() {
-            let e = score.entry(*id).or_insert_with(|| {
+        for (rank, key) in list.iter().enumerate() {
+            let e = score.entry(*key).or_insert_with(|| {
                 seen += 1;
                 (0.0, seen)
             });
             e.0 += 1.0 / (RRF_K + rank as f64 + 1.0);
         }
     }
-    let mut ids: Vec<i64> = score.keys().copied().collect();
-    ids.sort_by(|a, b| {
-        let (sa, oa) = score[a];
-        let (sb, ob) = score[b];
-        sb.total_cmp(&sa).then(oa.cmp(&ob))
-    });
-    ids
+    let mut keys: Vec<(K, f64, usize)> = score.into_iter().map(|(k, (s, o))| (k, s, o)).collect();
+    keys.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.2.cmp(&b.2)));
+    keys.into_iter().map(|(k, s, _)| (k, s)).collect()
 }
 
 impl Searcher {
@@ -281,6 +283,16 @@ mod tests {
         assert_eq!(rrf(&[&[1, 2, 3], &[3, 4]]), vec![3, 1, 2, 4]);
         assert_eq!(rrf(&[&[], &[7, 8]]), vec![7, 8]);
         assert_eq!(rrf(&[&[5, 6], &[6, 5]]), vec![5, 6]);
+    }
+
+    /// VFS-55 AC-12 (R15): fusing passages keyed by document and chunk, one found by two
+    /// phrasings comes once, ahead of those found by one.
+    #[test]
+    fn rrf_fuses_any_key_with_scores() {
+        let fused = rrf_scored(&[&[(1, 0), (2, 0)], &[(2, 0), (3, 1)]]);
+        let keys: Vec<(i64, u32)> = fused.iter().map(|(k, _)| *k).collect();
+        assert_eq!(keys, [(2, 0), (1, 0), (3, 1)]);
+        assert!(fused[0].1 > fused[1].1);
     }
 
     /// VFS-29 R11: a structured query is embedded from all its terms.

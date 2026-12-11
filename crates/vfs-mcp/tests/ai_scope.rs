@@ -178,6 +178,17 @@ fn shows_only_what_the_scope_allows() {
     )
     .unwrap();
     assert_eq!(ids(&r), [3]);
+    let r = call(
+        &mut server,
+        "retrieve",
+        json!({"query": "hipoteca", "file_ids": [2]}),
+    )
+    .unwrap();
+    assert_eq!(
+        ids(&r),
+        Vec::<i64>::new(),
+        "only hidden ids: nothing, not the archive"
+    );
     let hidden = call(
         &mut server,
         "read_passage",

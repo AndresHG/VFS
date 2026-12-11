@@ -97,7 +97,7 @@ pub fn definitions() -> Value {
         {
             "name": RETRIEVE,
             "title": "Retrieve passages",
-            "description": "The best passages of the user's documents to answer a question (retrieval for RAG): each with its text, score, path, page, file_id and ordinal, best first. Send 2 or 3 phrasings in queries to find more; file_ids limits it to documents already found; max_chars caps the total text. Cite each passage's path.",
+            "description": "The best passages of the user's documents to answer a question (retrieval for RAG): each with its text, score, path, page, file_id and ordinal, best first. Send 2 or 3 phrasings in queries to find more; file_ids limits it to documents already found (kinds, folder and dates then do not apply); max_chars caps the total text. Cite each passage's path.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -107,7 +107,7 @@ pub fn definitions() -> Value {
                     "folder": folder,
                     "modified_from": modified_from,
                     "modified_to": modified_to,
-                    "file_ids": {"type": "array", "items": {"type": "integer"}, "description": "Only inside these documents (file_id from another result)."},
+                    "file_ids": {"type": "array", "items": {"type": "integer"}, "maxItems": retrieve::MAX_FILE_IDS, "description": "Only inside these documents (file_id from another result); kinds, folder and dates do not apply."},
                     "limit": {"type": "integer", "minimum": 1, "maximum": retrieve::MAX_PASSAGES, "description": "Most passages; default 10."},
                     "max_chars": {"type": "integer", "minimum": 1, "description": "Most characters of passage text in all; default 12000."}
                 }
