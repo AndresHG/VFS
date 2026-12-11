@@ -241,9 +241,10 @@ struct RootRow {
 }
 
 /// Where a folder filter lets hits come from (`rel = None`: the whole root).
+#[derive(Clone)]
 pub(crate) struct Scope {
-    root_id: i64,
-    rel: Option<String>,
+    pub(crate) root_id: i64,
+    pub(crate) rel: Option<String>,
 }
 
 /// Same meaning as name search's folder filter (`vfs-core` `search::resolve_scopes`):

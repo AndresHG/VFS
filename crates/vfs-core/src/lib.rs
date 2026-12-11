@@ -264,6 +264,26 @@ impl Vfs {
         browse::locate(&lock(&self.inner.reader), path)
     }
 
+    /// A folder's direct subfolders, or the roots for `None` (VFS-55 R7a).
+    pub fn subfolders(&self, dir_id: Option<i64>) -> Result<Vec<browse::Entry>> {
+        browse::subfolders(&lock(&self.inner.reader), dir_id)
+    }
+
+    /// Folder `dir_id` and those above it, root first (VFS-55 R7a).
+    pub fn dir_ancestors(&self, dir_id: i64) -> Result<Vec<browse::Entry>> {
+        browse::ancestors(&lock(&self.inner.reader), dir_id)
+    }
+
+    /// Folders by name, best first (VFS-55 R7a).
+    pub fn search_dirs(&self, query: &str, limit: usize) -> Result<Vec<browse::Entry>> {
+        browse::search_dirs(&lock(&self.inner.reader), query, limit)
+    }
+
+    /// Folders named exactly `name` (folded): root id, relative path and folded key (D12).
+    pub fn dirs_named(&self, name: &str, limit: usize) -> Result<Vec<(i64, String, String)>> {
+        browse::dirs_named(&lock(&self.inner.reader), name, limit)
+    }
+
     /// The card of an indexed file (VFS-55 R19).
     pub fn file_entry(&self, file_id: i64) -> Result<Option<browse::Entry>> {
         browse::file_entry(&lock(&self.inner.reader), file_id)

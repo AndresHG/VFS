@@ -4,7 +4,7 @@
 import { DateChoice, LanguageChoice, SizeChoice, SourceChoice, TimeUnit } from './choices.js';
 import {
   BookmarkRoot, Browser, ErrorCode, FileKind, LinkKind, PatternReason, ReadState, RootStatus, SortOrder, UnreadableReason,
-  ContentStop, ContentWait, UnreadReason, Provider, AiErrorCode,
+  ContentStop, ContentWait, UnreadReason, Provider, AiErrorCode, FolderState, ScopeType,
 } from './contract.js';
 
 const files = (n) => `${n} files`;
@@ -461,6 +461,54 @@ export const en = {
   aiRecordRewrite: 'Search the AI prepared',
   aiRecordPassages: (n) => (n === 1 ? '1 passage sent' : `${n} passages sent`),
   aiRecordCall: (kind, model, input, output, cost) => `${kind}: ${model}, ${input} tokens in and ${output} out, ${cost}`,
+
+  // VFS-55: «What the AI can read» (variant D).
+  scopeTitle: 'What the AI can read',
+  scopeIntro: 'Names and folders can still be found in search; this only decides which documents the AI can read, here and in other connected apps.',
+  scopeNone: 'The AI reads nothing yet. Add the folders it can read.',
+  scopeUnreadable: 'Your choice could not be read; the AI reads nothing until you choose again.',
+  scopeCount: (x, y) => `The AI can read ${x} of ${y} documents.`,
+  scopePrep: (time) => `Preparing them for search by meaning takes ${time} the first time.`,
+  scopeMany: 'That is a lot of documents: choose more specific folders and the AI will answer better and be ready sooner.',
+  scopeDocs: (n) => (n === '1' ? '1 document' : `${n} documents`),
+  scopeExcept: 'except',
+  scopeIncludeToo: 'Include it too',
+  scopeRemove: 'Remove',
+  scopeReset: 'Start over',
+  scopeAdd: 'Add folders…',
+  scopeTypes: 'Types:',
+  scopeTypesAll: 'all',
+  scopeTypesChange: 'change',
+  scopeTypeNames: {
+    [ScopeType.PDF]: 'PDF', [ScopeType.WORD]: 'Word', [ScopeType.EXCEL]: 'Excel',
+    [ScopeType.POWERPOINT]: 'PowerPoint', [ScopeType.TEXT]: 'Text',
+    [ScopeType.OPENDOCUMENT]: 'OpenDocument', [ScopeType.RTF]: 'RTF',
+  },
+  scopeNamed: (name) => `All folders named “${name}”`,
+  scopeFolders: (n) => (n === '1' ? '1 folder' : `${n} folders`),
+  scopeResetTitle: 'Start over?',
+  scopeResetBody: 'The AI will stop reading every chosen folder. Your files do not change.',
+  scopeSaved: 'Saved: the AI reads what you chose.',
+  scopePickTitle: 'Add folders for the AI',
+  scopeTabSearch: 'Find a folder',
+  scopeTabExplore: 'Browse folders',
+  scopeSearchLabel: 'Folder name',
+  scopeTry: 'Try:',
+  scopeSearchNone: 'No folder has that name.',
+  scopeTop: 'Start',
+  scopeMore: '…',
+  scopeOpen: (name) => `Open “${name}”`,
+  scopeAct: {
+    [FolderState.OUT]: 'Add', [FolderState.INCLUDED]: 'Remove',
+    [FolderState.INHERITED]: 'Exclude', [FolderState.EXCLUDED]: 'Include again',
+  },
+  scopeState: {
+    [FolderState.OUT]: '', [FolderState.INCLUDED]: 'Included',
+    [FolderState.INHERITED]: 'Included with another', [FolderState.EXCLUDED]: 'Excluded',
+  },
+  scopeDraft: (n) => (n === '1' ? 'With this choice, the AI will read 1 document.' : `With this choice, the AI will read ${n} documents.`),
+  scopeSave: 'Save',
+  chatScopeOpen: 'Choose folders',
   aiCallRewrite: 'Prepare the search',
   aiCallAnswer: 'Answer',
   aiCallFollowUp: 'Follow-up question',

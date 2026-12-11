@@ -95,6 +95,7 @@ fn narrow(data: &Path, root: &Path, types: &[&str]) {
             include: vec![root.to_string_lossy().into_owned(), p("privado/publicable")],
             exclude: vec![p("privado")],
             types: types.iter().map(|t| t.to_string()).collect(),
+            ..AiScope::default()
         },
     )
     .unwrap();
@@ -350,4 +351,111 @@ fn related_documents_hide_what_the_scope_hides() {
     narrow(&data, &root, &[]);
     assert_eq!(related(&mut server, 1), ["y.pdf"]);
     assert!(related(&mut server, 2).is_empty());
+}
+
+/// VFS-55 AC-16 (R1, R2, D12): «Todas las carpetas llamadas Facturas» shows every folder of that
+/// name, one created after the rule too; excluding one of them hides it again, and the deepest
+/// rule wins both ways: a named folder inside an excluded one shows, an excluded folder inside a
+/// named one does not.
+#[test]
+fn a_name_rule_includes_every_folder_of_that_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    std::fs::create_dir(&data).unwrap();
+    let root = dir.path().join("archivo");
+    let index = data.join("index.db");
+    Vfs::open(&index).unwrap().shutdown();
+    let add = |dirs: &[(&str, &str)], first_id: i64| {
+        let mut conn = db::open_rw(&index).unwrap();
+        let tx = conn.transaction().unwrap();
+        let root_id = match tx.query_row("SELECT id FROM roots", [], |r| r.get(0)) {
+            Ok(id) => id,
+            Err(_) => ingest::insert_root(&tx, "test", &root.to_string_lossy()).unwrap(),
+        };
+        let top: i64 = tx
+            .query_row(
+                "SELECT id FROM dirs WHERE root_id = ?1 AND rel_path = ''",
+                [root_id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let mut made = Vec::new();
+        for (rel, file) in dirs {
+            let mut parent = top;
+            let mut path = String::new();
+            for part in rel.split('/') {
+                path = if path.is_empty() {
+                    part.to_owned()
+                } else {
+                    format!("{path}/{part}")
+                };
+                parent = match tx.query_row(
+                    "SELECT id FROM dirs WHERE root_id = ?1 AND rel_path = ?2",
+                    (root_id, &path),
+                    |r| r.get(0),
+                ) {
+                    Ok(id) => id,
+                    Err(_) => ingest::insert_dir(&tx, root_id, parent, &path, 1).unwrap(),
+                };
+            }
+            let f = ingest::NewFile {
+                name: file,
+                size: 10,
+                mtime: 1_796_000_000,
+                lossy: false,
+            };
+            ingest::insert_file(&tx, parent, &f).unwrap();
+            made.push((parent, *file));
+        }
+        tx.commit().unwrap();
+        drop(conn);
+        for (i, (dir_id, name)) in made.iter().enumerate() {
+            let text = format!("Factura del gas, copia {name}.");
+            vfs_content::testing::write_searchable_doc_at(
+                &index,
+                first_id + i as i64,
+                *dir_id,
+                name,
+                &text,
+            )
+            .unwrap();
+        }
+    };
+    add(
+        &[
+            ("a/Facturas", "a.pdf"),
+            ("b/2024/facturas", "b.pdf"),
+            ("Facturas", "c.pdf"),
+            ("otros", "d.pdf"),
+            ("b/2024/facturas/viejo", "v.pdf"),
+        ],
+        1,
+    );
+    let mut server = Server::new(&data);
+    let found = |server: &mut Server| {
+        let r = call(server, "search_documents", json!({"query": "factura gas"})).unwrap();
+        names(&r)
+    };
+    let mut scope = AiScope {
+        names: vec!["facturas".into()],
+        ..AiScope::default()
+    };
+    save(&data, &scope).unwrap();
+    assert_eq!(found(&mut server), ["a.pdf", "b.pdf", "c.pdf", "v.pdf"]);
+    add(&[("e/Facturas", "e.pdf")], 6);
+    assert_eq!(
+        found(&mut server),
+        ["a.pdf", "b.pdf", "c.pdf", "e.pdf", "v.pdf"]
+    );
+    let p = |rel: &str| root.join(rel).to_string_lossy().into_owned();
+    scope.exclude = vec![p("a/Facturas"), p("b"), p("b/2024/facturas/viejo")];
+    save(&data, &scope).unwrap();
+    assert_eq!(found(&mut server), ["b.pdf", "c.pdf", "e.pdf"]);
+    // The indexed folder's own name counts too, as Ajustes shows it.
+    let whole = AiScope {
+        names: vec!["archivo".into()],
+        ..AiScope::default()
+    };
+    save(&data, &whole).unwrap();
+    assert_eq!(found(&mut server).len(), 6);
 }

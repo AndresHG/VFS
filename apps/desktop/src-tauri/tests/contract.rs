@@ -467,6 +467,21 @@ fn contract_js_matches_the_rust_enums() {
         ("KeyPlace", serde_names(&ai::KeyPlace::all())),
         ("KeyFallback", serde_names(&ai::KeyFallback::all())),
         (
+            "FolderState",
+            serde_names(&vfs_content::ai_scope::FolderState::ALL),
+        ),
+        (
+            "ScopeFile",
+            serde_names(&vfs_desktop_lib::ai_scope::ScopeFile::ALL),
+        ),
+        (
+            "ScopeType",
+            vfs_content::ai_scope::TYPE_GROUPS
+                .iter()
+                .map(|(g, _)| g.to_string())
+                .collect(),
+        ),
+        (
             "ProjectPage",
             serde_names(&vfs_desktop_lib::feedback::ProjectPage::all()),
         ),

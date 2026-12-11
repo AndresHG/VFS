@@ -201,6 +201,120 @@ pub fn list_roots(conn: &Connection) -> Result<Vec<Entry>> {
     Ok(out)
 }
 
+/// The direct subfolders of folder `id`, unordered.
+fn child_dirs(conn: &Connection, id: i64) -> Result<Vec<Entry>> {
+    let mut st = conn.prepare_cached(&format!(
+        "SELECT {DIR_COLUMNS} FROM dirs d JOIN roots r ON r.id = d.root_id WHERE d.parent_id = ?1"
+    ))?;
+    let out = st
+        .query_map([id], dir_entry)?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(out)
+}
+
+/// The direct subfolders of folder `dir_id` by name, or the roots for `None` (VFS-55 R7a, R9):
+/// `dirs` only, by `dirs_parent`.
+pub fn subfolders(conn: &Connection, dir_id: Option<i64>) -> Result<Vec<Entry>> {
+    let Some(id) = dir_id else {
+        return list_roots(conn);
+    };
+    let mut out = child_dirs(conn, id)?;
+    out.sort_by_cached_key(|e| fold_key(&e.name));
+    Ok(out)
+}
+
+/// Folder `dir_id` and the folders above it up to its root, root first (VFS-55 R7a: the
+/// breadcrumb).
+pub fn ancestors(conn: &Connection, dir_id: i64) -> Result<Vec<Entry>> {
+    let mut out = Vec::new();
+    let mut next = Some(dir_id);
+    while let Some(id) = next {
+        let row = conn
+            .query_row(
+                &format!(
+                    "SELECT {DIR_COLUMNS}, d.parent_id FROM dirs d
+                     JOIN roots r ON r.id = d.root_id WHERE d.id = ?1"
+                ),
+                [id],
+                |r| Ok((dir_entry(r)?, r.get::<_, Option<i64>>(6)?)),
+            )
+            .optional()?;
+        let Some((e, parent)) = row else { break };
+        out.push(e);
+        next = parent;
+    }
+    out.reverse();
+    Ok(out)
+}
+
+/// The SQL filter on `dirs d` narrowing to folders whose name may hold the folded `key`, and its
+/// `?1`: `dirs_fts` from three characters, else no narrowing (`?1` unused).
+fn name_filter(key: &str) -> (&'static str, String) {
+    if key.chars().count() >= 3 {
+        (
+            "d.id IN (SELECT rowid FROM dirs_fts WHERE dirs_fts MATCH ?1)",
+            format!("name_key : {}", crate::search::phrase(key)),
+        )
+    } else {
+        ("?1 = ?1", String::new())
+    }
+}
+
+/// Folders whose name holds `query` (case and accents folded), best first: the exact name,
+/// then names that start with it, then the rest, each by shorter path; at most `limit`
+/// (VFS-55 R7a). Reads `dirs_fts` for three characters or more, else scans `dirs`.
+pub fn search_dirs(conn: &Connection, query: &str, limit: usize) -> Result<Vec<Entry>> {
+    let key = fold_key(query.trim());
+    if key.is_empty() {
+        return Ok(Vec::new());
+    }
+    let (filter, arg) = name_filter(&key);
+    // Ranked in SQL, so the exact and prefix names come first however many folders match.
+    let mut st = conn.prepare(&format!(
+        "SELECT {DIR_COLUMNS} FROM dirs d JOIN roots r ON r.id = d.root_id
+         WHERE {filter} AND instr(d.name_key, ?2) > 0
+         ORDER BY CASE WHEN d.name_key = ?2 THEN 0
+                       WHEN substr(d.name_key, 1, length(?2)) = ?2 THEN 1 ELSE 2 END,
+                  length(r.path) + length(d.rel_path), d.id
+         LIMIT ?3"
+    ))?;
+    let out = st
+        .query_map(params![arg, key, limit as i64], dir_entry)?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(out)
+}
+
+/// Folders named exactly `name` (folded), at most `limit`: each as its root id, relative path,
+/// and folded absolute key with `/` separators (VFS-55 R1 `names`, D12).
+pub fn dirs_named(
+    conn: &Connection,
+    name: &str,
+    limit: usize,
+) -> Result<Vec<(i64, String, String)>> {
+    let key = fold_key(name.trim());
+    if key.is_empty() {
+        return Ok(Vec::new());
+    }
+    let (filter, arg) = name_filter(&key);
+    let mut st = conn.prepare(&format!(
+        "SELECT d.root_id, d.rel_path, r.path_key, d.path_key FROM dirs d
+         JOIN roots r ON r.id = d.root_id WHERE {filter} AND d.name_key = ?2 LIMIT {limit}"
+    ))?;
+    let out = st
+        .query_map(params![arg, key], |r| {
+            let (root_key, path_key): (String, String) = (r.get(2)?, r.get(3)?);
+            let root_key = root_key.trim_end_matches('/').to_owned();
+            let full = if path_key.is_empty() {
+                root_key
+            } else {
+                format!("{root_key}/{path_key}")
+            };
+            Ok((r.get(0)?, r.get(1)?, full))
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(out)
+}
+
 /// The direct subfolders and files of folder `dir_id` in `order`, from `offset`, at most
 /// `limit`, with the count of all entries.
 pub fn list_dir(
@@ -210,12 +324,7 @@ pub fn list_dir(
     offset: usize,
     limit: usize,
 ) -> Result<(Vec<Entry>, u64)> {
-    let mut st = conn.prepare(&format!(
-        "SELECT {DIR_COLUMNS} FROM dirs d JOIN roots r ON r.id = d.root_id WHERE d.parent_id = ?1"
-    ))?;
-    let mut entries: Vec<Entry> = st
-        .query_map([dir_id], dir_entry)?
-        .collect::<rusqlite::Result<_>>()?;
+    let mut entries = child_dirs(conn, dir_id)?;
     let mut st = conn.prepare(&format!("{FILE_SQL} WHERE f.dir_id = ?1"))?;
     for e in st.query_map([dir_id], file_row)? {
         entries.push(e?);

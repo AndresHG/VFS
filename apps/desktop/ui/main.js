@@ -10,7 +10,8 @@ import { SecondAction, secondActionOf } from './links.js';
 import { AboutAction, aboutUpdateView, createUpdates } from './updates.js';
 import { wantsSuggestion, suggestionLabel, folderAfterClear } from './suggest.js';
 import { setupFeedback } from './feedback.js';
-import { setupAiSettings } from './ai.js';
+import { aiErrorText, setupAiSettings } from './ai.js';
+import { setupAiScope } from './ai-scope.js';
 import { chatReady, setupChat } from './chat.js';
 import { relatedAvailable, relatedBox, relatedToggle } from './related.js';
 import { lightDismiss } from './dismiss.js';
@@ -1336,6 +1337,7 @@ function main(L) {
     $('language').value = choiceFor(savedLanguage());
     refreshContentStore();
     ai.refresh();
+    aiScope.refresh();
     setSettingsTab('stab-general'); // VFS-45 D5: Ajustes opens on «General» each time
     settingsDialog.showModal();
   });
@@ -1427,9 +1429,13 @@ function main(L) {
       $('language').value = choiceFor(savedLanguage());
       refreshContentStore();
       ai.refresh();
+      aiScope.refresh();
       setSettingsTab('stab-ai');
       settingsDialog.showModal();
     },
+  });
+  const aiScope = setupAiScope({
+    api, S, N: L.N, $, el, toast, onError: (err) => toast(aiErrorText(S, err)),
   });
   const ai = setupAiSettings({
     api, S, lang: L.lang, $, el, toast,

@@ -32,8 +32,108 @@
 import {
   BookmarkRoot, Browser, ContentPhase, ContentStop, DriveKind, MeaningPhase, MeaningUse, ErrorCode, FileKind, PatternReason, IndexerState, LinkKind, MatchKind,
   ReadState, RevealOutcome, RootStatus, Scope, SortOrder, Source, SuggestionKind, TruncatedBy, UnreadableReason, UnreadReason,
-  AiErrorCode, KeyFallback, KeyPlace, KeyState, Provider,
+  AiErrorCode, KeyFallback, KeyPlace, KeyState, Provider, FolderState, ScopeFile,
 } from '../ui/contract.js';
+
+/** VFS-55: «Qué puede leer la IA» over a small fixed folder tree, the scope rules as in
+ *  `vfs-content` `ai_scope` (the deepest rule wins; a name rule includes at its own depth). */
+function fakeScope() {
+  const ROOT = '/Users/ana/Documentos';
+  const tree = ['', 'Facturas', '2023', '2023/Facturas', '2024', '2024/Facturas', 'Fotos', 'Trabajo',
+    'Trabajo/Proyectos', 'Trabajo/Proyectos/Privado', 'Privado'];
+  const docsHere = { '': 12, Facturas: 40, '2023/Facturas': 25, '2024/Facturas': 31, Fotos: 3, Trabajo: 60,
+    'Trabajo/Proyectos': 120, 'Trabajo/Proyectos/Privado': 9, Privado: 18 };
+  const path = (rel) => (rel ? `${ROOT}/${rel}` : ROOT);
+  const dirs = tree.map((rel, id) => ({ id: id + 1, rel, path: path(rel), name: rel.split('/').at(-1) || 'Documentos' }));
+  const key = (p) => p.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\\/g, '/').replace(/\/$/, '');
+  const has = (list, k) => list.some((p) => key(p) === k);
+  const shows = (scope, p) => {
+    for (let k = key(p); k; k = k.slice(0, k.lastIndexOf('/'))) {
+      if (has(scope.exclude, k)) return false;
+      if (has(scope.include, k) || scope.names.includes(k.split('/').at(-1))) return true;
+    }
+    return false;
+  };
+  const state = (scope, p) => (has(scope.include, key(p)) ? FolderState.INCLUDED
+    : has(scope.exclude, key(p)) ? FolderState.EXCLUDED
+      : shows(scope, p) ? FolderState.INHERITED : FolderState.OUT);
+  const inside = (p, of) => key(p).startsWith(`${key(of)}/`);
+  const total = Object.values(docsHere).reduce((a, b) => a + b, 0);
+  const visible = (scope) => dirs.reduce((n, d) => n + (shows(scope, d.path) ? docsHere[d.rel] || 0 : 0), 0);
+  const under = (p) => dirs.reduce((n, d) => n + (d.path === p || inside(d.path, p) ? docsHere[d.rel] || 0 : 0), 0);
+  const counts = (scope) => {
+    const v = visible(scope);
+    return { visible: v, total, many: v > 100_000, secondsFast: v * 2, secondsSlow: v * 5 };
+  };
+  const row = (scope, d) => ({ id: d.id, name: d.name, path: d.path, state: state(scope, d.path),
+    hasChildren: dirs.some((c) => c.rel && c.rel.split('/').slice(0, -1).join('/') === d.rel && c !== d) });
+  let saved = { include: [], exclude: [], names: [], types: [] };
+  const view = () => ({
+    file: saved.include.length || saved.names.length ? ScopeFile.CHOSEN : ScopeFile.EMPTY,
+    scope: clone(saved),
+    items: [
+      ...saved.include.map((p) => ({ path: p, name: null, folders: 1,
+        docs: visible({ ...saved, include: [p], names: [], exclude: saved.exclude.filter((e) => inside(e, p)) }),
+        exceptions: saved.exclude.filter((e) => inside(e, p)) })),
+      ...saved.names.map((n) => ({ path: null, name: n, label: dirs.find((d) => key(d.name) === n)?.name, folders: dirs.filter((d) => key(d.name) === n).length,
+        docs: visible({ include: [], exclude: [], names: [n], types: [] }), exceptions: [] })),
+    ],
+    counts: counts(saved),
+  });
+  const parentOf = (d) => dirs.find((p) => p.rel === d.rel.split('/').slice(0, -1).join('/') && p !== d);
+  return {
+    async aiScopeGet() { await sleep(20); return view(); },
+    async aiScopePreview(scope) { return counts(scope); },
+    async aiScopeSave(scope) { saved = clone(scope); return view(); },
+    async aiScopeToggle(scope, p) {
+      const next = clone(scope);
+      const k = key(p);
+      const same = (x) => key(x) === k;
+      const within = (x) => key(x).startsWith(`${k}/`);
+      const s = state(scope, p);
+      if (s === FolderState.OUT) {
+        next.include = next.include.filter((x) => !same(x) && !within(x)).concat(p);
+        next.exclude = next.exclude.filter((x) => !same(x) && !within(x));
+      } else if (s === FolderState.INCLUDED) {
+        next.include = next.include.filter((x) => !same(x));
+        next.exclude = next.exclude.filter((x) => !within(x));
+      } else if (s === FolderState.EXCLUDED) {
+        next.exclude = next.exclude.filter((x) => !same(x));
+      } else {
+        next.exclude.push(p);
+      }
+      return next;
+    },
+    async aiScopeToggleName(scope, name) {
+      const next = clone(scope);
+      const k = key(name.trim());
+      next.names = next.names.includes(k) ? next.names.filter((n) => n !== k) : next.names.concat(k);
+      return next;
+    },
+    async aiScopeFolders(query, scope) {
+      await sleep(30);
+      const k = key(query.trim());
+      const found = dirs.filter((d) => key(d.name).includes(k))
+        .sort((a, b) => (key(b.name) === k) - (key(a.name) === k) || a.path.length - b.path.length);
+      const named = dirs.filter((d) => key(d.name) === k);
+      return {
+        rows: found.slice(0, 6).map((d) => row(scope, d)),
+        nameRule: named.length > 1 ? { label: named[0].name, name: k, folders: named.length,
+          docs: visible({ include: [], exclude: [], names: [k], types: [] }), on: scope.names.includes(k) } : null,
+      };
+    },
+    async aiScopeChildren(dirId, scope) {
+      await sleep(20);
+      if (dirId == null) return { crumbs: [], rows: [row(scope, dirs[0])] };
+      const here = dirs.find((d) => d.id === dirId);
+      const crumbs = [];
+      for (let d = here; d; d = d.rel ? parentOf(d) : null) crumbs.unshift({ id: d.id, name: d.name });
+      const kids = dirs.filter((d) => d.rel && d !== here && parentOf(d) === here);
+      return { crumbs, rows: kids.map((d) => row(scope, d)) };
+    },
+    async aiScopeFolderDocs(paths) { return paths.map(under); },
+  };
+}
 
 /** `?scenario=` values (see the header). */
 const Scenario = Object.freeze({ DEFAULT: '', EMPTY: 'empty', FIRST_SCAN: 'first-scan' });
@@ -485,6 +585,7 @@ function fakeAi(mode) {
     async aiSetCap(capNano) { st.capNano = capNano; return status(); },
     async aiRecords() { await sleep(30); return clone(st.records); },
     async aiClearRecords() { st.records = []; },
+    ...fakeScope(),
     async onAnswerText(cb) { textCbs.add(cb); return () => textCbs.delete(cb); },
     async aiChatSend(askId, chatId, scope, question, confirmed) {
       // VFS-47 AC-2: the answer model the shell would pick from the saved settings, for tests.
@@ -495,6 +596,7 @@ function fakeAi(mode) {
       globalThis.vfsFakeLastScope = scope;
       if (chatId != null && !chats.has(chatId)) throw { code: AiErrorCode.NO_CHAT, message: 'chat not found' };
       if (mode === 'cap' && !confirmed) throw { code: AiErrorCode.CAP_REACHED, message: 'spent 5000000000 of 5000000000' };
+      if (mode === 'noscope') throw { code: AiErrorCode.SCOPE_EMPTY, message: 'no folders chosen' };
       const a = answers[mode] || answers.ok;
       const follow = chatId != null && chats.get(chatId).turns.length > 0;
       const shown = follow

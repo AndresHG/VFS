@@ -1168,7 +1168,7 @@ fn matching_dirs(cap: usize) -> String {
 }
 
 /// FTS5 phrase for a folded term: quoted, inner quotes doubled.
-fn phrase(term: &str) -> String {
+pub(crate) fn phrase(term: &str) -> String {
     format!("\"{}\"", term.replace('"', "\"\""))
 }
 
