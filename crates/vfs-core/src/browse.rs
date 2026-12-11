@@ -247,6 +247,19 @@ pub fn ancestors(conn: &Connection, dir_id: i64) -> Result<Vec<Entry>> {
     Ok(out)
 }
 
+/// The SQL filter on `dirs d` narrowing to folders whose name may hold the folded `key`, and its
+/// `?1`: `dirs_fts` from three characters, else no narrowing (`?1` unused).
+fn name_filter(key: &str) -> (&'static str, String) {
+    if key.chars().count() >= 3 {
+        (
+            "d.id IN (SELECT rowid FROM dirs_fts WHERE dirs_fts MATCH ?1)",
+            format!("name_key : {}", crate::search::phrase(key)),
+        )
+    } else {
+        ("?1 = ?1", String::new())
+    }
+}
+
 /// Folders whose name holds `query` (case and accents folded), best first: the exact name,
 /// then names that start with it, then the rest, each by shorter path; at most `limit`
 /// (VFS-55 R7a). Reads `dirs_fts` for three characters or more, else scans `dirs`.
@@ -255,14 +268,7 @@ pub fn search_dirs(conn: &Connection, query: &str, limit: usize) -> Result<Vec<E
     if key.is_empty() {
         return Ok(Vec::new());
     }
-    let (filter, arg) = if key.chars().count() >= 3 {
-        (
-            "d.id IN (SELECT rowid FROM dirs_fts WHERE dirs_fts MATCH ?1)",
-            format!("name_key : \"{}\"", key.replace('"', "\"\"")),
-        )
-    } else {
-        ("?1 = ?1", String::new())
-    };
+    let (filter, arg) = name_filter(&key);
     // Ranked in SQL, so the exact and prefix names come first however many folders match.
     let mut st = conn.prepare(&format!(
         "SELECT {DIR_COLUMNS} FROM dirs d JOIN roots r ON r.id = d.root_id
@@ -289,17 +295,10 @@ pub fn dirs_named(
     if key.is_empty() {
         return Ok(Vec::new());
     }
-    let (filter, arg) = if key.chars().count() >= 3 {
-        (
-            "d.id IN (SELECT rowid FROM dirs_fts WHERE dirs_fts MATCH ?1) AND d.name_key = ?2",
-            format!("name_key : \"{}\"", key.replace('"', "\"\"")),
-        )
-    } else {
-        ("d.name_key = ?2 AND ?1 = ?1", String::new())
-    };
+    let (filter, arg) = name_filter(&key);
     let mut st = conn.prepare(&format!(
         "SELECT d.root_id, d.rel_path, r.path_key, d.path_key FROM dirs d
-         JOIN roots r ON r.id = d.root_id WHERE {filter} LIMIT {limit}"
+         JOIN roots r ON r.id = d.root_id WHERE {filter} AND d.name_key = ?2 LIMIT {limit}"
     ))?;
     let out = st
         .query_map(params![arg, key], |r| {
