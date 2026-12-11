@@ -100,6 +100,8 @@ pub enum AiErrorCode {
     NoChat,
     /// The setting of what the AI may read cannot be read (VFS-55 R6a).
     ScopeUnreadable,
+    /// No folder is chosen for the AI yet (VFS-55 R1).
+    ScopeEmpty,
 }
 
 impl AiErrorCode {
@@ -124,6 +126,7 @@ impl AiErrorCode {
             NoStore,
             NoChat,
             ScopeUnreadable,
+            ScopeEmpty,
         ]
     }
 
@@ -615,6 +618,9 @@ pub(crate) fn ask_error(e: AskError) -> ApiError {
             AiErrorCode::ScopeUnreadable,
             "the AI scope file cannot be read",
         ),
+        AskError::Content(vfs_content::Error::ScopeEmpty) => {
+            api_error(AiErrorCode::ScopeEmpty, "no folder is chosen for the AI")
+        }
         AskError::Content(e) => storage_error(e),
         AskError::Db(e) => storage_error(e),
     }
@@ -667,6 +673,14 @@ pub fn ai_cancel(ai: State<'_, AiState>, ask_id: u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// VFS-55 AC-1b: with no folder chosen the Chat gets the `scope_empty` code, which the UI
+    /// turns into «elige qué puede leer la IA».
+    #[test]
+    fn an_empty_scope_is_its_own_error() {
+        let e = ask_error(AskError::Content(vfs_content::Error::ScopeEmpty));
+        assert_eq!(e.code, "scope_empty");
+    }
 
     /// VFS-46 AC-7: with no saved settings AI is off and the cheap tier is on.
     #[test]

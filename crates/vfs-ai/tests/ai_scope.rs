@@ -7,8 +7,8 @@ use vfs_content::{Query, Searcher};
 use vfs_core::db::{self, ingest};
 use vfs_core::{SearchFilters, Vfs};
 
-/// VFS-55 AC-2, AC-9: hidden documents never reach the Chat, and an unreadable scope is an
-/// error, not everything.
+/// VFS-55 AC-2, AC-9: hidden documents never reach the Chat, and an empty or unreadable scope
+/// is an error, not everything.
 #[test]
 fn the_chat_corpus_hides_what_the_scope_hides() {
     let dir = tempfile::tempdir().unwrap();
@@ -42,7 +42,8 @@ fn the_chat_corpus_hides_what_the_scope_hides() {
 
     let vfs = Vfs::open_read_only(&index, Default::default()).unwrap();
     let searcher = Searcher::open(&index).unwrap();
-    let narrowed = ScopeState::Narrowed(AiScope {
+    let narrowed = ScopeState::Chosen(AiScope {
+        include: vec![root.to_string_lossy().into_owned()],
         exclude: vec![root.join("privado").to_string_lossy().into_owned()],
         ..AiScope::default()
     });
@@ -61,14 +62,18 @@ fn the_chat_corpus_hides_what_the_scope_hides() {
     assert!(corpus.document(2, 1).unwrap().is_none());
     assert!(corpus.passage_text(1, 0, 0, 0).unwrap().is_some());
 
-    let unreadable = ScopeState::Unreadable;
-    let corpus = LocalCorpus {
-        searcher: &searcher,
-        vfs: &vfs,
-        ai: &unreadable,
-    };
-    assert!(matches!(
-        corpus.retrieve(&q, &SearchFilters::default(), 10),
-        Err(vfs_content::Error::ScopeUnreadable)
-    ));
+    for (state, want) in [
+        (ScopeState::Unreadable, "cannot be read"),
+        (ScopeState::Empty, "no folder"),
+    ] {
+        let corpus = LocalCorpus {
+            searcher: &searcher,
+            vfs: &vfs,
+            ai: &state,
+        };
+        let err = corpus
+            .retrieve(&q, &SearchFilters::default(), 10)
+            .unwrap_err();
+        assert!(err.to_string().contains(want), "{err}");
+    }
 }

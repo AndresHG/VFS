@@ -184,6 +184,7 @@ export const AiErrorCode = Object.freeze({
   NO_STORE: 'no_store',
   NO_CHAT: 'no_chat', // VFS-49 R10: the chat was deleted
   SCOPE_UNREADABLE: 'scope_unreadable', // VFS-55 R6a: the AI sees no content
+  SCOPE_EMPTY: 'scope_empty', // VFS-55 R1: no folder chosen for the AI yet
 });
 
 /** `AiStatus.key.state` (VFS-28 R1, R3). */

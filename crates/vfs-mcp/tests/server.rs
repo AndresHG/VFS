@@ -67,6 +67,12 @@ fn archive() -> (tempfile::TempDir, PathBuf, PathBuf) {
         "Presupuesto de la ortodoncia: tres revisiones al año con el dentista de Segovia.",
     )
     .unwrap();
+    // VFS-55 R1: the AI reads nothing until folders are chosen; these tests let it read all.
+    let all = vfs_content::ai_scope::AiScope {
+        include: vec![root.to_string_lossy().into_owned()],
+        ..Default::default()
+    };
+    vfs_content::ai_scope::save(&data, &all).unwrap();
     (dir, data, root)
 }
 

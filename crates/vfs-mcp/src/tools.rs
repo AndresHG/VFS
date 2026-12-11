@@ -40,6 +40,8 @@ const MAX_NEIGHBOURS: u32 = 2;
 const NO_INDEX: &str = "VFS has no index here yet: open VFS and add a folder to search.";
 const CONTENT_OFF: &str = "Search inside documents is off in VFS (Ajustes).";
 const MEANING_OFF: &str = "Search by meaning is off in VFS, or its vectors are not ready yet.";
+const SCOPE_EMPTY: &str =
+    "No folder is chosen yet in VFS for the AI to read (Ajustes, «Qué puede leer la IA»), so no document content is shared. Names and folders are still found with search_files.";
 const SCOPE_UNREADABLE: &str =
     "VFS cannot read the setting of which folders the AI may read, so no document content is shared. Check it in VFS (Ajustes).";
 
@@ -161,7 +163,7 @@ pub fn definitions() -> Value {
         {
             "name": INDEX_STATUS,
             "title": "Index status",
-            "description": "The indexed folders and file count, whether search inside documents, search by meaning and bookmarks are on, and what the AI may read: ai_scope (all, narrowed or unreadable) and ai_hidden_documents.",
+            "description": "The indexed folders and file count, whether search inside documents, search by meaning and bookmarks are on, and what the AI may read: ai_scope (empty, chosen or unreadable) and ai_hidden_documents.",
             "inputSchema": {"type": "object", "properties": {}},
             "annotations": read_only
         }
@@ -222,6 +224,18 @@ struct SearchArgs {
     query: String,
     modified_from: Option<String>,
     modified_to: Option<String>,
+}
+
+/// What the AI may read, as `index_status` reports it (VFS-55 R13).
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+enum AiScopeStatus {
+    /// Nothing is chosen yet: the AI reads nothing (R1).
+    Empty,
+    /// Only what the setting shows.
+    Chosen,
+    /// The setting cannot be read: nothing (R6a).
+    Unreadable,
 }
 
 #[derive(Deserialize)]
@@ -320,11 +334,13 @@ impl Archive {
         Ok(s.with_meaning(std::sync::Arc::new(ranker)))
     }
 
-    /// What the AI may read (VFS-55 R3, R6, R6a), read on each call: `None` shows everything.
+    /// What the AI may read (VFS-55 R1, R3, R6, R6a), read on each call: `None` shows
+    /// everything; an error when nothing is chosen or the file cannot be read.
     fn ai_scope(&self) -> Result<Option<AiScope>, String> {
         match ScopeState::load(&self.data_dir) {
-            ScopeState::Default => Ok(None),
-            ScopeState::Narrowed(s) => Ok(Some(s)),
+            ScopeState::All => Ok(None),
+            ScopeState::Chosen(s) => Ok(Some(s)),
+            ScopeState::Empty => Err(SCOPE_EMPTY.into()),
             ScopeState::Unreadable => Err(SCOPE_UNREADABLE.into()),
         }
     }
@@ -536,18 +552,27 @@ impl Archive {
                 .ok()
                 .flatten()
                 .is_some_and(|b| b.is_enabled());
-        // VFS-55 R13: whether what the AI may read is narrowed, and how much it hides.
+        // VFS-55 R13: whether folders are chosen for the AI, and how much it cannot read.
         let content = Searcher::open(&self.index_db).ok();
+        let fail = |e: vfs_content::Error| format!("the document store could not be read: {e}");
         let (ai_scope, ai_hidden) = match (ScopeState::load(&self.data_dir), &content) {
-            (ScopeState::Default, _) => (AiScopeStatus::All, 0),
-            (ScopeState::Unreadable, _) => (AiScopeStatus::Unreadable, 0),
-            (ScopeState::Narrowed(s), Some(c)) => {
-                let (visible, total) = c
-                    .ai_counts(&s)
-                    .map_err(|e| format!("the document store could not be read: {e}"))?;
-                (AiScopeStatus::Narrowed, total - visible)
+            (ScopeState::Chosen(s), Some(c)) => {
+                let (visible, total) = c.ai_counts(&s).map_err(fail)?;
+                (AiScopeStatus::Chosen, total - visible)
             }
-            (ScopeState::Narrowed(_), None) => (AiScopeStatus::Narrowed, 0),
+            (ScopeState::Chosen(_) | ScopeState::All, _) => (AiScopeStatus::Chosen, 0),
+            (state, content) => {
+                let total = match content {
+                    Some(c) => c.ai_counts(&AiScope::default()).map_err(fail)?.1,
+                    None => 0,
+                };
+                let status = if state == ScopeState::Empty {
+                    AiScopeStatus::Empty
+                } else {
+                    AiScopeStatus::Unreadable
+                };
+                (status, total)
+            }
         };
         Ok(json!({
             "roots": roots,
@@ -559,18 +584,6 @@ impl Archive {
             "bookmarks": bookmarks,
         }))
     }
-}
-
-/// `index_status`' `ai_scope` (VFS-55 R13): what the AI may read.
-#[derive(Serialize, Clone, Copy)]
-#[serde(rename_all = "snake_case")]
-enum AiScopeStatus {
-    /// Everything indexed.
-    All,
-    /// Only what the setting shows.
-    Narrowed,
-    /// The setting cannot be read: nothing (R6a).
-    Unreadable,
 }
 
 /// The query ranker the app builds (VFS-29 R13, R15): the downloaded worker, one thread,
