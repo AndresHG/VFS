@@ -166,6 +166,18 @@ impl MeaningRuns {
         }
     }
 
+    /// What the AI may read changed (VFS-55 R5a): the next run follows it.
+    pub fn notify_scope_changed(&self) {
+        if let Some(s) = self.service() {
+            s.notify_scope_changed();
+        }
+    }
+
+    /// Whether search by meaning is switched on.
+    pub fn enabled(&self) -> bool {
+        self.service().is_some_and(|s| s.status().settings.enabled)
+    }
+
     /// The update did not install: search by meaning goes on.
     pub fn restart_after_failed_update(&self) {
         if let Some(s) = self.service() {

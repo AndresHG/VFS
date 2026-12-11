@@ -28,14 +28,17 @@ and cannot filter by date.
 What the AI sees («Visible para la IA»)
 
 - R1. THE app SHALL keep one AI scope: folders the user chooses (`include`), folders taken out
-  of them again (`exclude`), each an indexed root or a folder inside one, and a set of document
+  of them again (`exclude`), each an indexed root or a folder inside one, folder names whose
+  every folder is included wherever it is (`names`, «Todas las carpetas llamadas X»: exact
+  name, case and accents folded, no patterns), and a set of document
   types (PDF, Word, Excel, PowerPoint, text and Markdown, OpenDocument, RTF), matched by file
   extension (new: `SearchFilters.kinds` only knows «Document»). Nothing is visible until the
   user includes a folder (opt-in, owner 2026-12-10: archives of millions of files); an empty
   type set means every type.
 - R2. A document SHALL be visible to the AI WHEN its type is selected and the deepest folder of
   the scope holding it is an included one (an excluded folder inside an included one is hidden;
-  an included folder inside an excluded one is visible again).
+  an included folder inside an excluded one is visible again). A folder a name rule matches
+  counts as an included folder at its own depth.
 - R2a. WHILE no folder is included, THE Chat SHALL answer a question with one line that sends
   the user to «Qué puede leer la IA» in Ajustes, and THE MCP content tools SHALL return a
   plain-words tool error saying no folder is chosen; names and folders stay searchable (R4).
@@ -65,13 +68,26 @@ What the AI sees («Visible para la IA»)
 
 Settings screen (Ajustes → «Preguntar (IA)»)
 
-- R7. Ajustes SHALL show «Qué puede leer la IA»: the tree of indexed folders with a tri-state
-  checkbox per folder (checked, unchecked, mixed when some subfolder differs), lazily expanded
-  one level at a time from the index (`dirs` by `parent_id`, index `dirs_parent`), and a row of type chips. Unchecking a folder hides its
-  content from the AI; checking one inside it brings that subfolder back.
-- R8. THE screen SHALL say in one line that names and folders remain findable, and show how many
-  read documents the AI can see out of the total.
-- R9. Expanding a folder SHALL read only that folder's direct subfolders from `dirs` and answer within 100 ms on the 238,000-file development index; the tree SHALL never list files.
+- R7. Ajustes SHALL show «Qué puede leer la IA» as a short list of the folders the AI reads
+  (each with its readable documents and the subfolders taken out of it, «excepto …», each with
+  «Incluirla también»), «Quitar» per folder, «Empezar de cero», «Añadir carpetas…» and the
+  document types (all by default, «cambiar» shows the type chips). With nothing chosen it says
+  the AI reads nothing yet (owner, 2026-12-11: variant D).
+- R7a. «Añadir carpetas…» SHALL open a window that starts on a search of folders by name
+  (accent and case folded, at most 6 results, each with its shortened path and documents), with
+  a second tab that explores the folders level by level from the indexed roots, with a
+  shortened breadcrumb. Each folder offers the one action that changes it: «Añadir», «Quitar»,
+  «Excluir» (inside an included folder) or «Volver a incluir». WHEN several folders share the
+  exact name searched, the window SHALL offer «Todas las carpetas llamadas X» as one rule. The
+  window edits a draft, says how many documents the AI would read with it, and only «Guardar»
+  writes the scope.
+- R8. THE screen SHALL say in one line that names and folders remain findable, show how many
+  read documents the AI can read out of the total and, while search by meaning is on, about how
+  long preparing them takes the first time; above 100,000 documents it SHALL suggest choosing
+  more specific folders.
+- R9. Listing a folder's subfolders or searching folders SHALL read only `dirs` (never files)
+  for the rows and answer within 100 ms on the 238,000-file development index; document counts
+  are counted per shown row.
 
 MCP for voice copilots and AI apps
 
@@ -135,9 +151,12 @@ Tests cite these ids (`VFS-55 AC-<m>`) in their doc comments.
   found with its path; the VFS window's content search still finds «hipoteca» there.
 - AC-4 (R5, R6) Given a running MCP server, When the app writes a narrower scope, Then the next
   call honours it, and neither `content.db` nor `vectors.db` is written.
-- AC-5 (R7, R9) Given a root with subfolders, When the user expands it, Then only its direct
-  subfolders appear; unchecking the root and checking one subfolder shows the root as mixed and
-  saves one excluded and one included folder.
+- AC-5 (R7, R7a, R9) Given a root with subfolders, When the window explores it, Then only its
+  direct subfolders appear; adding the root and excluding one subfolder saves one included and
+  one excluded folder, and the list shows the root «excepto» that subfolder.
+- AC-16 (R1, R2, R7a) Given folders named «Facturas» in two places and a third elsewhere, When
+  the user adds «Todas las carpetas llamadas Facturas», Then the documents of all three are
+  visible, a «Facturas» folder created later is too, and excluding one of them hides it.
 - AC-6 (R10) Given files modified in 2024 and 2025, When `search_files` asks with
   `modified_from` 2025-01-01 and `sort` `newest`, Then only 2025 files come back, newest first.
 - AC-6b (R10) Given documents with the word «presupuesto» modified in 2024 and 2025, When
@@ -211,8 +230,9 @@ Tests cite these ids (`VFS-55 AC-<m>`) in their doc comments.
 3. **Opt-in scope** (R1, R2, R2a, R6a, R13; AC-1, AC-1b, AC-9, AC-10), with this spec update.
 4. **Meaning follows the scope** (R5a, AC-11).
 5. **MCP retrieval** (R14, R15; AC-12), then **MCP reading** (R16–R20; AC-13 to AC-15).
-6. **Ajustes screen**: the lazy tree with tri-state checkboxes and type chips (AC-5, AC-10), both
-   catalogs (ES, EN), checked in WKWebView as well as Chrome.
+6. **Ajustes screen** (variant D): the list of included folders, the window with folder search
+   and level-by-level exploring, name rules, the counter (AC-5, AC-10, AC-16); a saved scope
+   starts a meaning run (R5a); both catalogs (ES, EN), checked in WKWebView as well as Chrome.
 7. **Release 0.6**: Chrome and Brave bookmarks (VFS-44) and the MCP server (VFS-54), already in
    main, plus 1–6; notes and the roadmap row.
 
@@ -222,7 +242,7 @@ Tests cite these ids (`VFS-55 AC-<m>`) in their doc comments.
 |---|----------|--------|-----|------|
 | D1 | Who writes the answer over MCP | The client's model; VFS returns paths and passages | owner (1A) | 2026-12-10 |
 | D2 | What is selected | Two levels: local search reads everything indexed; a separate AI scope limits Chat and MCP content; names and folders always visible | owner (2B) | 2026-12-10 |
-| D3 | Interface | Folder tree with tri-state checkboxes plus type chips, in Ajustes, the selective-sync pattern | owner (3A) | 2026-12-10 |
+| D3 | Interface | A short list of included folders and a window to add them, searching folders by name first, exploring by levels second (variant D); replaces the tri-state tree, which needs too many clicks in archives of millions of files | owner | 2026-12-11 |
 | D4 | Which date answers «¿cuándo?» | The file's modified date, already indexed | owner (4A) | 2026-12-10 |
 | D5 | Where the scope is stored | A JSON file in the app data folder, not `index.db`: the MCP server opens indexes read-only and must see changes without a restart | agent | 2026-12-10 |
 | D6 | Filter or separate index | Filter at query time: zero index cost, instant changes | agent | 2026-12-10 |
@@ -231,6 +251,7 @@ Tests cite these ids (`VFS-55 AC-<m>`) in their doc comments.
 | D9 | Default scope | Opt-in: nothing until the user includes folders; the 0.5 Chat asks for a choice | owner | 2026-12-10 |
 | D10 | What the meaning index embeds | Only what the AI scope shows; words still cover everything | owner | 2026-12-10 |
 | D11 | MCP additions in 0.6 | Retrieval core and package A; no reveal in folder over MCP | owner | 2026-12-10 |
+| D12 | How a name rule applies | Resolved to the folders of that exact folded name at query time, so new folders count; each joins the scope as an included folder at its depth, so the deepest rule still wins | agent | 2026-12-11 |
 
 ## Open questions
 

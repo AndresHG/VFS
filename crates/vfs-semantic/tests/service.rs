@@ -238,6 +238,17 @@ fn it_embeds_only_what_the_ai_may_read() {
     assert_eq!((s.done, s.total), (0, 0), "{s:?}");
     let store = vfs_semantic::store::Store::open(&app.db).unwrap();
     assert!(store.locations().unwrap().is_empty());
+    // A scope change starts a run (R5a).
+    let before = app.log.lock().unwrap().len();
+    svc.notify_scope_changed();
+    let t = Instant::now();
+    while app.log.lock().unwrap().len() == before {
+        assert!(
+            t.elapsed() < Duration::from_secs(30),
+            "no run after the scope changed"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }
 
 /// VFS-29 AC-4 (R4): with the switch on, a document content indexing reads later is

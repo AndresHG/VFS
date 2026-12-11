@@ -266,6 +266,12 @@ impl MeaningService {
         self.shared.wake.notify_all();
     }
 
+    /// What the AI may read changed (VFS-55 R5a): a run embeds what the scope now shows and
+    /// drops what it no longer shows, as after new text.
+    pub fn notify_scope_changed(&self) {
+        self.notify_content_changed();
+    }
+
     /// After an update that failed to install: undoes [`MeaningService::shutdown`] and starts
     /// the thread again if the switch is on.
     pub fn restart_after_failed_update(&self) {
