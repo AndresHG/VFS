@@ -1,8 +1,8 @@
 //! The embedding run (VFS-29 R5–R7, R10, D10): embeds every distinct chunk text of the
 //! documents the AI may read (VFS-55 R5a) that the current vector set lacks, in batches
-//! stored one transaction each, so a run stopped at any point resumes where it was and sends no text twice. Once the content
-//! indexer has nothing queued, texts no chunk has any more are dropped, the set is complete and
-//! it replaces any older one.
+//! stored one transaction each, so a run stopped at any point resumes where it was and sends no
+//! text twice. Once the content indexer has nothing queued, texts no chunk has any more are
+//! dropped, the set is complete and it replaces any older one.
 
 use std::collections::HashSet;
 use std::path::Path;
