@@ -596,6 +596,32 @@ fn exprs(plan: &Plan, stats: &Stats) -> Exprs {
     }
 }
 
+/// A run of whole chunks of one document, from [`Searcher::read_range`] (VFS-55 R16).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DocRange {
+    /// Ordinals of the first and last chunk returned.
+    pub first_ordinal: u32,
+    pub last_ordinal: u32,
+    /// The next chunk to read on from, when the document goes on.
+    pub next_ordinal: Option<u32>,
+    /// Pages the range spans; empty when the format has none.
+    pub pages: Vec<u32>,
+    pub text: String,
+}
+
+/// What the content store knows of one document (VFS-55 R19).
+#[derive(Debug, Clone, Serialize)]
+pub struct DocInfo {
+    /// Indexed, failed, skipped or queued.
+    pub state: ContentState,
+    /// Why it failed or was skipped.
+    pub reason: Option<String>,
+    pub title: Option<String>,
+    /// Chunks (passages) and the last page, for a read document.
+    pub passages: u32,
+    pub pages: Option<u32>,
+}
+
 /// The text of one stored chunk joined with its neighbours (VFS-2 R15 `passage_text`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -908,6 +934,111 @@ impl Searcher {
             |r| r.get(0),
         )?;
         Ok((visible.max(0) as u64, total))
+    }
+
+    /// Whole chunks of `file_id` from ordinal `from` while their text fits in `max_chars`
+    /// (always at least one chunk, cut to `max_chars` when longer alone). `None` when the
+    /// document or that chunk is not in the store (VFS-55 R16).
+    pub fn read_range(
+        &self,
+        file_id: i64,
+        from: u32,
+        max_chars: usize,
+    ) -> Result<Option<DocRange>> {
+        let rows: Vec<(u32, usize, usize, usize, usize, Option<u32>)> = {
+            let mut st = self.conn.prepare_cached(
+                "SELECT ordinal, start_byte, end_byte, start_char, end_char, page FROM c.chunks
+                 WHERE file_id = ?1 AND ordinal >= ?2 ORDER BY ordinal",
+            )?;
+            let rows = st.query_map(rusqlite::params![file_id, from], |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get::<_, i64>(1)? as usize,
+                    r.get::<_, i64>(2)? as usize,
+                    r.get::<_, i64>(3)? as usize,
+                    r.get::<_, i64>(4)? as usize,
+                    r.get(5)?,
+                ))
+            })?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        if rows.first().is_none_or(|r| r.0 != from) {
+            return Ok(None);
+        }
+        let blob: Option<Vec<u8>> = self
+            .conn
+            .query_row(
+                "SELECT text FROM c.docs WHERE file_id = ?1",
+                [file_id],
+                |r| r.get(0),
+            )
+            .optional()?
+            .flatten();
+        let Some(blob) = blob else { return Ok(None) };
+        let text = store::decompress(&blob);
+        let first = rows[0];
+        let mut last = 0;
+        for (i, r) in rows.iter().enumerate() {
+            if i > 0 && r.4 - first.3 > max_chars {
+                break;
+            }
+            last = i;
+        }
+        let mut out = text
+            .get(first.1..rows[last].2)
+            .unwrap_or_default()
+            .to_string();
+        if out.chars().count() > max_chars {
+            out = out.chars().take(max_chars).collect();
+        }
+        let mut pages: Vec<u32> = rows[..=last].iter().filter_map(|r| r.5).collect();
+        pages.dedup();
+        Ok(Some(DocRange {
+            first_ordinal: first.0,
+            last_ordinal: rows[last].0,
+            next_ordinal: rows.get(last + 1).map(|r| r.0),
+            pages,
+            text: out,
+        }))
+    }
+
+    /// What the store knows of `file_id`; `None` when it never saw it (VFS-55 R19).
+    pub fn doc_info(&self, file_id: i64) -> Result<Option<DocInfo>> {
+        let doc: Option<(i64, Option<String>, Option<String>)> = self
+            .conn
+            .query_row(
+                "SELECT state, reason, title FROM c.docs WHERE file_id = ?1",
+                [file_id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?;
+        let Some((state, reason, title)) = doc else {
+            let queued: bool = self.conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM c.queue WHERE file_id = ?1)",
+                [file_id],
+                |r| r.get(0),
+            )?;
+            return Ok(queued.then_some(DocInfo {
+                state: ContentState::Queued,
+                reason: None,
+                title: None,
+                passages: 0,
+                pages: None,
+            }));
+        };
+        let (passages, pages): (u32, Option<u32>) = self.conn.query_row(
+            "SELECT count(*), max(page) FROM c.chunks WHERE file_id = ?1",
+            [file_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        let state = ContentState::from_value(state).unwrap_or(ContentState::Skipped);
+        Ok(Some(DocInfo {
+            state,
+            reason,
+            title,
+            passages,
+            pages,
+        }))
     }
 
     /// Chunk `ordinal` of `file_id` joined with up to `before` preceding and `after`

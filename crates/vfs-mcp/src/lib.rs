@@ -141,7 +141,11 @@ impl Server {
                     .call(name, &args)
                     .ok_or((-32602, format!("unknown tool: {name}")))?;
                 Ok(match outcome {
-                    Ok(v) => json!({"content": [{"type": "text", "text": v.to_string()}]}),
+                    Ok(v) => {
+                        let mut content = vec![json!({"type": "text", "text": v.to_string()})];
+                        content.extend(resource_links(&v));
+                        json!({"content": content, "structuredContent": v})
+                    }
                     // R11: a tool that cannot answer says why, and the server goes on.
                     Err(why) => {
                         json!({"content": [{"type": "text", "text": why}], "isError": true})
@@ -150,6 +154,60 @@ impl Server {
             }
             _ => Err((-32601, format!("method not found: {method}"))),
         }
+    }
+}
+
+/// Most `resource_link`s one result carries: its first hits.
+const MAX_LINKS: usize = 20;
+
+/// The first [`MAX_LINKS`] distinct `path`s of a result as `resource_link`s with their
+/// `file://` URI (VFS-55 R20), in result order. A client may open one; the server never reads or reveals it.
+fn resource_links(v: &Value) -> Vec<Value> {
+    fn walk(v: &Value, out: &mut Vec<String>) {
+        match v {
+            Value::Object(m) => {
+                if let Some(Value::String(p)) = m.get("path") {
+                    if !out.contains(p) {
+                        out.push(p.clone());
+                    }
+                }
+                m.values().for_each(|v| walk(v, out));
+            }
+            Value::Array(a) => a.iter().for_each(|v| walk(v, out)),
+            _ => {}
+        }
+    }
+    let mut paths = Vec::new();
+    walk(v, &mut paths);
+    paths
+        .into_iter()
+        .filter_map(|p| {
+            let name = Path::new(&p).file_name()?.to_string_lossy().into_owned();
+            Some(json!({"type": "resource_link", "uri": file_uri(&p), "name": name}))
+        })
+        .take(MAX_LINKS)
+        .collect()
+}
+
+/// Bytes a `file://` URI path keeps as they are: RFC 3986 unreserved, `/` and the drive `:`.
+const URI_PATH: &percent_encoding::AsciiSet = &percent_encoding::NON_ALPHANUMERIC
+    .remove(b'-')
+    .remove(b'.')
+    .remove(b'_')
+    .remove(b'~')
+    .remove(b'/')
+    .remove(b':');
+
+/// The `file://` URI of an absolute path: `/a b` → `file:///a%20b`, `C:\a` → `file:///C:/a`,
+/// `\\host\share\a` → `file://host/share/a`.
+fn file_uri(path: &str) -> String {
+    let unc = path.strip_prefix(r"\\");
+    let slashed = unc.unwrap_or(path).replace('\\', "/");
+    let enc = percent_encoding::utf8_percent_encode(&slashed, URI_PATH);
+    if unc.is_some() || slashed.starts_with('/') {
+        format!("file://{enc}")
+    } else {
+        format!("file:///{enc}")
     }
 }
 
@@ -204,5 +262,24 @@ pub fn run(mut args: impl Iterator<Item = String>) -> i32 {
             eprintln!("vfs mcp: {e}");
             1
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::file_uri;
+
+    /// VFS-55 R20: a result path becomes a `file://` URI on macOS, Windows and network shares.
+    #[test]
+    fn paths_become_file_uris() {
+        assert_eq!(
+            file_uri("/Users/ana/Mis cosas/año.pdf"),
+            "file:///Users/ana/Mis%20cosas/a%C3%B1o.pdf"
+        );
+        assert_eq!(
+            file_uri(r"C:\Archivo\a#1.pdf"),
+            "file:///C:/Archivo/a%231.pdf"
+        );
+        assert_eq!(file_uri(r"\\nas\fotos\x.jpg"), "file://nas/fotos/x.jpg");
     }
 }

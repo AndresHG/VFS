@@ -36,6 +36,7 @@ use std::time::{Duration, Instant};
 use rusqlite::types::Value;
 use rusqlite::{params_from_iter, Connection, ErrorCode, OptionalExtension, Row};
 
+use crate::browse::{below_root, find_dir, Indexed};
 use crate::db::{ingest, join_rel};
 use crate::error::{Error, Result};
 use crate::fold::fold_key;
@@ -547,12 +548,6 @@ fn attach_links(conn: &Connection, candidates: &mut Vec<Candidate>) -> Result<()
     Ok(())
 }
 
-/// An indexed file or folder.
-enum Indexed {
-    File(i64),
-    Dir(i64),
-}
-
 /// The indexed file or folder at the absolute path `target`, looked up by its root, folder
 /// and name in the index only (the target itself is never touched, VFS-18 R3).
 fn indexed_target(
@@ -906,30 +901,8 @@ fn resolve_scopes(conn: &Connection, roots: &[RootRow], folder: &str) -> Result<
                 rel: None,
                 include_self: false,
             });
-        } else if let Some(rel_key) = fkey.strip_prefix(rbase).and_then(|s| s.strip_prefix('/')) {
-            let raw_rel = raw
-                .strip_prefix(r.path.trim_end_matches(['/', '\\']))
-                .map(|s| s.trim_start_matches(['/', '\\']).replace('\\', "/"));
-            let mut rel: Option<String> = None;
-            if let Some(raw_rel) = raw_rel {
-                rel = conn
-                    .query_row(
-                        "SELECT rel_path FROM dirs WHERE root_id = ?1 AND rel_path = ?2",
-                        rusqlite::params![r.id, raw_rel],
-                        |row| row.get(0),
-                    )
-                    .optional()?;
-            }
-            if rel.is_none() {
-                rel = conn
-                    .query_row(
-                        "SELECT rel_path FROM dirs WHERE root_id = ?1 AND path_key = ?2 LIMIT 1",
-                        rusqlite::params![r.id, rel_key],
-                        |row| row.get(0),
-                    )
-                    .optional()?;
-            }
-            if let Some(rel) = rel {
+        } else if let Some((raw_rel, rel_key)) = below_root(raw, &fkey, &r.path, &r.path_key) {
+            if let Some((_, rel)) = find_dir(conn, r.id, raw_rel.as_deref(), rel_key)? {
                 scopes.push(Scope {
                     root_id: r.id,
                     rel: Some(rel),

@@ -1,5 +1,5 @@
-//! The six tools (VFS-54 R6–R10, VFS-55 R10–R11) over the app's indexes in one data folder. Every index is
-//! opened read-only (R4) and only when a tool needs it; each switch of the app is read on
+//! The tools (VFS-54 R6–R10, VFS-55 R10–R20) over the app's indexes in one data folder. Every
+//! index is opened read-only (R4) and only when a tool needs it; each switch of the app is read on
 //! each call (R5), so turning content, meaning or bookmarks off in the app takes effect at
 //! the next call. A tool that cannot answer returns a plain-words error (R11).
 
@@ -15,6 +15,7 @@ use vfs_semantic::client::{WorkerConfig, DEFAULT_MEM_CAP};
 use vfs_semantic::search::{MeaningConfig, MeaningIndex, IDLE_RELEASE, QUERY_TIMEOUT};
 use vfs_semantic::{install, service, LOCAL_MODEL};
 
+mod browse;
 mod retrieve;
 
 /// The tools' names, as `tools/list` advertises them and `tools/call` takes them.
@@ -25,6 +26,9 @@ const SEARCH_DOCUMENTS: &str = "search_documents";
 const READ_PASSAGE: &str = "read_passage";
 const RELATED_DOCUMENTS: &str = "related_documents";
 const INDEX_STATUS: &str = "index_status";
+const READ_DOCUMENT: &str = "read_document";
+const LIST_FOLDER: &str = "list_folder";
+const FILE_INFO: &str = "file_info";
 
 /// Index file name inside the data folder (the app's `INDEX_FILE`).
 const INDEX_FILE: &str = "index.db";
@@ -50,6 +54,127 @@ const SCOPE_UNREADABLE: &str =
 
 /// The tools' descriptions and input schemas, as `tools/list` returns them.
 pub fn definitions() -> Value {
+    let mut tools = tool_list();
+    for t in tools.as_array_mut().into_iter().flatten() {
+        let name = t["name"].as_str().unwrap_or_default().to_owned();
+        t["outputSchema"] = output_schema(&name);
+    }
+    tools
+}
+
+/// An object schema with these properties, all required (VFS-55 R20).
+/// A JSON type in an output schema; `Opt*` may also be `null`.
+#[derive(Clone, Copy)]
+enum Ty {
+    Str,
+    Int,
+    Bool,
+    Arr,
+    OptStr,
+    OptInt,
+    OptObj,
+}
+
+impl Ty {
+    fn schema(self) -> Value {
+        match self {
+            Ty::Str => json!("string"),
+            Ty::Int => json!("integer"),
+            Ty::Bool => json!("boolean"),
+            Ty::Arr => json!("array"),
+            Ty::OptStr => json!(["string", "null"]),
+            Ty::OptInt => json!(["integer", "null"]),
+            Ty::OptObj => json!(["object", "null"]),
+        }
+    }
+}
+
+fn object(props: &[(&str, Ty)]) -> Value {
+    let properties: serde_json::Map<String, Value> = props
+        .iter()
+        .map(|(k, t)| (k.to_string(), json!({"type": t.schema()})))
+        .collect();
+    let required: Vec<&str> = props.iter().map(|(k, _)| *k).collect();
+    json!({"type": "object", "properties": properties, "required": required})
+}
+
+fn output_schema(tool: &str) -> Value {
+    match tool {
+        SEARCH => object(&[
+            ("files", Ty::Arr),
+            ("documents", Ty::Arr),
+            ("meaning", Ty::OptStr),
+            ("documents_note", Ty::OptStr),
+        ]),
+        RETRIEVE => object(&[
+            ("passages", Ty::Arr),
+            ("chars", Ty::Int),
+            ("truncated", Ty::Bool),
+        ]),
+        SEARCH_FILES => object(&[
+            ("total", Ty::Int),
+            ("offset", Ty::Int),
+            ("truncated", Ty::Bool),
+            ("hits", Ty::Arr),
+        ]),
+        SEARCH_DOCUMENTS => object(&[
+            ("meaning", Ty::OptStr),
+            ("partial", Ty::Bool),
+            ("total", Ty::Int),
+            ("offset", Ty::Int),
+            ("documents", Ty::Arr),
+        ]),
+        READ_PASSAGE => object(&[
+            ("file_id", Ty::Int),
+            ("path", Ty::Str),
+            ("title", Ty::OptStr),
+            ("pages", Ty::Arr),
+            ("first_ordinal", Ty::Int),
+            ("last_ordinal", Ty::Int),
+            ("text", Ty::Str),
+        ]),
+        RELATED_DOCUMENTS => object(&[("documents", Ty::Arr)]),
+        INDEX_STATUS => object(&[
+            ("roots", Ty::Arr),
+            ("files", Ty::Int),
+            ("content", Ty::Bool),
+            ("ai_scope", Ty::Str),
+            ("ai_hidden_documents", Ty::OptInt),
+            ("meaning", Ty::Bool),
+            ("bookmarks", Ty::Bool),
+        ]),
+        READ_DOCUMENT => object(&[
+            ("file_id", Ty::Int),
+            ("path", Ty::Str),
+            ("title", Ty::OptStr),
+            ("first_ordinal", Ty::Int),
+            ("last_ordinal", Ty::Int),
+            ("next_ordinal", Ty::OptInt),
+            ("pages", Ty::Arr),
+            ("text", Ty::Str),
+        ]),
+        LIST_FOLDER => object(&[
+            ("total", Ty::Int),
+            ("offset", Ty::Int),
+            ("entries", Ty::Arr),
+        ]),
+        FILE_INFO => object(&[
+            ("type", Ty::Str),
+            ("file_id", Ty::Int),
+            ("path", Ty::Str),
+            ("name", Ty::Str),
+            ("kind", Ty::Str),
+            ("size", Ty::Int),
+            ("modified", Ty::OptStr),
+            ("content", Ty::OptObj),
+            ("ai_readable", Ty::Bool),
+            ("ai_note", Ty::OptStr),
+        ]),
+        _ => json!({"type": "object"}),
+    }
+}
+
+fn tool_list() -> Value {
     let kind_names: Vec<Value> = [
         FileKind::Document,
         FileKind::Photo,
@@ -66,6 +191,10 @@ pub fn definitions() -> Value {
         .map(|s| serde_json::to_value(s).unwrap_or(Value::Null))
         .collect();
     let sort_names: Vec<Value> = [FileSort::Relevance, FileSort::Newest, FileSort::Oldest]
+        .into_iter()
+        .map(|s| serde_json::to_value(s).unwrap_or(Value::Null))
+        .collect();
+    let list_sorts: Vec<Value> = [browse::ListSort::Name, browse::ListSort::Newest]
         .into_iter()
         .map(|s| serde_json::to_value(s).unwrap_or(Value::Null))
         .collect();
@@ -117,7 +246,7 @@ pub fn definitions() -> Value {
         {
             "name": SEARCH_FILES,
             "title": "Search files and bookmarks",
-            "description": "Find files, folders and browser bookmarks by name and folder path, tolerant of typos and accents. Returns each item's absolute path (or a bookmark's address).",
+            "description": "Find files, folders and browser bookmarks by name and folder path, tolerant of typos and accents. Returns each item's absolute path (or a bookmark's address). With no query and a folder, kinds or date filter, lists what they keep: with sort newest, the latest files.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -129,9 +258,9 @@ pub fn definitions() -> Value {
                     "modified_from": modified_from,
                     "modified_to": modified_to,
                     "sort": {"type": "string", "enum": sort_names, "description": "Default relevance; newest or oldest order by modified date."},
-                    "limit": {"type": "integer", "minimum": 1, "maximum": MAX_FILE_HITS, "description": "Default 20."}
-                },
-                "required": ["query"]
+                    "limit": {"type": "integer", "minimum": 1, "maximum": MAX_FILE_HITS, "description": "Default 20."},
+                    "offset": {"type": "integer", "minimum": 0, "description": "Skip this many hits (paging)."}
+                }
             },
             "annotations": read_only
         },
@@ -147,7 +276,8 @@ pub fn definitions() -> Value {
                     "folder": folder,
                     "modified_from": modified_from,
                     "modified_to": modified_to,
-                    "limit": {"type": "integer", "minimum": 1, "maximum": MAX_DOCUMENTS, "description": "Default 8."}
+                    "limit": {"type": "integer", "minimum": 1, "maximum": MAX_DOCUMENTS, "description": "Default 8."},
+                    "offset": {"type": "integer", "minimum": 0, "description": "Skip this many documents (paging)."}
                 },
                 "required": ["query"]
             },
@@ -189,6 +319,49 @@ pub fn definitions() -> Value {
             "description": "The indexed folders and file count, whether search inside documents, search by meaning and bookmarks are on, and what the AI may read: ai_scope (empty, chosen or unreadable) and ai_hidden_documents.",
             "inputSchema": {"type": "object", "properties": {}},
             "annotations": read_only
+        },
+        {
+            "name": READ_DOCUMENT,
+            "title": "Read a document",
+            "description": "A document's text by file_id or absolute path, in whole passages from ordinal (default 0) up to max_chars (default 8000); next_ordinal says where to read on, null at the end.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "file_id": {"type": "integer"},
+                    "path": {"type": "string", "description": "Absolute path, instead of file_id."},
+                    "ordinal": {"type": "integer", "minimum": 0},
+                    "max_chars": {"type": "integer", "minimum": 1, "maximum": 20000}
+                }
+            },
+            "annotations": read_only
+        },
+        {
+            "name": LIST_FOLDER,
+            "title": "List a folder",
+            "description": "The direct subfolders and files of an indexed folder (absolute path), with sizes, modified dates and counts; no path lists the indexed folders. Paged with offset.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string"},
+                    "sort": {"type": "string", "enum": list_sorts, "description": "Default name (folders first)."},
+                    "offset": {"type": "integer", "minimum": 0},
+                    "limit": {"type": "integer", "minimum": 1, "maximum": browse::MAX_ENTRIES, "description": "Default 50."}
+                }
+            },
+            "annotations": read_only
+        },
+        {
+            "name": FILE_INFO,
+            "title": "File card",
+            "description": "One file's card by absolute path or file_id: file_id, kind, size, modified date, whether its content is read (passages, pages) and whether the AI may read it.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string"},
+                    "file_id": {"type": "integer"}
+                }
+            },
+            "annotations": read_only
         }
     ])
 }
@@ -207,6 +380,7 @@ pub struct Archive {
 
 #[derive(Deserialize)]
 struct FilesArgs {
+    #[serde(default)]
     query: String,
     #[serde(default)]
     kinds: Vec<FileKind>,
@@ -219,6 +393,8 @@ struct FilesArgs {
     #[serde(default)]
     sort: FileSort,
     limit: Option<u32>,
+    #[serde(default)]
+    offset: u32,
 }
 
 /// `search_files`' orders (VFS-55 R10): content results stay ranked by relevance (D8).
@@ -270,6 +446,8 @@ struct DocumentsArgs {
     modified_from: Option<String>,
     modified_to: Option<String>,
     limit: Option<u32>,
+    #[serde(default)]
+    offset: u32,
 }
 
 #[derive(Deserialize)]
@@ -310,6 +488,9 @@ impl Archive {
             READ_PASSAGE => parse(args).and_then(|a| self.read_passage(a)),
             RELATED_DOCUMENTS => parse(args).and_then(|a| self.related_documents(a)),
             INDEX_STATUS => self.index_status(),
+            READ_DOCUMENT => parse(args).and_then(|a| self.read_document(a)),
+            LIST_FOLDER => parse(args).and_then(|a| self.list_folder(a)),
+            FILE_INFO => parse(args).and_then(|a| self.file_info(a)),
             _ => return None,
         })
     }
@@ -380,6 +561,14 @@ impl Archive {
             None
         };
         let (modified_from, modified_to) = dates(&a.modified_from, &a.modified_to)?;
+        // VFS-55 R18: no words lists what the filters keep, such as the newest files.
+        let filtered = !a.kinds.is_empty()
+            || a.folder.is_some()
+            || modified_from.is_some()
+            || modified_to.is_some();
+        if a.query.trim().is_empty() && !filtered {
+            return Err("give a query, or a folder, kinds or date filter".into());
+        }
         let query = SearchQuery {
             text: a.query,
             filters: SearchFilters {
@@ -390,7 +579,7 @@ impl Archive {
                 ..SearchFilters::default()
             },
             limit: a.limit.unwrap_or(20).clamp(1, MAX_FILE_HITS),
-            offset: 0,
+            offset: a.offset,
             sort: Default::default(),
             scope: if a.names_only {
                 Scope::Names
@@ -409,7 +598,7 @@ impl Archive {
                 format!("the search failed: {e}")
             })?;
         let hits: Vec<Value> = r.hits.iter().map(source_hit).collect();
-        Ok(json!({"total": r.total, "truncated": r.truncated, "hits": hits}))
+        Ok(json!({"total": r.total, "offset": a.offset, "truncated": r.truncated, "hits": hits}))
     }
 
     fn search_documents(&mut self, a: DocumentsArgs) -> Result<Value, String> {
@@ -425,7 +614,7 @@ impl Archive {
         let k = a.limit.unwrap_or(8).clamp(1, MAX_DOCUMENTS);
         let ai = self.ai_scope()?;
         let r = s
-            .retrieve_in(&Query::Text(a.query), &filters, ai.as_ref(), k, 0)
+            .retrieve_in(&Query::Text(a.query), &filters, ai.as_ref(), k, a.offset)
             .map_err(|e| format!("the search failed: {e}"))?;
         let meaning = serde_json::to_value(r.meaning).unwrap_or(Value::Null);
         let documents: Vec<Value> = r.hits.iter().map(document).collect();
@@ -433,6 +622,7 @@ impl Archive {
             "meaning": meaning,
             "partial": r.partial,
             "total": r.total,
+            "offset": a.offset,
             "documents": documents,
         }))
     }
@@ -451,6 +641,7 @@ impl Archive {
             modified_to: a.modified_to.clone(),
             sort: FileSort::Relevance,
             limit: Some(SEARCH_FILE_HITS),
+            offset: 0,
         })?;
         let docs = self.search_documents(DocumentsArgs {
             query: a.query,
@@ -459,6 +650,7 @@ impl Archive {
             modified_from: a.modified_from,
             modified_to: a.modified_to,
             limit: Some(SEARCH_DOC_HITS),
+            offset: 0,
         });
         let (documents, meaning, note) = match docs {
             Ok(mut d) => {
@@ -637,6 +829,15 @@ fn path_of(dir: &str, name: &str) -> String {
     Path::new(dir).join(name).to_string_lossy().into_owned()
 }
 
+/// What a hit or folder entry is: `folder` or `file`.
+fn entry_type(is_dir: bool) -> &'static str {
+    if is_dir {
+        "folder"
+    } else {
+        "file"
+    }
+}
+
 fn kind_name(kind: FileKind) -> Value {
     serde_json::to_value(kind).unwrap_or(Value::Null)
 }
@@ -644,7 +845,7 @@ fn kind_name(kind: FileKind) -> Value {
 fn source_hit(hit: &SourceHit) -> Value {
     match hit {
         SourceHit::Files(h) => json!({
-            "type": if h.is_dir { "folder" } else { "file" },
+            "type": entry_type(h.is_dir),
             "path": path_of(&h.dir, &h.name),
             "kind": kind_name(h.kind),
             "size": h.size,
