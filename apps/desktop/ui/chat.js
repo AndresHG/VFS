@@ -565,6 +565,12 @@ export function setupChat({
       }
     } catch (err) {
       item.body.replaceChildren(el('p', 'ai-error', aiErrorText(S, err, aiStatus()?.settings.provider)));
+      if (err?.code === AiErrorCode.SCOPE_EMPTY) { // VFS-55 R1: straight to choosing the folders
+        const choose = el('button', 'btn', S.chatScopeOpen);
+        choose.type = 'button';
+        choose.addEventListener('click', () => openAiSettings());
+        item.body.append(choose);
+      }
       if (err?.code === AiErrorCode.NO_CHAT) { await loadChats(); }
     } finally {
       busy(0);

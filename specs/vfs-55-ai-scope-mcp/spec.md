@@ -86,8 +86,8 @@ Settings screen (Ajustes → «Preguntar (IA)»)
   long preparing them takes the first time; above 100,000 documents it SHALL suggest choosing
   more specific folders.
 - R9. Listing a folder's subfolders or searching folders SHALL read only `dirs` (never files)
-  for the rows and answer within 100 ms on the 238,000-file development index; document counts
-  are counted per shown row.
+  for the rows and answer within 100 ms on the 238,000-file development index; the document
+  counts of the shown rows come after, in one request.
 
 MCP for voice copilots and AI apps
 
@@ -251,7 +251,7 @@ Tests cite these ids (`VFS-55 AC-<m>`) in their doc comments.
 | D9 | Default scope | Opt-in: nothing until the user includes folders; the 0.5 Chat asks for a choice | owner | 2026-12-10 |
 | D10 | What the meaning index embeds | Only what the AI scope shows; words still cover everything | owner | 2026-12-10 |
 | D11 | MCP additions in 0.6 | Retrieval core and package A; no reveal in folder over MCP | owner | 2026-12-10 |
-| D12 | How a name rule applies | Resolved to the folders of that exact folded name at query time, so new folders count; each joins the scope as an included folder at its depth, so the deepest rule still wins | agent | 2026-12-11 |
+| D12 | How a name rule applies | One test on the document's folded folder path: a component equal to the name, deeper than every folder entry holding the document (a named root is an include). New folders count, the deepest rule still wins, and the cost does not grow with the folders of that name: listing 296 of them as entries took 870 ms per count on the development index, the path test 15 ms | agent | 2026-12-11 |
 
 ## Open questions
 

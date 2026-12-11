@@ -327,6 +327,15 @@ pub enum FolderState {
     Inherited,
 }
 
+impl FolderState {
+    pub const ALL: [FolderState; 4] = [
+        FolderState::Out,
+        FolderState::Included,
+        FolderState::Excluded,
+        FolderState::Inherited,
+    ];
+}
+
 /// The last component of a folded key.
 fn last_component(key: &str) -> &str {
     key.rsplit('/').next().unwrap_or(key)

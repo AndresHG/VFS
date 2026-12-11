@@ -5,7 +5,7 @@
 import { DateChoice, LanguageChoice, SizeChoice, SourceChoice, TimeUnit } from './choices.js';
 import {
   BookmarkRoot, Browser, ErrorCode, FileKind, LinkKind, PatternReason, ReadState, RootStatus, SortOrder, UnreadableReason,
-  ContentStop, ContentWait, UnreadReason, Provider, AiErrorCode,
+  ContentStop, ContentWait, UnreadReason, Provider, AiErrorCode, FolderState, ScopeType,
 } from './contract.js';
 
 export const es = {
@@ -468,6 +468,54 @@ export const es = {
   aiRecordRewrite: 'Búsqueda que preparó la IA',
   aiRecordPassages: (n) => (n === 1 ? '1 fragmento enviado' : `${n} fragmentos enviados`),
   aiRecordCall: (kind, model, input, output, cost) => `${kind}: ${model}, ${input} tokens de entrada y ${output} de salida, ${cost}`,
+
+  // VFS-55: «Qué puede leer la IA» (variant D).
+  scopeTitle: 'Qué puede leer la IA',
+  scopeIntro: 'Los nombres y las carpetas se siguen encontrando en el buscador; esto solo decide qué documentos puede leer la IA, aquí y en otras aplicaciones conectadas.',
+  scopeNone: 'La IA aún no lee nada. Añada las carpetas que puede leer.',
+  scopeUnreadable: 'No se pudo leer lo que eligió; la IA no lee nada hasta que lo vuelva a elegir.',
+  scopeCount: (x, y) => `La IA puede leer ${x} de ${y} documentos.`,
+  scopePrep: (time) => `Prepararlos para buscar por significado lleva ${time} la primera vez.`,
+  scopeMany: 'Son muchos documentos: elija carpetas más concretas y la IA responderá mejor y se preparará antes.',
+  scopeDocs: (n) => (n === '1' ? '1 documento' : `${n} documentos`),
+  scopeExcept: 'excepto',
+  scopeIncludeToo: 'Incluirla también',
+  scopeRemove: 'Quitar',
+  scopeReset: 'Empezar de cero',
+  scopeAdd: 'Añadir carpetas…',
+  scopeTypes: 'Tipos:',
+  scopeTypesAll: 'todos',
+  scopeTypesChange: 'cambiar',
+  scopeTypeNames: {
+    [ScopeType.PDF]: 'PDF', [ScopeType.WORD]: 'Word', [ScopeType.EXCEL]: 'Excel',
+    [ScopeType.POWERPOINT]: 'PowerPoint', [ScopeType.TEXT]: 'Texto',
+    [ScopeType.OPENDOCUMENT]: 'OpenDocument', [ScopeType.RTF]: 'RTF',
+  },
+  scopeNamed: (name) => `Todas las carpetas llamadas «${name}»`,
+  scopeFolders: (n) => (n === '1' ? '1 carpeta' : `${n} carpetas`),
+  scopeResetTitle: '¿Empezar de cero?',
+  scopeResetBody: 'La IA dejará de leer todas las carpetas elegidas. Sus archivos no cambian.',
+  scopeSaved: 'Guardado: la IA lee lo que ha elegido.',
+  scopePickTitle: 'Añadir carpetas para la IA',
+  scopeTabSearch: 'Buscar carpeta',
+  scopeTabExplore: 'Explorar carpetas',
+  scopeSearchLabel: 'Nombre de la carpeta',
+  scopeTry: 'Pruebe:',
+  scopeSearchNone: 'Ninguna carpeta se llama así.',
+  scopeTop: 'Inicio',
+  scopeMore: '…',
+  scopeOpen: (name) => `Abrir «${name}»`,
+  scopeAct: {
+    [FolderState.OUT]: 'Añadir', [FolderState.INCLUDED]: 'Quitar',
+    [FolderState.INHERITED]: 'Excluir', [FolderState.EXCLUDED]: 'Volver a incluir',
+  },
+  scopeState: {
+    [FolderState.OUT]: '', [FolderState.INCLUDED]: 'Incluida',
+    [FolderState.INHERITED]: 'Incluida con otra', [FolderState.EXCLUDED]: 'Excluida',
+  },
+  scopeDraft: (n) => `Con esta selección, la IA leerá ${n} documentos.`,
+  scopeSave: 'Guardar',
+  chatScopeOpen: 'Elegir carpetas',
   aiCallRewrite: 'Preparar la búsqueda',
   aiCallAnswer: 'Respuesta',
   aiCallFollowUp: 'Nueva pregunta sobre lo mismo',

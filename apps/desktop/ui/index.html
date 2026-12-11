@@ -396,6 +396,24 @@
             <button id="ai-chats-clear" class="btn btn-quiet" type="button" data-s="chatClearAll"></button>
           </div>
         </section>
+        <!-- VFS-55 R7, R8 (variant D): the folders the AI reads, here and over MCP. Hidden until
+             the shell answers ai_scope_get. -->
+        <section id="ai-scope-section" class="setting" aria-labelledby="ai-scope-title" hidden>
+          <h3 id="ai-scope-title" data-s="scopeTitle"></h3>
+          <p class="bookmarks-intro" data-s="scopeIntro"></p>
+          <p id="ai-scope-none" class="bookmarks-status"></p>
+          <p id="ai-scope-count" class="scope-count"></p>
+          <p id="ai-scope-prep" class="bookmarks-status"></p>
+          <p id="ai-scope-many" class="scope-many" role="status"></p>
+          <ul id="ai-scope-list" class="scope-list" role="list"></ul>
+          <div class="scope-actions">
+            <button id="ai-scope-add" class="btn" type="button" data-s="scopeAdd"></button>
+            <button id="ai-scope-reset" class="btn btn-quiet" type="button" data-s="scopeReset"></button>
+          </div>
+          <p class="scope-types-line"><span data-s="scopeTypes"></span> <span id="ai-scope-types-text"></span>
+            <button id="ai-scope-types-change" class="link-btn" type="button" data-s="scopeTypesChange"></button></p>
+          <div id="ai-scope-types" class="chips scope-types" hidden></div>
+        </section>
       </div>
       <div id="spanel-advanced" class="spanel" role="tabpanel" aria-labelledby="stab-advanced" hidden>
         <h3 class="spanel-title" data-s="advancedTitle"></h3>
@@ -574,6 +592,46 @@
     <form method="dialog" class="confirm-actions">
       <button class="btn" value="cancel" autofocus data-s="cancel"></button>
       <button class="btn btn-danger" value="ok" data-s="chatClearAll"></button>
+    </form>
+  </dialog>
+
+  <!-- VFS-55 R7a: «Añadir carpetas…» edits a draft; only «Guardar» writes it. -->
+  <dialog id="ai-scope-picker" class="scope-picker" aria-labelledby="ai-scope-picker-title" closedby="closerequest">
+    <div class="drawer-head">
+      <h2 id="ai-scope-picker-title" data-s="scopePickTitle"></h2>
+      <form method="dialog"><button class="icon-btn" value="close">
+        <svg aria-hidden="true"><use href="#i-close"/></svg>
+        <span class="visually-hidden" data-s="close"></span>
+      </button></form>
+    </div>
+    <div class="scope-tabs" role="tablist">
+      <button id="scope-tab-search" class="scope-tab" type="button" role="tab" aria-controls="scope-pane-search" aria-selected="true" data-s="scopeTabSearch"></button>
+      <button id="scope-tab-explore" class="scope-tab" type="button" role="tab" aria-controls="scope-pane-explore" aria-selected="false" data-s="scopeTabExplore"></button>
+    </div>
+    <div id="scope-pane-search" class="scope-pane" role="tabpanel" aria-labelledby="scope-tab-search">
+      <label for="scope-q" class="visually-hidden" data-s="scopeSearchLabel"></label>
+      <input id="scope-q" class="scope-q" type="text" enterkeyhint="search" autocomplete="off" spellcheck="false">
+      <p id="scope-try" class="scope-try"></p>
+      <ul id="scope-results" class="scope-rows" role="list"></ul>
+      <p id="scope-none" class="bookmarks-status" data-s="scopeSearchNone" hidden></p>
+    </div>
+    <div id="scope-pane-explore" class="scope-pane" role="tabpanel" aria-labelledby="scope-tab-explore" hidden>
+      <nav id="scope-crumbs" class="scope-crumbs" aria-labelledby="scope-tab-explore"></nav>
+      <ul id="scope-level" class="scope-rows" role="list"></ul>
+    </div>
+    <div class="scope-foot">
+      <p id="scope-draft" role="status"></p>
+      <button id="scope-cancel" class="btn" type="button" data-s="cancel"></button>
+      <button id="scope-save" class="btn btn-primary" type="button" data-s="scopeSave"></button>
+    </div>
+  </dialog>
+
+  <dialog id="confirm-scope-reset" class="confirm" aria-labelledby="confirm-scope-reset-title" aria-describedby="confirm-scope-reset-desc">
+    <h2 id="confirm-scope-reset-title" data-s="scopeResetTitle"></h2>
+    <p id="confirm-scope-reset-desc" data-s="scopeResetBody"></p>
+    <form method="dialog" class="confirm-actions">
+      <button class="btn" value="cancel" autofocus data-s="cancel"></button>
+      <button class="btn btn-danger" value="ok" data-s="scopeReset"></button>
     </form>
   </dialog>
 

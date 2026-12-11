@@ -29,6 +29,10 @@ pub enum ScopeFile {
     Unreadable,
 }
 
+impl ScopeFile {
+    pub const ALL: [ScopeFile; 3] = [ScopeFile::Empty, ScopeFile::Chosen, ScopeFile::Unreadable];
+}
+
 /// How many read documents a scope shows, and the first preparation's time (R8).
 #[derive(Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -51,6 +55,8 @@ pub struct ScopeItem {
     pub path: Option<String>,
     /// The name rule's folded name.
     pub name: Option<String>,
+    /// The name rule as the first folder of that name spells it.
+    pub label: Option<String>,
     /// Folders a name rule covers.
     pub folders: u64,
     /// Read documents the AI reads there.
@@ -192,6 +198,7 @@ fn view(index_db: &Path, data: &Path, meaning_on: bool) -> Result<ScopeView, Api
         items.push(ScopeItem {
             path: Some(path.clone()),
             name: None,
+            label: None,
             folders: 1,
             docs: doc_counts(index_db, &mine)?.0,
             exceptions,
@@ -203,10 +210,12 @@ fn view(index_db: &Path, data: &Path, meaning_on: bool) -> Result<ScopeView, Api
             types: scope.types.clone(),
             ..AiScope::default()
         };
+        let (folders, label) = named_folders(index_db, name)?;
         items.push(ScopeItem {
             path: None,
             name: Some(name.clone()),
-            folders: named_folders(index_db, name)?,
+            label: Some(label),
+            folders,
             docs: doc_counts(index_db, &mine)?.0,
             exceptions: Vec::new(),
         });
@@ -232,11 +241,17 @@ fn read_types(data: &Path) -> AiScope {
         .unwrap_or_default()
 }
 
-fn named_folders(index_db: &Path, name: &str) -> Result<u64, ApiError> {
+/// How many folders a name rule covers, and the name as the first of them spells it.
+fn named_folders(index_db: &Path, name: &str) -> Result<(u64, String), ApiError> {
     let conn = vfs_core::db::open_ro(index_db).map_err(storage_error)?;
-    Ok(vfs_core::browse::dirs_named(&conn, name, MAX_NAMED_FOLDERS)
-        .map_err(storage_error)?
-        .len() as u64)
+    let found =
+        vfs_core::browse::dirs_named(&conn, name, MAX_NAMED_FOLDERS).map_err(storage_error)?;
+    let label = found
+        .iter()
+        .find_map(|(_, rel, _)| rel.rsplit('/').next().filter(|n| !n.is_empty()))
+        .unwrap_or(name)
+        .to_owned();
+    Ok((found.len() as u64, label))
 }
 
 /// A row from `dirs` alone (R9): its documents come after, from [`ai_scope_folder_docs`].

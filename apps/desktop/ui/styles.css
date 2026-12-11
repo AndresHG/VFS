@@ -1417,3 +1417,71 @@ dialog h2 { margin: 0; font-size: var(--t-title); }
   .chat.side-open .chat-side { display: flex; }
   .chat-side-toggle { display: inline-flex; }
 }
+
+/* VFS-55 R7, R7a, R8 (variant D): «Qué puede leer la IA» and its window. */
+.scope-count { margin: var(--s2) 0 0; font-weight: 700; }
+.scope-many { margin: var(--s2) 0 0; color: var(--warn-ink); }
+.scope-many[hidden], .scope-count[hidden] { display: none; }
+.scope-list { list-style: none; margin: var(--s3) 0 0; padding: 0; border-block-start: 1px solid var(--line); }
+.scope-item { padding: var(--s3) 0; border-block-end: 1px solid var(--line); }
+.scope-item-head { display: flex; align-items: center; gap: var(--s3); }
+.scope-item-title { display: grid; flex: 1 1 auto; min-inline-size: 0; }
+.scope-item-name { font-weight: 700; overflow-wrap: anywhere; }
+.scope-item-path, .scope-item-docs, .scope-except { color: var(--ink-2); font-size: var(--t-meta); }
+.scope-item-docs { white-space: nowrap; }
+.scope-except { margin: var(--s1) 0 0; }
+.scope-except-name { color: var(--ink); }
+.scope-actions { display: flex; flex-wrap: wrap; gap: var(--s3); margin-top: var(--s3); }
+.scope-types-line { margin: var(--s3) 0 0; color: var(--ink-2); }
+.scope-types { grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); }
+.scope-types[hidden] { display: none; }
+
+.scope-picker {
+  width: min(40rem, calc(100% - 2rem));
+  height: min(36rem, calc(100dvh - 2rem));
+  max-width: none;
+  max-height: none;
+  margin: auto;
+  padding: 0;
+  border-radius: 0.875rem;
+  background: var(--paper);
+}
+.scope-picker[open] { display: flex; flex-direction: column; }
+.scope-tabs { display: flex; gap: var(--s2); padding: 0 var(--s5); border-block-end: 1px solid var(--line); }
+.scope-tab {
+  border: 0;
+  border-block-end: 2px solid transparent;
+  padding: var(--s2) var(--s3);
+  background: none;
+  color: var(--ink-2);
+  font: inherit;
+  cursor: pointer;
+}
+.scope-tab[aria-selected="true"] { border-block-end-color: var(--accent); color: var(--ink); font-weight: 700; }
+.scope-pane { flex: 1 1 auto; min-block-size: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--s4) var(--s5); }
+.scope-pane[hidden] { display: none; }
+.scope-q { inline-size: 100%; min-block-size: var(--target); }
+.scope-try { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin: var(--s3) 0 0; color: var(--ink-2); font-size: var(--t-meta); }
+.scope-try-chip { border: 1px solid var(--line); border-radius: 999px; background: var(--sunk); font: inherit; min-block-size: 2rem; }
+.scope-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1); margin-block-end: var(--s3); }
+.scope-crumb { border: 0; padding: var(--s1); background: none; color: var(--accent); font: inherit; cursor: pointer; }
+.scope-crumb[aria-current] { color: var(--ink); font-weight: 700; cursor: default; }
+span.scope-crumb, .scope-crumb-sep { color: var(--ink-2); cursor: default; }
+.scope-rows { list-style: none; margin: var(--s3) 0 0; padding: 0; }
+.scope-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  align-items: center;
+  gap: var(--s3);
+  padding: var(--s2) 0;
+  border-block-end: 1px solid var(--line);
+}
+.scope-row-text { display: grid; min-inline-size: 0; }
+.scope-row-name { font-weight: 700; overflow-wrap: anywhere; text-align: start; }
+button.scope-row-name { border: 0; padding: 0; background: none; color: var(--accent); font: inherit; font-weight: 700; cursor: pointer; }
+.scope-row-path, .scope-row-docs, .scope-row-state { color: var(--ink-2); font-size: var(--t-meta); }
+.scope-row-docs, .scope-row-state { white-space: nowrap; }
+.scope-row[data-state="included"] .scope-row-state, .scope-row[data-state="inherited"] .scope-row-state { color: var(--ok); }
+.scope-row-rule { background: var(--accent-soft); padding-inline: var(--s3); border-radius: var(--radius); border: 0; margin-block-end: var(--s2); }
+.scope-foot { display: flex; align-items: center; gap: var(--s3); padding: var(--s3) var(--s5); border-block-start: 1px solid var(--line); }
+.scope-foot p { flex: 1 1 auto; margin: 0; color: var(--ink-2); }
