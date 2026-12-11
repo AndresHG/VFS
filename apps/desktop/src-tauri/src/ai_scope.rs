@@ -134,13 +134,21 @@ fn doc_counts(index_db: &Path, scope: &AiScope) -> Result<(u64, u64), ApiError> 
     }
 }
 
-/// Read documents in the folder at `path`, whatever the scope.
-fn folder_docs(index_db: &Path, path: &str) -> Result<u64, ApiError> {
-    let only = AiScope {
-        include: vec![path.to_owned()],
-        ..AiScope::default()
+/// Read documents in each folder of `paths`, whatever the scope; one store open for all.
+fn folder_docs(index_db: &Path, paths: &[String]) -> Result<Vec<u64>, ApiError> {
+    let Ok(s) = vfs_content::Searcher::open(index_db) else {
+        return Ok(vec![0; paths.len()]);
     };
-    Ok(doc_counts(index_db, &only)?.0)
+    paths
+        .iter()
+        .map(|p| {
+            let only = AiScope {
+                include: vec![p.clone()],
+                ..AiScope::default()
+            };
+            Ok(s.ai_counts(&only).map_err(storage_error)?.0)
+        })
+        .collect()
 }
 
 fn counts(index_db: &Path, scope: &AiScope, meaning_on: bool) -> Result<ScopeCounts, ApiError> {
@@ -391,10 +399,7 @@ pub fn ai_scope_folder_docs(
     ai: State<'_, AiState>,
     paths: Vec<String>,
 ) -> Result<Vec<u64>, ApiError> {
-    paths
-        .iter()
-        .map(|p| folder_docs(ai.index_db(), p))
-        .collect()
+    folder_docs(ai.index_db(), &paths)
 }
 
 #[cfg(test)]

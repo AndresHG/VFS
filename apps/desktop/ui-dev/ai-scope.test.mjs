@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { countLines, crumbsShown, folderName, shortPath, typesText } from '../ui/ai-scope.js';
+import { countLines, crumbsShown, shortPath, typesText } from '../ui/ai-scope.js';
 import { ScopeType } from '../ui/contract.js';
 import { Lang, localeFor } from '../ui/strings.js';
 
@@ -14,7 +14,6 @@ const { S } = L;
 test('paths and breadcrumbs are shortened to first, …, last two', () => {
   assert.equal(shortPath(S, '/Users/ana/Documentos/2024/Facturas'), 'Users › … › 2024 › Facturas');
   assert.equal(shortPath(S, 'D:\\Archivo\\Fotos'), 'D: › Archivo › Fotos');
-  assert.equal(folderName('C:\\Archivo\\Fotos\\'), 'Fotos');
   const c = [1, 2, 3, 4, 5].map((id) => ({ id, name: `c${id}` }));
   assert.deepEqual(crumbsShown(c).map((x) => x?.id ?? null), [1, null, 4, 5]);
   assert.deepEqual(crumbsShown(c.slice(0, 3)), c.slice(0, 3));

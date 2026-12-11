@@ -201,18 +201,24 @@ pub fn list_roots(conn: &Connection) -> Result<Vec<Entry>> {
     Ok(out)
 }
 
+/// The direct subfolders of folder `id`, unordered.
+fn child_dirs(conn: &Connection, id: i64) -> Result<Vec<Entry>> {
+    let mut st = conn.prepare_cached(&format!(
+        "SELECT {DIR_COLUMNS} FROM dirs d JOIN roots r ON r.id = d.root_id WHERE d.parent_id = ?1"
+    ))?;
+    let out = st
+        .query_map([id], dir_entry)?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(out)
+}
+
 /// The direct subfolders of folder `dir_id` by name, or the roots for `None` (VFS-55 R7a, R9):
 /// `dirs` only, by `dirs_parent`.
 pub fn subfolders(conn: &Connection, dir_id: Option<i64>) -> Result<Vec<Entry>> {
     let Some(id) = dir_id else {
         return list_roots(conn);
     };
-    let mut st = conn.prepare(&format!(
-        "SELECT {DIR_COLUMNS} FROM dirs d JOIN roots r ON r.id = d.root_id WHERE d.parent_id = ?1"
-    ))?;
-    let mut out: Vec<Entry> = st
-        .query_map([id], dir_entry)?
-        .collect::<rusqlite::Result<_>>()?;
+    let mut out = child_dirs(conn, id)?;
     out.sort_by_cached_key(|e| fold_key(&e.name));
     Ok(out)
 }
@@ -319,12 +325,7 @@ pub fn list_dir(
     offset: usize,
     limit: usize,
 ) -> Result<(Vec<Entry>, u64)> {
-    let mut st = conn.prepare(&format!(
-        "SELECT {DIR_COLUMNS} FROM dirs d JOIN roots r ON r.id = d.root_id WHERE d.parent_id = ?1"
-    ))?;
-    let mut entries: Vec<Entry> = st
-        .query_map([dir_id], dir_entry)?
-        .collect::<rusqlite::Result<_>>()?;
+    let mut entries = child_dirs(conn, dir_id)?;
     let mut st = conn.prepare(&format!("{FILE_SQL} WHERE f.dir_id = ?1"))?;
     for e in st.query_map([dir_id], file_row)? {
         entries.push(e?);

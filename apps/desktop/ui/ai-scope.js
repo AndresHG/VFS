@@ -7,6 +7,7 @@
 
 import { FolderState, ScopeFile, ScopeType } from './contract.js';
 import { roughTime } from './content.js';
+import { baseName } from './format.js';
 
 /** Typing pause before a folder search runs. */
 const SEARCH_DELAY_MS = 150;
@@ -27,11 +28,6 @@ export function shortPath(S, path) {
 /** The breadcrumb's folders, with `null` for the «…» between the first and the last two. */
 export function crumbsShown(crumbs) {
   return crumbs.length > 3 ? [crumbs[0], null, ...crumbs.slice(-2)] : crumbs;
-}
-
-/** The last folder of a path. */
-export function folderName(path) {
-  return parts(path).at(-1) || String(path);
 }
 
 /** «todos», or the chosen types by name. */
@@ -100,7 +96,7 @@ export function setupAiScope({ api, S, N, $, el, toast, onError }) {
     const head = el('div', 'scope-item-head');
     const title = el('div', 'scope-item-title');
     if (item.path) {
-      title.append(el('span', 'scope-item-name', folderName(item.path)), el('span', 'scope-item-path', shortPath(S, item.path)));
+      title.append(el('span', 'scope-item-name', baseName(item.path)), el('span', 'scope-item-path', shortPath(S, item.path)));
     } else {
       title.append(el('span', 'scope-item-name', S.scopeNamed(item.label || item.name)),
         el('span', 'scope-item-path', S.scopeFolders(N.count(item.folders))));
@@ -117,7 +113,7 @@ export function setupAiScope({ api, S, N, $, el, toast, onError }) {
       const again = el('button', 'btn btn-quiet', S.scopeIncludeToo);
       again.type = 'button';
       again.addEventListener('click', () => act(() => api.aiScopeToggle(saved, ex)));
-      line.append(`${S.scopeExcept} `, el('span', 'scope-except-name', folderName(ex)), ' ', again);
+      line.append(`${S.scopeExcept} `, el('span', 'scope-except-name', baseName(ex)), ' ', again);
       li.append(line);
     }
     return li;
