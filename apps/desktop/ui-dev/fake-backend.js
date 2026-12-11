@@ -596,6 +596,7 @@ function fakeAi(mode) {
       globalThis.vfsFakeLastScope = scope;
       if (chatId != null && !chats.has(chatId)) throw { code: AiErrorCode.NO_CHAT, message: 'chat not found' };
       if (mode === 'cap' && !confirmed) throw { code: AiErrorCode.CAP_REACHED, message: 'spent 5000000000 of 5000000000' };
+      if (mode === 'noscope') throw { code: AiErrorCode.SCOPE_EMPTY, message: 'no folders chosen' };
       const a = answers[mode] || answers.ok;
       const follow = chatId != null && chats.get(chatId).turns.length > 0;
       const shown = follow
