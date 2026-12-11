@@ -506,7 +506,7 @@ export const en = {
     [FolderState.OUT]: '', [FolderState.INCLUDED]: 'Included',
     [FolderState.INHERITED]: 'Included with another', [FolderState.EXCLUDED]: 'Excluded',
   },
-  scopeDraft: (n) => `With this choice, the AI will read ${n} documents.`,
+  scopeDraft: (n) => (n === '1' ? 'With this choice, the AI will read 1 document.' : `With this choice, the AI will read ${n} documents.`),
   scopeSave: 'Save',
   chatScopeOpen: 'Choose folders',
   aiCallRewrite: 'Prepare the search',

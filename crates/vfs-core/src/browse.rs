@@ -249,43 +249,27 @@ pub fn search_dirs(conn: &Connection, query: &str, limit: usize) -> Result<Vec<E
     if key.is_empty() {
         return Ok(Vec::new());
     }
-    // Candidates beyond `limit`, so the exact and prefix names can rise.
-    const CANDIDATES: usize = 500;
-    let filter = if key.chars().count() >= 3 {
-        "d.id IN (SELECT rowid FROM dirs_fts WHERE dirs_fts MATCH ?1)"
+    let (filter, arg) = if key.chars().count() >= 3 {
+        (
+            "d.id IN (SELECT rowid FROM dirs_fts WHERE dirs_fts MATCH ?1)",
+            format!("name_key : \"{}\"", key.replace('"', "\"\"")),
+        )
     } else {
-        "instr(d.name_key, ?1) > 0"
+        ("?1 = ?1", String::new())
     };
-    let arg = if key.chars().count() >= 3 {
-        format!("name_key : \"{}\"", key.replace('"', "\"\""))
-    } else {
-        key.clone()
-    };
+    // Ranked in SQL, so the exact and prefix names come first however many folders match.
     let mut st = conn.prepare(&format!(
-        "SELECT {DIR_COLUMNS}, d.name_key FROM dirs d JOIN roots r ON r.id = d.root_id
-         WHERE {filter} LIMIT {CANDIDATES}"
+        "SELECT {DIR_COLUMNS} FROM dirs d JOIN roots r ON r.id = d.root_id
+         WHERE {filter} AND instr(d.name_key, ?2) > 0
+         ORDER BY CASE WHEN d.name_key = ?2 THEN 0
+                       WHEN substr(d.name_key, 1, length(?2)) = ?2 THEN 1 ELSE 2 END,
+                  length(r.path) + length(d.rel_path), d.id
+         LIMIT ?3"
     ))?;
-    let mut hits: Vec<(u8, usize, Entry)> = st
-        .query_map([arg], |r| {
-            let e = dir_entry(r)?;
-            let name_key: String = r.get(6)?;
-            Ok((name_key, e))
-        })?
-        .filter_map(|row| row.ok())
-        .filter(|(name_key, _)| name_key.contains(&key))
-        .map(|(name_key, e)| {
-            let tier = if name_key == key {
-                0
-            } else if name_key.starts_with(&key) {
-                1
-            } else {
-                2
-            };
-            (tier, e.path.len(), e)
-        })
-        .collect();
-    hits.sort_by_key(|h| (h.0, h.1));
-    Ok(hits.into_iter().take(limit).map(|(_, _, e)| e).collect())
+    let out = st
+        .query_map(params![arg, key, limit as i64], dir_entry)?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(out)
 }
 
 /// Folders named exactly `name` (folded), at most `limit`: each as its root id, relative path,

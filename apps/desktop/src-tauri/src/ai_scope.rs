@@ -317,10 +317,17 @@ pub fn ai_scope_folders(
     query: String,
     scope: AiScope,
 ) -> Result<FolderSearch, ApiError> {
-    let vfs = state.vfs()?;
-    let db = ai.index_db();
-    let found = vfs.search_dirs(&query, SEARCH_ROWS)?;
-    let named = vfs.dirs_named(&query, MAX_NAMED_FOLDERS)?;
+    folder_search(&state.vfs()?, ai.index_db(), &query, &scope)
+}
+
+fn folder_search(
+    vfs: &vfs_core::Vfs,
+    db: &Path,
+    query: &str,
+    scope: &AiScope,
+) -> Result<FolderSearch, ApiError> {
+    let found = vfs.search_dirs(query, SEARCH_ROWS)?;
+    let named = vfs.dirs_named(query, MAX_NAMED_FOLDERS)?;
     let name_rule = if named.len() > 1 {
         let key = vfs_core::fold_key(query.trim());
         let label = found
@@ -346,7 +353,7 @@ pub fn ai_scope_folders(
     } else {
         None
     };
-    let rows = found.into_iter().map(|e| row(&scope, e)).collect();
+    let rows = found.into_iter().map(|e| row(scope, e)).collect();
     Ok(FolderSearch { rows, name_rule })
 }
 
@@ -393,6 +400,70 @@ pub fn ai_scope_folder_docs(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vfs_core::db::{self, ingest};
+
+    /// An index with root `r` holding `Privado`, `a/Facturas` and `b/Facturas`; `(temp, index,
+    /// root path)`.
+    fn index() -> (tempfile::TempDir, PathBuf, PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("index.db");
+        vfs_core::Vfs::open(&db_path).unwrap().shutdown();
+        let mut conn = db::open_rw(&db_path).unwrap();
+        let tx = conn.transaction().unwrap();
+        let root = dir.path().join("r");
+        let id = ingest::insert_root(&tx, "test", &root.to_string_lossy()).unwrap();
+        let top: i64 = tx
+            .query_row("SELECT id FROM dirs WHERE root_id = ?1", [id], |r| r.get(0))
+            .unwrap();
+        ingest::insert_dir(&tx, id, top, "Privado", 1).unwrap();
+        for p in ["a", "b"] {
+            let d = ingest::insert_dir(&tx, id, top, p, 1).unwrap();
+            ingest::insert_dir(&tx, id, d, &format!("{p}/Facturas"), 1).unwrap();
+        }
+        tx.commit().unwrap();
+        (dir, db_path, root)
+    }
+
+    /// VFS-55 AC-5 (R7): adding the root and excluding one subfolder lists the root «excepto»
+    /// that subfolder.
+    #[test]
+    fn the_list_shows_the_root_except_its_excluded_subfolder() {
+        let (dir, db_path, root) = index();
+        let p = |rel: &str| root.join(rel).to_string_lossy().into_owned();
+        let scope = AiScope::default()
+            .toggle(&root.to_string_lossy())
+            .toggle(&p("Privado"));
+        ai_scope::save(dir.path(), &scope).unwrap();
+        let v = view(&db_path, dir.path(), false).unwrap();
+        assert_eq!(v.file, ScopeFile::Chosen);
+        assert_eq!(v.items.len(), 1);
+        assert_eq!(v.items[0].path.as_deref(), Some(&*root.to_string_lossy()));
+        assert_eq!(v.items[0].exceptions, [p("Privado")]);
+    }
+
+    /// VFS-55 AC-16 (R7a): «Todas las carpetas llamadas X» is offered when several folders share
+    /// the exact name searched, and not for one.
+    #[test]
+    fn a_name_rule_is_offered_for_several_folders_of_that_name() {
+        let (_dir, db_path, _root) = index();
+        let vfs = vfs_core::Vfs::open(&db_path).unwrap();
+        let s = folder_search(&vfs, &db_path, "facturas", &AiScope::default()).unwrap();
+        let rule = s.name_rule.expect("two folders named Facturas");
+        assert_eq!(
+            (
+                rule.label.as_str(),
+                rule.name.as_str(),
+                rule.folders,
+                rule.on
+            ),
+            ("Facturas", "facturas", 2, false)
+        );
+        assert_eq!(s.rows.len(), 2);
+        let one = folder_search(&vfs, &db_path, "privado", &AiScope::default()).unwrap();
+        assert!(one.name_rule.is_none());
+        assert_eq!(one.rows.len(), 1);
+        vfs.shutdown();
+    }
 
     /// VFS-55 AC-10 (R8): with nothing chosen the screen shows 0 of the read documents; the
     /// estimate appears only while search by meaning is on.

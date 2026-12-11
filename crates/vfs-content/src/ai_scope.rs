@@ -265,14 +265,14 @@ pub(crate) fn scope_clause(
             }
         }
     }
-    // A root named as a rule is an include at the top (D12).
+    // A root that is, or lies inside, a folder named as a rule is an include at the top (D12),
+    // as `AiScope::folder_state` sees it.
     for name in &scope.names {
         let mut st = conn.prepare_cached(
-            "SELECT d.root_id, r.path_key FROM dirs d JOIN roots r ON r.id = d.root_id
-             WHERE d.parent_id IS NULL AND d.name_key = ?1",
+            "SELECT id, path_key FROM roots WHERE instr('/' || path_key || '/', ?1) > 0",
         )?;
         let roots: Vec<(i64, String)> = st
-            .query_map([name], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .query_map([format!("/{name}/")], |r| Ok((r.get(0)?, r.get(1)?)))?
             .collect::<rusqlite::Result<_>>()?;
         for (root_id, key) in roots {
             entries.push(Entry {

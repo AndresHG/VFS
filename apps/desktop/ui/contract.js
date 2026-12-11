@@ -207,7 +207,6 @@ export const KeyFallback = Object.freeze({
   SESSION_ONLY: 'session_only',
 });
 
-/** A project page «Acerca de» opens; the shell holds the addresses (VFS-45 R6). */
 // VFS-55: «Qué puede leer la IA». What the scope says of a folder (R7a), what the scope file
 // holds, and the document types it can narrow to (vfs-content `ai_scope::TYPE_GROUPS`).
 export const FolderState = Object.freeze({
@@ -219,4 +218,5 @@ export const ScopeType = Object.freeze({
   OPENDOCUMENT: 'opendocument', RTF: 'rtf',
 });
 
+/** A project page «Acerca de» opens; the shell holds the addresses (VFS-45 R6). */
 export const ProjectPage = Object.freeze({ SOURCE: 'source', LICENSE: 'license' });

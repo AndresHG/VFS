@@ -513,7 +513,7 @@ export const es = {
     [FolderState.OUT]: '', [FolderState.INCLUDED]: 'Incluida',
     [FolderState.INHERITED]: 'Incluida con otra', [FolderState.EXCLUDED]: 'Excluida',
   },
-  scopeDraft: (n) => `Con esta selección, la IA leerá ${n} documentos.`,
+  scopeDraft: (n) => (n === '1' ? 'Con esta selección, la IA leerá 1 documento.' : `Con esta selección, la IA leerá ${n} documentos.`),
   scopeSave: 'Guardar',
   chatScopeOpen: 'Elegir carpetas',
   aiCallRewrite: 'Preparar la búsqueda',

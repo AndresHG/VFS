@@ -451,4 +451,11 @@ fn a_name_rule_includes_every_folder_of_that_name() {
     scope.exclude = vec![p("a/Facturas"), p("b"), p("b/2024/facturas/viejo")];
     save(&data, &scope).unwrap();
     assert_eq!(found(&mut server), ["b.pdf", "c.pdf", "e.pdf"]);
+    // The indexed folder's own name counts too, as Ajustes shows it.
+    let whole = AiScope {
+        names: vec!["archivo".into()],
+        ..AiScope::default()
+    };
+    save(&data, &whole).unwrap();
+    assert_eq!(found(&mut server).len(), 6);
 }
