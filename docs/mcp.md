@@ -37,8 +37,8 @@ The content tools (`retrieve`, `search_documents`, `read_document`, `read_passag
 the AI may read, set in VFS's Ajustes; a hidden document answers as an unknown one. Names stay
 findable with `search_files`.
 
-Every result also comes as `structuredContent` that matches the tool's `outputSchema`, and each
-path in it as a `resource_link` with a `file://` URI. Searches report `total` and take `offset`
+Every result also comes as `structuredContent` that matches the tool's `outputSchema`, and its
+first 20 distinct paths as `resource_link`s with a `file://` URI. Searches report `total` and take `offset`
 to page.
 
 Dates are the file's modified date, the one Explorer and Finder show; VFS does not read dates

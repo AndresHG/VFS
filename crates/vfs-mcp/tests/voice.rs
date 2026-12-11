@@ -420,6 +420,13 @@ fn folders_list_and_files_have_cards() {
         ]
     );
     assert!(call_err(&mut server, "search_files", json!({})).contains("give a query"));
+    // AC-15 for the tools no other test here calls: their results match their schemas.
+    call(&mut server, "index_status", json!({}));
+    call(
+        &mut server,
+        "read_passage",
+        json!({"file_id": 1, "ordinal": 0}),
+    );
 
     let path = root.join("presupuesto-2024.txt");
     let card = call(

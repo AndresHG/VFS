@@ -160,8 +160,8 @@ impl Server {
 /// Most `resource_link`s one result carries: its first hits.
 const MAX_LINKS: usize = 20;
 
-/// Each distinct `path` in a result as a `resource_link` with its `file://` URI (VFS-55 R20),
-/// in result order. A client may open one; the server never reads or reveals it.
+/// The first [`MAX_LINKS`] distinct `path`s of a result as `resource_link`s with their
+/// `file://` URI (VFS-55 R20), in result order. A client may open one; the server never reads or reveals it.
 fn resource_links(v: &Value) -> Vec<Value> {
     fn walk(v: &Value, out: &mut Vec<String>) {
         match v {

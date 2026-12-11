@@ -114,7 +114,8 @@ paths only)
 - R19. A tool `file_info` SHALL turn a path into its card: `file_id`, size, dates, kind, whether
   its content is read, its pages, and whether the AI may read it (and if not, why).
 - R20. Every tool SHALL declare an `outputSchema` and return `structuredContent` (with the same
-  JSON as text), each result path also as a `resource_link` with a `file://` URI, and searches
+  JSON as text), the first 20 distinct result paths also as `resource_link`s with a `file://`
+  URI (a long listing would otherwise double its size), and searches
   SHALL report `total` and `offset` for paging.
 
 ## Acceptance scenarios
@@ -167,7 +168,7 @@ Tests cite these ids (`VFS-55 AC-<m>`) in their doc comments.
   `sort` `newest`, Then its files newest first; When `file_info` asks for one file's path, Then
   its card says whether the AI may read it.
 - AC-15 (R20) Given any tool call, Then the result has `structuredContent` matching the tool's
-  `outputSchema`, and each path also comes as a `resource_link`.
+  `outputSchema`, and each of its first 20 distinct paths also comes as a `resource_link`.
 - The time budgets of R9 (100 ms per expand) and R11 (1 s) are checked with `vfs bench` numbers in
   the PRs that build them, not by a unit test.
 

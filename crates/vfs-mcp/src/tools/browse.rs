@@ -3,7 +3,7 @@
 
 use serde::Deserialize;
 use serde_json::{json, Value};
-use vfs_core::browse::{Entry, ListOrder, Located};
+use vfs_core::browse::{Entry, Indexed, ListOrder};
 
 use super::{date, kind_name, Archive};
 
@@ -81,8 +81,8 @@ impl Archive {
                     .locate(p)
                     .map_err(|e| format!("the index could not be read: {e}"))?
                 {
-                    Some(Located::File(id)) => Ok(id),
-                    Some(Located::Dir(_)) => Err(format!("{p} is a folder: use list_folder")),
+                    Some(Indexed::File(id)) => Ok(id),
+                    Some(Indexed::Dir(_)) => Err(format!("{p} is a folder: use list_folder")),
                     None => Err(format!("no indexed file at {p}")),
                 }
             }
@@ -129,8 +129,8 @@ impl Archive {
         let dir = match a.path.as_deref() {
             None => None,
             Some(p) => match vfs.locate(p).map_err(fail)? {
-                Some(Located::Dir(id)) => Some(id),
-                Some(Located::File(_)) => return Err(format!("{p} is a file: use file_info")),
+                Some(Indexed::Dir(id)) => Some(id),
+                Some(Indexed::File(_)) => return Err(format!("{p} is a file: use file_info")),
                 None => return Err(format!("no indexed folder at {p}")),
             },
         };

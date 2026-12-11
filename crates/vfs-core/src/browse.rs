@@ -7,11 +7,11 @@ use serde::Serialize;
 use crate::db::join_rel;
 use crate::{fold_key, FileKind, Result};
 
-/// What an absolute path names in the index.
+/// An indexed file or folder.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Located {
-    Dir(i64),
+pub enum Indexed {
     File(i64),
+    Dir(i64),
 }
 
 /// One entry of a folder listing, or a file's card.
@@ -45,88 +45,97 @@ pub enum ListOrder {
 
 /// The indexed folder or file at `path`. Compared on folded keys, so case, accents, NFC/NFD
 /// and `\` vs `/` do not matter, as the folder filter does; an exact name wins a folded one.
-pub fn locate(conn: &Connection, path: &str) -> Result<Option<Located>> {
-    let raw = path.trim_end_matches(['/', '\\']).replace('\\', "/");
-    let key = fold_key(&raw);
+pub fn locate(conn: &Connection, path: &str) -> Result<Option<Indexed>> {
+    let raw = path.trim_end_matches(['/', '\\']);
+    let key = fold_key(&raw.replace('\\', "/"));
     let mut st = conn.prepare_cached("SELECT id, path, path_key FROM roots")?;
     let roots: Vec<(i64, String, String)> = st
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
         .collect::<rusqlite::Result<_>>()?;
     for (root_id, root_path, root_key) in roots {
-        let root_key = root_key.trim_end_matches('/');
-        let Some(rest) = key.strip_prefix(root_key) else {
+        let Some((rel_raw, rel_key)) = below_root(raw, &key, &root_path, &root_key) else {
             continue;
         };
-        if !(rest.is_empty() || rest.starts_with('/')) {
-            continue;
+        if let Some((id, _)) = find_dir(conn, root_id, rel_raw.as_deref(), rel_key)? {
+            return Ok(Some(Indexed::Dir(id)));
         }
-        let root_raw = root_path.trim_end_matches(['/', '\\']).replace('\\', "/");
-        // The original spelling of the part below the root when the path spells the root
-        // exactly; else only the folded key is known.
-        let rel_raw = raw
-            .strip_prefix(&root_raw)
-            .map(|s| s.trim_start_matches('/').to_owned());
-        let rel_key = rest.trim_start_matches('/');
-        if let Some(id) = dir_id(conn, root_id, rel_raw.as_deref(), rel_key)? {
-            return Ok(Some(Located::Dir(id)));
-        }
-        let (parent_key, name_key) = rel_key.rsplit_once('/').unwrap_or(("", rel_key));
-        let (parent_raw, name_raw) = match rel_raw.as_deref() {
-            Some(r) => {
-                let (p, n) = r.rsplit_once('/').unwrap_or(("", r));
-                (Some(p), Some(n))
-            }
-            None => (None, None),
+        let split = |r: &str| -> (String, String) {
+            let (p, n) = r.rsplit_once('/').unwrap_or(("", r));
+            (p.to_owned(), n.to_owned())
         };
-        let Some(dir) = dir_id(conn, root_id, parent_raw, parent_key)? else {
+        let (parent_key, name_key) = split(rel_key);
+        let raw_parts = rel_raw.as_deref().map(split);
+        let parent_raw = raw_parts.as_ref().map(|(p, _)| p.as_str());
+        let Some((dir, _)) = find_dir(conn, root_id, parent_raw, &parent_key)? else {
             continue;
         };
-        let mut exact = None;
-        if let Some(n) = name_raw {
-            exact = conn
+        let mut id = None;
+        if let Some((_, name)) = &raw_parts {
+            id = conn
                 .query_row(
                     "SELECT id FROM files WHERE dir_id = ?1 AND name = ?2",
-                    params![dir, n],
+                    params![dir, name],
                     |r| r.get(0),
                 )
                 .optional()?;
         }
-        let id = match exact {
-            Some(id) => Some(id),
-            None => conn
+        if id.is_none() {
+            id = conn
                 .query_row(
                     "SELECT id FROM files WHERE dir_id = ?1 AND name_key = ?2 LIMIT 1",
                     params![dir, name_key],
                     |r| r.get(0),
                 )
-                .optional()?,
-        };
+                .optional()?;
+        }
         if let Some(id) = id {
-            return Ok(Some(Located::File(id)));
+            return Ok(Some(Indexed::File(id)));
         }
     }
     Ok(None)
 }
 
-fn dir_id(conn: &Connection, root_id: i64, raw: Option<&str>, key: &str) -> Result<Option<i64>> {
+/// The part of a path below a root, when the path lies in it or is it: the original spelling
+/// with `/` separators when the path spells the root exactly (else `None`), and the folded
+/// key. `raw` has no trailing separator; `key` is its folded key.
+pub(crate) fn below_root<'k>(
+    raw: &str,
+    key: &'k str,
+    root_path: &str,
+    root_key: &str,
+) -> Option<(Option<String>, &'k str)> {
+    let rest = key.strip_prefix(root_key.trim_end_matches('/'))?;
+    if !(rest.is_empty() || rest.starts_with('/')) {
+        return None;
+    }
+    let rel_raw = raw
+        .strip_prefix(root_path.trim_end_matches(['/', '\\']))
+        .map(|s| s.trim_start_matches(['/', '\\']).replace('\\', "/"));
+    Some((rel_raw, rest.trim_start_matches('/')))
+}
+
+/// A root's folder by its original relative path when known, else by folded key: its id and
+/// relative path.
+pub(crate) fn find_dir(
+    conn: &Connection,
+    root_id: i64,
+    raw: Option<&str>,
+    key: &str,
+) -> Result<Option<(i64, String)>> {
     if let Some(raw) = raw {
-        let id = conn
-            .query_row(
-                "SELECT id FROM dirs WHERE root_id = ?1 AND rel_path = ?2",
-                params![root_id, raw],
-                |r| r.get(0),
-            )
+        let hit = conn
+            .prepare_cached("SELECT id, rel_path FROM dirs WHERE root_id = ?1 AND rel_path = ?2")?
+            .query_row(params![root_id, raw], |r| Ok((r.get(0)?, r.get(1)?)))
             .optional()?;
-        if id.is_some() {
-            return Ok(id);
+        if hit.is_some() {
+            return Ok(hit);
         }
     }
     Ok(conn
-        .query_row(
-            "SELECT id FROM dirs WHERE root_id = ?1 AND path_key = ?2 LIMIT 1",
-            params![root_id, key],
-            |r| r.get(0),
-        )
+        .prepare_cached(
+            "SELECT id, rel_path FROM dirs WHERE root_id = ?1 AND path_key = ?2 LIMIT 1",
+        )?
+        .query_row(params![root_id, key], |r| Ok((r.get(0)?, r.get(1)?)))
         .optional()?)
 }
 

@@ -612,8 +612,8 @@ pub struct DocRange {
 /// What the content store knows of one document (VFS-55 R19).
 #[derive(Debug, Clone, Serialize)]
 pub struct DocInfo {
-    /// `indexed`, `failed`, `skipped` or `queued`.
-    pub state: &'static str,
+    /// Indexed, failed, skipped or queued.
+    pub state: ContentState,
     /// Why it failed or was skipped.
     pub reason: Option<String>,
     pub title: Option<String>,
@@ -936,8 +936,6 @@ impl Searcher {
         Ok((visible.max(0) as u64, total))
     }
 
-    /// Chunk `ordinal` of `file_id` joined with up to `before` preceding and `after`
-    /// following chunks of the same document. `None` when the document or chunk is unknown.
     /// Whole chunks of `file_id` from ordinal `from` while their text fits in `max_chars`
     /// (always at least one chunk, cut to `max_chars` when longer alone). `None` when the
     /// document or that chunk is not in the store (VFS-55 R16).
@@ -1021,7 +1019,7 @@ impl Searcher {
                 |r| r.get(0),
             )?;
             return Ok(queued.then_some(DocInfo {
-                state: "queued",
+                state: ContentState::Queued,
                 reason: None,
                 title: None,
                 passages: 0,
@@ -1033,11 +1031,7 @@ impl Searcher {
             [file_id],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
-        let state = match state {
-            s if s == ContentState::Indexed as i64 => "indexed",
-            s if s == ContentState::Failed as i64 => "failed",
-            _ => "skipped",
-        };
+        let state = ContentState::from_value(state).unwrap_or(ContentState::Skipped);
         Ok(Some(DocInfo {
             state,
             reason,
@@ -1047,6 +1041,8 @@ impl Searcher {
         }))
     }
 
+    /// Chunk `ordinal` of `file_id` joined with up to `before` preceding and `after`
+    /// following chunks of the same document. `None` when the document or chunk is unknown.
     pub fn passage_text(
         &self,
         file_id: i64,

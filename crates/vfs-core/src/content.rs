@@ -45,14 +45,31 @@ pub(crate) fn set_content_max_mb(conn: &Connection, mb: u64) -> Result<()> {
     Ok(())
 }
 
-/// Value of `files.content_state`. v1 writes `None` (0) only.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Value of `files.content_state`. v1 writes `None` (0) only. Serialized lowercase, as the
+/// MCP `file_info` reports it (VFS-55 R19).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
 pub enum ContentState {
     None = 0,
     Queued = 1,
     Indexed = 2,
     Failed = 3,
     Skipped = 4,
+}
+
+impl ContentState {
+    /// The state stored as `value`; `None` for a value no state has.
+    pub fn from_value(value: i64) -> Option<ContentState> {
+        [
+            Self::None,
+            Self::Queued,
+            Self::Indexed,
+            Self::Failed,
+            Self::Skipped,
+        ]
+        .into_iter()
+        .find(|s| *s as i64 == value)
+    }
 }
 
 /// Text extracted from one document.

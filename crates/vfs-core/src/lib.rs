@@ -260,7 +260,7 @@ impl Vfs {
     }
 
     /// The indexed folder or file at an absolute path (VFS-55 R17, R19).
-    pub fn locate(&self, path: &str) -> Result<Option<browse::Located>> {
+    pub fn locate(&self, path: &str) -> Result<Option<browse::Indexed>> {
         browse::locate(&lock(&self.inner.reader), path)
     }
 
