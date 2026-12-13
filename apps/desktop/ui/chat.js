@@ -426,6 +426,12 @@ export function setupChat({
    *  source, then the model and cost, «Copiar» and «Bibliografía». */
   function drawAnswer(target, turn, ord) {
     const detail = el('div', 'ai-source-slot');
+    // A second press on the marker or chip of the open source closes it.
+    let shown = null;
+    const toggle = (source) => {
+      shown = shown === source ? null : source;
+      detail.replaceChildren(...(shown ? [sourcePanel(shown)] : []));
+    };
     const parts = [];
     if (turn.notFound) {
       parts.push(el('p', 'ai-not-found', S.aiNotFound));
@@ -454,7 +460,7 @@ export function setupChat({
         m.type = 'button';
         m.title = `${sourceTitle(S, source)}\n${source.text}`;
         m.setAttribute('aria-label', S.aiMarkerLabel(r.marker, sourceTitle(S, source)));
-        m.addEventListener('click', () => detail.replaceChildren(sourcePanel(source)));
+        m.addEventListener('click', () => toggle(source));
         p.append(m);
       }
       parts.push(p);
@@ -463,7 +469,7 @@ export function setupChat({
         const chip = el('button', 'chat-chip');
         chip.type = 'button';
         chip.append(el('b', null, String(marker)), ` ${sourceTitle(S, source)}`);
-        chip.addEventListener('click', () => detail.replaceChildren(sourcePanel(source)));
+        chip.addEventListener('click', () => toggle(source));
         chips.append(chip);
       }
       if (chips.childElementCount) parts.push(chips);

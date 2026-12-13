@@ -301,6 +301,30 @@ test('a saved chat opens, is renamed and deleted', async () => {
   }
 });
 
+/** 0.6.1 feedback: a second press on the marker or chip of the open source closes it; another
+ *  source replaces it. */
+test('a cited source opens and closes', async () => {
+  const b = await startBrowser();
+  try {
+    await b.load('&ai=ok');
+    await openChat(b);
+    await b.until(`document.querySelector('.chat-open')`, 'the saved chat');
+    await b.evaluate(`document.querySelector('.chat-open').click()`);
+    await b.until(`document.querySelectorAll('.chat-turn .ai-marker').length`, 'its markers');
+    const press = (sel, i) => b.evaluate(`(() => {
+      document.querySelector('.chat-turn').querySelectorAll('${sel}')[${i}].click();
+      return [...document.querySelector('.chat-turn').querySelectorAll('.ai-source-title')].map((t) => t.textContent);
+    })()`);
+    assert.deepEqual(await press('.ai-marker', 0), ['Contrato alquiler.pdf · p. 2']);
+    assert.deepEqual(await press('.ai-marker', 0), [], 'the same marker closes it');
+    assert.deepEqual(await press('.chat-chip', 0), ['Contrato alquiler.pdf · p. 2']);
+    assert.deepEqual(await press('.ai-marker', 1), ['Recibo fianza.docx'], 'another source replaces it');
+    assert.deepEqual(await press('.chat-chip', 1), [], 'its chip closes it');
+  } finally {
+    b.close();
+  }
+});
+
 /** VFS-28 AC-6 (not-found view, R8): no valid citation shows the not-found sentence and the
  *  closest documents, each with «Mostrar en carpeta». */
 test('a not-found answer lists the closest documents', async () => {
