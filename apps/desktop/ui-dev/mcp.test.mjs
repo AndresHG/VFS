@@ -72,7 +72,8 @@ test('the MCP card and its dialogs', async () => {
   await key('Escape', 27);
   await until(`!${open('mcp-connect')}`, 'the connect dialog closed');
   assert.equal(await evaluate(open('settings')), true, 'Esc closes only the top dialog');
-  assert.equal(await evaluate(`document.activeElement.id`), 'mcp-connect-open');
+  // The dialog's close event returns focus one task after `open` turns false.
+  await until(`document.activeElement.id === 'mcp-connect-open'`, 'focus back on its button');
 
   await press('mcp-how-open');
   await until(open('mcp-how'), '«Cómo funciona»');
@@ -82,7 +83,8 @@ test('the MCP card and its dialogs', async () => {
   await key('Escape', 27);
   await until(`!${open('mcp-how')}`, '«Cómo funciona» closed');
   assert.equal(await evaluate(open('settings')), true);
-  assert.equal(await evaluate(`document.activeElement.id`), 'mcp-how-open');
+  // The dialog's close event returns focus one task after `open` turns false.
+  await until(`document.activeElement.id === 'mcp-how-open'`, 'focus back on its button');
 
   await evaluate(`document.getElementById('mcp-on').click()`);
   await until(`document.getElementById('mcp-on').checked`, 'the switch on');
