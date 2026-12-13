@@ -4,7 +4,13 @@ VFS can answer an AI app on the same computer, such as Claude Desktop or the aut
 project, through the [Model Context Protocol](https://modelcontextprotocol.io). The app starts
 VFS's executable with `--mcp` and talks to it over standard input and output: no network port
 is opened and the VFS window need not be open. Specs: [VFS-54](../specs/vfs-54-mcp-server/spec.md),
-[VFS-55](../specs/vfs-55-ai-scope-mcp/spec.md).
+[VFS-55](../specs/vfs-55-ai-scope-mcp/spec.md), [VFS-56](../specs/vfs-56-061-polish/spec.md).
+
+Nothing answers until the user turns on «Permitir que otras aplicaciones de IA consulten VFS»
+in Ajustes › Avanzado (off by default, also after an upgrade from 0.6.0; the setting is the file
+`mcp.json` in the data folder). While it is off, every tool call returns an error that says where
+to turn it on; the AI app still connects and lists the tools. The server reads the setting on
+each call, so turning it on or off needs no restart of the AI app.
 
 Everything is read-only. The server reads the indexes VFS already built and never opens,
 changes or moves a file. It follows the switches in VFS's Ajustes: documents only while search
@@ -48,10 +54,19 @@ answer is written by the app's own model and VFS needs no AI key.
 
 ## Setup
 
-Add VFS as a stdio server in the AI app's MCP settings. For Claude Desktop, in
-`claude_desktop_config.json`:
+1. In VFS, open Ajustes › Avanzado and turn on «Permitir que otras aplicaciones de IA consulten
+   VFS».
+2. Press «Conectar una aplicación…». For Claude Desktop it shows the configuration with this
+   computer's path to VFS already in it; «Copiar» copies it. In Claude Desktop, open Settings ›
+   Developer › Edit Config, paste it into `claude_desktop_config.json` (if other servers are
+   there, add only the `"vfs"` block) and save. For another app, «Otra aplicación» shows the
+   executable to run with the argument `--mcp`. VFS never edits another app's configuration.
+3. Quit the AI app completely and open it again.
 
-macOS:
+On macOS, a VFS opened straight from Downloads or from the disk image runs from a temporary
+copy whose path changes on every launch; the dialog then asks to move VFS to Aplicaciones first.
+
+The configuration it produces looks like this. macOS:
 
 ```json
 {
@@ -83,6 +98,9 @@ executable above, the single argument is `--mcp`.
 `--data-dir <folder>` points the server at another VFS data folder; by default it reads the
 one the app uses (`~/Library/Application Support/app.vfs.desktop` on macOS,
 `%LOCALAPPDATA%\app.vfs.desktop` on Windows).
+
+To disconnect, turn the switch off, or remove the `"vfs"` block from the app's configuration.
+«Cómo funciona», next to the switch, says the same in the app.
 
 ## Cost
 

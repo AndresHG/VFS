@@ -697,6 +697,7 @@ export function createFakeBackend(params) {
   const changedCbs = new Set();
   const updateSettings = { checkOnOpen: true };
   let includeAllFolders = false;
+  let mcpAllowed = false;
   // VFS-34: the file filter (the real checks are in Rust; enough of them here to try the UI).
   const DEFAULT_PATTERNS = ['*.tmp', '*.temp', '*.swp', '*.crdownload', '*.part'];
   let fileExclusions = [...DEFAULT_PATTERNS];
@@ -1021,6 +1022,16 @@ export function createFakeBackend(params) {
     async resetFileExclusions() { fileExclusions = [...DEFAULT_PATTERNS]; return [...fileExclusions]; },
     async getContentMaxMb() { return contentMaxMb; },
     async setContentMaxMb(mb) { contentMaxMb = mb; return contentMaxMb; },
+    // VFS-56: the MCP switch, off as on a new install; `?translocated` runs VFS from a
+    // translocated copy.
+    async mcpSettings() { return { allowed: mcpAllowed }; },
+    async mcpSetAllowed(allowed) { mcpAllowed = allowed; return { allowed }; },
+    async mcpConnect() {
+      if (params.has('translocated')) return { command: null, snippet: null, translocated: true };
+      const command = '/Applications/VFS.app/Contents/MacOS/vfs-desktop';
+      const snippet = JSON.stringify({ mcpServers: { vfs: { command, args: ['--mcp'] } } }, null, 2);
+      return { command, snippet, translocated: false };
+    },
     async getUpdateSettings() { return { ...updateSettings }; },
     async setUpdateCheck(enabled) { updateSettings.checkOnOpen = enabled; return { ...updateSettings }; },
     async appVersion() { return '0.6.0'; },

@@ -101,6 +101,11 @@ function tauriBackend(t) {
     feedbackReport: (description) => invoke('feedback_report', { description }),
     feedbackSave: (description, github) => invoke('feedback_save', { description, github }),
     onBookmarksChanged: (cb) => listen('bookmarks-changed', (e) => cb(e.payload)),
+    // VFS-56: «Permitir que otras aplicaciones de IA consulten VFS» -> {allowed}; mcpConnect ->
+    // {command, snippet, translocated} (command and snippet null while translocated).
+    mcpSettings: () => invoke('mcp_settings'),
+    mcpSetAllowed: (allowed) => invoke('mcp_set_allowed', { allowed }),
+    mcpConnect: () => invoke('mcp_connect'),
     getUpdateSettings: () => invoke('get_update_settings'),
     setUpdateCheck: (enabled) => invoke('set_update_check', { enabled }),
     checkForUpdate: () => invoke('check_for_update'),
@@ -186,6 +191,7 @@ function missingBackend() {
     reveal: fail, revealTarget: fail, openLinkUrl: fail, getProgress: fail, rescan: fail, setRootPaused: fail, setPaused: fail,
     getIncludeAllFolders: fail, setIncludeAllFolders: fail,
     searchSources: fail, getBookmarksStatus: fail, setBookmarksEnabled: fail, openBookmark: fail,
+    mcpSettings: fail, mcpSetAllowed: fail, mcpConnect: fail,
     getUpdateSettings: fail, setUpdateCheck: fail, checkForUpdate: fail, installUpdate: fail,
     appVersion: fail, openProjectPage: fail,
     onUpdateProgress: async () => () => {},

@@ -73,6 +73,8 @@ fn archive() -> (tempfile::TempDir, PathBuf, PathBuf) {
         ..Default::default()
     };
     vfs_content::ai_scope::save(&data, &all).unwrap();
+    // VFS-56 R10: tool calls answer only while other AI apps are allowed.
+    vfs_mcp::save_settings(&data, &vfs_mcp::McpSettings { allowed: true }).unwrap();
     (dir, data, root)
 }
 
@@ -126,6 +128,7 @@ fn speaks_the_protocol() {
 #[test]
 fn searches_files_by_name() {
     let empty = tempfile::tempdir().unwrap();
+    vfs_mcp::save_settings(empty.path(), &vfs_mcp::McpSettings { allowed: true }).unwrap();
     let mut lost = Server::new(empty.path());
     let err = call(&mut lost, "search_files", json!({"query": "factura"})).unwrap_err();
     assert!(err.contains("no index"), "{err}");
@@ -196,4 +199,44 @@ fn reports_status_and_refuses_related_without_meaning() {
     let err = call(&mut server, "related_documents", json!({"file_id": 2})).unwrap_err();
     assert!(err.contains("meaning is off"), "{err}");
     assert!(request(&mut server, 9, "ping", json!({}))["result"].is_object());
+}
+
+/// VFS-56 AC-6: with «Permitir que otras aplicaciones de IA consulten VFS» off a tool call is
+/// an error that says where to turn it on and lists nothing; once on, the same server answers
+/// without a restart.
+#[test]
+fn answers_only_while_allowed() {
+    let (_dir, data, _root) = archive();
+    vfs_mcp::save_settings(&data, &vfs_mcp::McpSettings::default()).unwrap();
+    let mut server = Server::new(&data);
+    assert!(request(&mut server, 1, "tools/list", json!({}))["result"]["tools"].is_array());
+    let r = request(
+        &mut server,
+        2,
+        "tools/call",
+        json!({"name": "search_files", "arguments": {"query": "factura"}}),
+    );
+    assert_eq!(r["result"]["isError"], true);
+    assert_eq!(r["result"]["content"].as_array().unwrap().len(), 1);
+    let err = r["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(err.contains("Ajustes › Avanzado"), "{err}");
+    assert!(r["result"]["structuredContent"].is_null());
+
+    vfs_mcp::save_settings(&data, &vfs_mcp::McpSettings { allowed: true }).unwrap();
+    let hits = call(&mut server, "search_files", json!({"query": "factura"})).unwrap();
+    assert!(hits.to_string().contains("factura-dentista.pdf"), "{hits}");
+}
+
+/// VFS-56 AC-7: the snippet to copy parses as JSON and its command is the executable's path
+/// as given, a Windows path's backslashes included.
+#[test]
+fn the_client_config_names_the_executable() {
+    for exe in [
+        "/Applications/VFS.app/Contents/MacOS/vfs-desktop",
+        r"C:\Users\Ana María\AppData\Local\VFS\vfs-desktop.exe",
+    ] {
+        let config: Value = serde_json::from_str(&vfs_mcp::client_config(exe)).unwrap();
+        assert_eq!(config["mcpServers"]["vfs"]["command"], exe);
+        assert_eq!(config["mcpServers"]["vfs"]["args"], json!(["--mcp"]));
+    }
 }

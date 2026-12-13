@@ -11,6 +11,7 @@ pub mod commands;
 pub mod content;
 pub mod feedback;
 pub mod i18n;
+pub mod mcp;
 pub mod meaning;
 pub mod reveal;
 pub mod splash;
