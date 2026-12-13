@@ -39,10 +39,13 @@ Tests cite these ids (`VFS-57 AC-<m>`) in their doc comments.
 - AC-3 (R2) Given a partial answer, Then the Chat shows its text, marker and chip, then «No
   responde a todo lo que ha preguntado» and the closest documents, and «Copiar» copies the text.
 - AC-4 (R2) A chat saved before this change opens, its turns not partial.
+- AC-5 (R3) A question's diagnostic line goes to the app's diagnostic target with
+  `verdict=found`, and a chat message answered partially with `verdict=partial`.
 
 ## Non-goals
 
 - Changing when the model says `found`.
+- The CLI's `ask`: it still lists a partial reply as not found under its streamed text.
 - The golden set's scoring: a live recording keeps no citations for a not-found answer, so the
   offline check still reads it as not found.
 
