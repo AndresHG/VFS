@@ -118,7 +118,6 @@ test('«Qué tipos lee» lists the AI type groups', async () => {
   await page.load('&content=on');
   await evaluate(`import('/ui/api.js').then(({ api }) => api.contentSetPaused(true))`); // the counts hold still
   await until(`import('/ui/api.js').then(({ api }) => api.contentStatus()).then((st) => st.settings.paused)`, 'paused');
-  await new Promise((r) => setTimeout(r, 100)); // the status event reaches the screen
   await openSettings();
   await evaluate(`document.getElementById('stab-documents').click()`);
   await until(`document.querySelectorAll('#content-types li').length > 0`, 'the types');
