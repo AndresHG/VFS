@@ -1342,6 +1342,13 @@ function main(L) {
     setSettingsTab('stab-general'); // VFS-45 D5: Ajustes opens on «General» each time
     settingsDialog.showModal();
   });
+  // VFS-56 R3: Ctrl+, (Cmd+, on macOS) opens Ajustes from either screen.
+  document.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === ',' && !settingsDialog.open) {
+      e.preventDefault();
+      $('open-settings').click();
+    }
+  });
 
   // VFS-45 R2: the section list, one tab stop; Up, Down, Home and End move and choose.
   const settingsTabList = $('settings-tabs');
@@ -1458,9 +1465,6 @@ function main(L) {
 
   function showView(view) {
     const isChat = view === WindowTab.CHAT;
-    // One tablist for both tabs: it sits in the shown tab's header.
-    if (isChat) $('chat-head').prepend($('views'));
-    else document.querySelector('#app > .top').prepend($('views'));
     $('app').hidden = isChat;
     $('chat').hidden = !isChat;
     for (const [id, on] of [['view-search', !isChat], ['view-chat', isChat]]) {

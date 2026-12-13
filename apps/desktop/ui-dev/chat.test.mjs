@@ -167,6 +167,39 @@ test('the tabs keep their state and are remembered', async () => {
   }
 });
 
+/** VFS-56 AC-1 (R1, R2): the switch and both icons hold the same place on Buscador and on
+ *  Chat, each icon is named and is 2.5rem at least, and the bottom bar has no Ajustes or
+ *  feedback text button. VFS-56 AC-2 (R3): Ctrl+, opens Ajustes from Chat. */
+test('one top bar on both screens, and Ctrl+, opens Ajustes', async () => {
+  const b = await startBrowser();
+  try {
+    await b.load('&ai=ok');
+    await b.until(`!document.getElementById('views').hidden`, 'the tabs');
+    const place = () => b.evaluate(`(() => {
+      const at = (id) => { const r = document.getElementById(id).getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].map(Math.round); };
+      return { views: at('views').slice(0, 2), feedback: at('open-feedback'), settings: at('open-settings') };
+    })()`);
+    await b.evaluate(`document.getElementById('view-search').click()`);
+    const onSearch = await place();
+    await openChat(b);
+    assert.deepEqual(await place(), onSearch);
+    const icons = await b.evaluate(`['open-feedback', 'open-settings'].map((id) => {
+      const el = document.getElementById(id);
+      return [el.getAttribute('aria-label'), el.querySelector('.tip').textContent, el.offsetWidth >= 40 && el.offsetHeight >= 40];
+    })`);
+    assert.deepEqual(icons, [[S.feedbackButton, S.feedbackButton, true], [S.settingsButton, S.settingsButton, true]]);
+    const bottom = await b.evaluate(`[...document.querySelectorAll('.bottom button')].map((el) => el.textContent.trim())`);
+    assert.ok(!bottom.includes(S.feedbackButton) && !bottom.includes(S.settingsButton), JSON.stringify(bottom));
+
+    for (const type of ['keyDown', 'keyUp']) {
+      await b.send('Input.dispatchKeyEvent', { type, key: ',', code: 'Comma', windowsVirtualKeyCode: 188, modifiers: 2 });
+    }
+    await b.until(`document.getElementById('settings').open`, 'Ajustes from Chat');
+  } finally {
+    b.close();
+  }
+});
+
 /** VFS-49 AC-1 (R1): «Buscador» and «Chat» are one tablist with one tab stop; the arrow
  *  keys, Home and End choose, focus follows, and the chosen tab's panel shows. */
 test('the window tabs move with the keyboard', async () => {
