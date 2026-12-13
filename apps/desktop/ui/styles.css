@@ -814,8 +814,6 @@ input[type="date"] {
 #content-more { margin: var(--s2) var(--s3) 0; }
 .content-line { margin: 0; color: var(--ink-2); font-size: var(--t-meta); flex: 1 1 14rem; min-width: 0; }
 .content-line[hidden] { display: none; }
-.content-unread ul { margin: var(--s1) 0 0; padding-inline-start: var(--s5); color: var(--ink-2); font-size: var(--t-meta); }
-.content-unread[hidden] { display: none; }
 
 /* ---------- Empty and error states */
 
@@ -1167,6 +1165,7 @@ dialog h2 { margin: 0; font-size: var(--t-title); }
 }
 .stab:hover { background: var(--sunk-2); color: var(--ink); }
 .stab[aria-selected="true"] { background: var(--surface); color: var(--ink); font-weight: 700; box-shadow: 0 1px 2px rgb(0 0 0 / 0.08); }
+.stab-sub { padding-inline-start: var(--s5); font-size: var(--t-meta); } /* VFS-56 R7: under «Preguntar (IA)» */
 .settings-version { margin: auto 0 0; padding: var(--s3) var(--s3) 0; color: var(--ink-2); font-size: var(--t-meta); }
 .settings-version:empty { display: none; }
 .settings-main { position: relative; min-block-size: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--s5); }
@@ -1175,8 +1174,40 @@ dialog h2 { margin: 0; font-size: var(--t-title); }
 .spanel-title { margin: 0; padding-inline-end: 3rem; font-size: var(--t-title); }
 .setting { display: grid; gap: var(--s1); padding: var(--s3) var(--s4); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
 .setting label { font-weight: 700; }
-.setting > h3 { margin: 0; color: var(--ink-2); font-size: var(--t-meta); }
+.setting > h3, .setting-part > h3 { margin: 0; color: var(--ink-2); font-size: var(--t-meta); }
 .setting-row { grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: var(--s4); }
+/* VFS-56 R5, R6: a card in titled parts (two columns stack below 44rem), an example, a footer. */
+.setting-parts { gap: 0; padding: 0; }
+.setting-part { display: grid; gap: var(--s1); align-content: start; padding: var(--s3) var(--s4); }
+.setting-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); border-block-start: 1px solid var(--line); }
+.setting-cols > .setting-part + .setting-part { border-inline-start: 1px solid var(--line); }
+.part-title { margin: 0 0 var(--s1); color: var(--ink); font-size: var(--t-meta); font-weight: 600; }
+.setting-example {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); margin: var(--s1) 0 0;
+  padding: var(--s2) var(--s3); border-radius: var(--radius); background: var(--sunk); font-size: var(--t-meta);
+}
+.example-label { color: var(--ink-2); font-weight: 700; }
+.example-q { padding: 0 var(--s2); border: 1px solid var(--line); border-radius: 999px; background: var(--surface); font-weight: 700; }
+.example-hit { font-weight: 700; overflow-wrap: anywhere; }
+.example-arrow::before { content: "→"; color: var(--ink-2); }
+.example-note { flex-basis: 100%; color: var(--ink-2); }
+.example-note mark { background: var(--mark); color: inherit; border-radius: 3px; padding: 0 2px; }
+.kv-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.15rem; }
+.kv-row { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s3); margin: 0; font-size: var(--t-meta); }
+.kv-k { display: inline-flex; align-items: center; gap: var(--s2); }
+.kv-v { color: var(--ink-2); font-variant-numeric: tabular-nums; text-align: end; }
+.dot { inline-size: 0.55rem; block-size: 0.55rem; border-radius: 50%; background: var(--line-strong); flex: none; }
+.dot-ok { background: var(--ok); }
+.dot-accent { background: var(--accent); }
+.kv-bar { block-size: 0.4rem; margin: var(--s1) 0 var(--s2); border-radius: 999px; background: var(--sunk-2); overflow: hidden; }
+.kv-bar > i { display: block; block-size: 100%; inline-size: 0; border-radius: inherit; background: var(--ok); } /* the «Leídos» dot's colour */
+.setting-foot {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2) var(--s3);
+  padding: var(--s2) var(--s4); border-block-start: 1px solid var(--line); border-radius: 0 0 var(--radius) var(--radius);
+  background: var(--sunk); font-size: var(--t-meta);
+}
+.setting-foot p { margin: 0; color: var(--ink-2); }
+.setting-foot .btn-quiet { color: var(--danger); }
 #settings .bookmarks-intro, #settings .bookmarks-status { margin: 0; font-size: var(--t-meta); text-wrap: pretty; }
 /* A switch: the label first, the native checkbox drawn as a switch at the row's end. */
 #settings .toggle { display: flex; flex-direction: row-reverse; justify-content: space-between; gap: var(--s4); }
@@ -1215,6 +1246,9 @@ dialog h2 { margin: 0; font-size: var(--t-title); }
   .settings-tabs { flex-direction: row; flex-wrap: wrap; }
   .settings-version { margin: 0; padding: 0; }
   .settings-main { position: static; padding: var(--s4); }
+  .stab-sub { padding-inline-start: var(--s3); }
+  .setting-cols { grid-template-columns: minmax(0, 1fr); }
+  .setting-cols > .setting-part + .setting-part { border-inline-start: 0; border-block-start: 1px solid var(--line); }
 }
 .setting select {
   min-block-size: 2.5rem; padding: 0 var(--s3); border: 1px solid var(--line);
@@ -1478,9 +1512,16 @@ dialog h2 { margin: 0; font-size: var(--t-title); }
 .scope-except { margin: var(--s1) 0 0; }
 .scope-except-name { color: var(--ink); }
 .scope-actions { display: flex; flex-wrap: wrap; gap: var(--s3); margin-top: var(--s3); }
-.scope-types-line { margin: var(--s3) 0 0; color: var(--ink-2); }
-.scope-types { grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); }
-.scope-types[hidden] { display: none; }
+/* VFS-56 R7, R8: the IA section's line to it, and the document types, the extensions muted. */
+.scope-link h3 { margin: 0; font-size: var(--t-body); }
+.scope-types { margin: 0; min-inline-size: 0; }
+.scope-types > legend { float: left; margin: 0; padding: 0; font-weight: 700; }
+.scope-type-boxes { display: grid; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); gap: 0 var(--s3); margin-top: var(--s2); }
+.chip.scope-type { align-items: start; padding-block: var(--s1); }
+.chip.scope-type input { margin-block-start: 0.15rem; }
+.chip span.scope-type-text { display: grid; gap: 0; }
+.scope-type-exts { color: var(--ink-2); font-size: var(--t-small); font-weight: 400; }
+#ai-scope-types-msg:empty { display: none; }
 
 .scope-picker {
   width: min(40rem, calc(100% - 2rem));

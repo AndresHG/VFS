@@ -325,6 +325,9 @@
         <button id="stab-general" class="stab" type="button" role="tab" aria-controls="spanel-general" aria-selected="true" data-s="settingsTabGeneral"></button>
         <button id="stab-documents" class="stab" type="button" role="tab" aria-controls="spanel-documents" aria-selected="false" tabindex="-1" data-s="settingsTabDocuments"></button>
         <button id="stab-ai" class="stab" type="button" role="tab" aria-controls="spanel-ai" aria-selected="false" tabindex="-1" data-s="settingsTabAi" hidden></button>
+        <!-- VFS-56 R7: a plain tab like the others, only indented under «Preguntar (IA)»; it shows
+             with the AI build whether the Chat is on or off (MCP reads the same scope). -->
+        <button id="stab-scope" class="stab stab-sub" type="button" role="tab" aria-controls="spanel-scope" aria-selected="false" tabindex="-1" data-s="scopeTitle" hidden></button>
         <button id="stab-advanced" class="stab" type="button" role="tab" aria-controls="spanel-advanced" aria-selected="false" tabindex="-1" data-s="advancedTitle"></button>
         <button id="stab-about" class="stab" type="button" role="tab" aria-controls="spanel-about" aria-selected="false" tabindex="-1" data-s="settingsTabAbout"></button>
       </div>
@@ -349,17 +352,42 @@
       </div>
       <div id="spanel-documents" class="spanel" role="tabpanel" aria-labelledby="stab-documents" hidden>
         <h3 class="spanel-title" data-s="settingsTabDocuments"></h3>
-        <!-- VFS-27 R5, R14: the content switch, the store's size, unread counts and delete. -->
-        <section class="setting" aria-labelledby="content-set-title">
-          <h3 id="content-set-title" data-s="contentSetTitle"></h3>
-          <label class="toggle"><input type="checkbox" id="content-on"> <span data-s="contentToggle"></span></label>
-          <p class="bookmarks-intro bookmarks-status" data-s="contentIntro"></p>
-          <p class="bookmarks-status" id="content-store" hidden></p>
-          <div id="content-unread" class="content-unread" hidden>
-            <p class="bookmarks-status" data-s="contentUnreadTitle"></p>
-            <ul id="content-unread-list" role="list"></ul>
+        <!-- VFS-27 R5, R14: the content switch, the store's size, unread counts and delete.
+             VFS-56 R5, R6: what it does with an example, then titled sections: the types it reads
+             (the AI's type groups, from the shell), the progress, and a footer with the size and
+             the delete. -->
+        <section class="setting setting-parts" aria-labelledby="content-set-title">
+          <div class="setting-part">
+            <h3 id="content-set-title" data-s="contentSetTitle"></h3>
+            <label class="toggle"><input type="checkbox" id="content-on"> <span data-s="contentToggle"></span></label>
+            <p class="bookmarks-intro bookmarks-status" data-s="contentIntro"></p>
+            <p class="setting-example"><span class="example-label" data-s="exampleLabel"></span>
+              <span class="example-q" data-s="contentExampleQuery"></span>
+              <span class="example-arrow" aria-hidden="true"></span><span class="visually-hidden" data-s="exampleFinds"></span>
+              <span class="example-hit" data-s="contentExampleFile"></span>
+              <span class="example-note"><span data-s="contentExampleBefore"></span><mark data-s="contentExampleQuery"></mark><span data-s="contentExampleAfter"></span></span></p>
           </div>
-          <button id="content-delete" class="btn btn-quiet" type="button" hidden data-s="contentDelete"></button>
+          <div class="setting-cols">
+            <section class="setting-part" aria-labelledby="content-types-title">
+              <h4 id="content-types-title" class="part-title" data-s="contentTypesTitle"></h4>
+              <ul id="content-types" class="kv-list" role="list"></ul>
+              <p class="bookmarks-intro" data-s="contentTypesOther"></p>
+            </section>
+            <section class="setting-part" aria-labelledby="content-progress-title">
+              <h4 id="content-progress-title" class="part-title" data-s="contentProgressTitle"></h4>
+              <p id="content-progress-none" class="bookmarks-intro" data-s="contentProgressNone"></p>
+              <div id="content-unread" hidden>
+                <p class="kv-row"><span class="kv-k"><span class="dot dot-ok"></span><span data-s="contentRead"></span></span>
+                  <span id="content-read" class="kv-v"></span></p>
+                <div class="kv-bar" aria-hidden="true"><i id="content-bar"></i></div>
+                <ul id="content-unread-list" class="kv-list" role="list"></ul>
+              </div>
+            </section>
+          </div>
+          <div id="content-foot" class="setting-foot" hidden>
+            <p id="content-store"></p>
+            <button id="content-delete" class="btn btn-quiet" type="button" data-s="contentDelete"></button>
+          </div>
         </section>
         <!-- VFS-29 R1: «Búsqueda por significado», below the content switch, off by default and
              available only while content search is on. Turning it on asks first (R1a). -->
@@ -367,6 +395,11 @@
           <h3 id="meaning-set-title" data-s="meaningSetTitle"></h3>
           <label class="toggle"><input type="checkbox" id="meaning-on"> <span data-s="meaningToggle"></span></label>
           <p class="bookmarks-intro bookmarks-status" data-s="meaningIntro"></p>
+          <p class="setting-example"><span class="example-label" data-s="exampleLabel"></span>
+            <span class="example-q" data-s="meaningExampleQuery"></span>
+            <span class="example-arrow" aria-hidden="true"></span><span class="visually-hidden" data-s="exampleFinds"></span>
+            <span class="example-hit" data-s="meaningExampleFile"></span>
+            <span class="example-note" data-s="meaningExampleNote"></span></p>
           <p class="bookmarks-status" id="meaning-needs-content" data-s="meaningNeedsContent" hidden></p>
           <p class="bookmarks-status" id="meaning-status" role="status" hidden></p>
           <button id="meaning-action" class="btn btn-quiet" type="button" hidden></button>
@@ -374,6 +407,14 @@
       </div>
       <div id="spanel-ai" class="spanel" role="tabpanel" aria-labelledby="stab-ai" hidden>
         <h3 class="spanel-title" data-s="settingsTabAi"></h3>
+        <!-- VFS-56 R7: one line on what the AI reads, and one button to its own section. -->
+        <section id="ai-scope-link" class="setting setting-row scope-link" aria-labelledby="ai-scope-link-title" hidden>
+          <div>
+            <h3 id="ai-scope-link-title" data-s="scopeTitle"></h3>
+            <p id="ai-scope-summary" class="bookmarks-intro"></p>
+          </div>
+          <button id="ai-scope-open" class="btn" type="button" data-s="scopeChoose"></button>
+        </section>
         <!-- VFS-28 R1: «Preguntar a sus documentos (IA)», off by default. The key field is
              write-only: once saved, only its last 4 characters are shown. Hidden until the shell
              answers ai_status: a build without the `ai` feature never shows it. -->
@@ -406,10 +447,12 @@
             <button id="ai-chats-clear" class="btn btn-quiet" type="button" data-s="chatClearAll"></button>
           </div>
         </section>
-        <!-- VFS-55 R7, R8 (variant D): the folders the AI reads, here and over MCP. Hidden until
-             the shell answers ai_scope_get. -->
+      </div>
+      <!-- VFS-55 R7, R8 (variant D): the folders the AI reads, here and over MCP; VFS-56 R7, R8:
+           its own section, with the document types. Filled once the shell answers ai_scope_get. -->
+      <div id="spanel-scope" class="spanel" role="tabpanel" aria-labelledby="stab-scope" hidden>
+        <h3 id="ai-scope-title" class="spanel-title" data-s="scopeTitle"></h3>
         <section id="ai-scope-section" class="setting" aria-labelledby="ai-scope-title" hidden>
-          <h3 id="ai-scope-title" data-s="scopeTitle"></h3>
           <p class="bookmarks-intro" data-s="scopeIntro"></p>
           <p id="ai-scope-none" class="bookmarks-status"></p>
           <p id="ai-scope-count" class="scope-count"></p>
@@ -420,10 +463,13 @@
             <button id="ai-scope-add" class="btn" type="button" data-s="scopeAdd"></button>
             <button id="ai-scope-reset" class="btn btn-quiet" type="button" data-s="scopeReset"></button>
           </div>
-          <p class="scope-types-line"><span data-s="scopeTypes"></span> <span id="ai-scope-types-text"></span>
-            <button id="ai-scope-types-change" class="link-btn" type="button" data-s="scopeTypesChange"></button></p>
-          <div id="ai-scope-types" class="chips scope-types" hidden></div>
         </section>
+        <fieldset id="ai-scope-types" class="setting scope-types" hidden>
+          <legend data-s="scopeTypesTitle"></legend>
+          <p class="bookmarks-intro" data-s="scopeTypesIntro"></p>
+          <div id="ai-scope-type-boxes" class="scope-type-boxes"></div>
+          <p id="ai-scope-types-msg" class="scope-many" role="status"></p>
+        </fieldset>
       </div>
       <div id="spanel-advanced" class="spanel" role="tabpanel" aria-labelledby="stab-advanced" hidden>
         <h3 class="spanel-title" data-s="advancedTitle"></h3>

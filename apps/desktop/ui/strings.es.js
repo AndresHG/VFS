@@ -310,9 +310,23 @@ export const es = {
   // VFS-27: content search, the words inside documents.
   contentSetTitle: 'Dentro de los documentos',
   contentToggle: 'Buscar también dentro de los documentos',
-  contentIntro: 'VFS lee el texto de sus documentos (PDF, Word, Excel, PowerPoint, OpenDocument, RTF y texto) para encontrarlos por una palabra que contengan. Lee despacio mientras usa el equipo, nunca abre los archivos que solo están en la nube y nada sale de este equipo.',
+  contentIntro: 'Encuentra un documento por una palabra de su texto, aunque no esté en el nombre del archivo. VFS lee despacio mientras usa el equipo, nunca abre los archivos que solo están en la nube y nada sale de él.',
+  // VFS-56 R5: one example per Documentos card.
+  exampleLabel: 'Ejemplo',
+  exampleFinds: 'encuentra',
+  contentExampleQuery: 'fianza',
+  contentExampleFile: 'Escaneo_0042.pdf',
+  contentExampleBefore: '«…la ',
+  contentExampleAfter: ' asciende a 1.200 euros…»',
+  // VFS-56 R6: the card's sections.
+  contentTypesTitle: 'Qué tipos lee',
+  contentTypesOther: 'Fotos, vídeos y otros archivos se encuentran por su nombre.',
+  contentProgressTitle: 'Progreso',
+  contentProgressNone: 'Aún no ha leído ningún documento.',
+  contentRead: 'Leídos',
+  contentReadOf: (x, y) => `${x} de ${y}`,
+  contentPending: 'Pendientes',
   contentStore: (size) => `Lo leído ocupa ${size} en el disco.`,
-  contentUnreadTitle: 'Documentos cuyo texto no se ha leído:',
   contentUnread: {
     [UnreadReason.CLOUD]: 'en la nube',
     [UnreadReason.SCANNED]: 'sin texto (escaneado)',
@@ -321,8 +335,6 @@ export const es = {
     [UnreadReason.UNSUPPORTED]: 'formato no compatible',
     [UnreadReason.FAILED]: 'no se pudo leer',
   },
-  contentUnreadLine: (label, n) => `${label}: ${n}`,
-  contentPending: (n) => `pendientes: ${n}`,
   contentDelete: 'Borrar lo leído de los documentos',
   contentDeleteTitle: '¿Borrar lo leído de los documentos?',
   contentDeleteBody: 'Se borra el texto que VFS ha leído de sus documentos y se desactiva la búsqueda dentro de ellos. Sus documentos no se tocan y la búsqueda por nombre sigue igual.',
@@ -372,7 +384,10 @@ export const es = {
   // VFS-29: search by meaning, below the content switch.
   meaningSetTitle: 'Búsqueda por significado',
   meaningToggle: 'Buscar también por significado',
-  meaningIntro: 'Encuentra documentos por el tema del que tratan, aunque no contengan las palabras que escribe: «gastos médicos» encuentra la factura del dentista. VFS descarga un modelo de lenguaje que trabaja en este equipo; nada sale de él.',
+  meaningIntro: 'Encuentra documentos que hablan de lo mismo aunque usen otras palabras. VFS descarga un modelo de lenguaje que trabaja en este equipo; nada sale de él.',
+  meaningExampleQuery: 'gastos médicos',
+  meaningExampleFile: 'Factura dentista 2023.pdf',
+  meaningExampleNote: 'aunque no diga «gastos» ni «médicos»',
   meaningNeedsContent: 'Primero active la búsqueda dentro de los documentos.',
   meaningConfirmTitle: '¿Activar la búsqueda por significado?',
   meaningConfirmBody: (size, time, ram, searchRam, minutes) => `VFS descargará el modelo (${size}) y preparará sus documentos en segundo plano. Para este archivo tardará ${time} con el equipo sin usar, más mientras lo use. Mientras prepara necesita unos ${ram} de memoria; al buscar, unos ${searchRam}, que se liberan tras ${minutes} minutos sin buscar. Nada sale de este equipo.`,
@@ -502,7 +517,10 @@ export const es = {
 
   // VFS-55: «Qué puede leer la IA» (variant D).
   scopeTitle: 'Qué puede leer la IA',
-  scopeIntro: 'Los nombres y las carpetas se siguen encontrando en el buscador; esto solo decide qué documentos puede leer la IA, aquí y en otras aplicaciones conectadas.',
+  scopeIntro: 'Decide qué documentos puede leer la IA: el Chat de VFS y las aplicaciones de IA conectadas por MCP, aunque el Chat esté apagado. Los nombres y las carpetas se siguen encontrando en el buscador.',
+  // VFS-56 R7: the IA section's line and its button to «Qué puede leer la IA».
+  scopeSummary: (folders, x, y, types) => `${folders} · ${x} de ${y} documentos · ${types}`,
+  scopeChoose: 'Elegir…',
   scopeNone: 'La IA aún no lee nada. Añada las carpetas que puede leer.',
   scopeUnreadable: 'No se pudo leer lo que eligió; la IA no lee nada hasta que lo vuelva a elegir.',
   scopeCount: (x, y) => `La IA puede leer ${x} de ${y} documentos.`,
@@ -514,9 +532,13 @@ export const es = {
   scopeRemove: 'Quitar',
   scopeReset: 'Empezar de cero',
   scopeAdd: 'Añadir carpetas…',
-  scopeTypes: 'Tipos:',
-  scopeTypesAll: 'todos',
-  scopeTypesChange: 'cambiar',
+  // VFS-56 R8: the document types the AI reads.
+  scopeTypesTitle: 'Tipos de documento',
+  scopeTypesIntro: 'La IA solo lee los tipos marcados. Los demás se siguen encontrando en el buscador.',
+  scopeTypesAll: 'todos los tipos',
+  scopeTypesNeedOne: 'Debe elegir al menos un tipo.',
+  scopeTypeList: (...names) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} y ${names.at(-1)}` : names.join('')),
+  scopeCountTypes: (types, x, y) => `Con ${types}, la IA puede leer ${x} de los ${y} documentos de esas carpetas.`,
   scopeTypeNames: {
     [ScopeType.PDF]: 'PDF', [ScopeType.WORD]: 'Word', [ScopeType.EXCEL]: 'Excel',
     [ScopeType.POWERPOINT]: 'PowerPoint', [ScopeType.TEXT]: 'Texto',

@@ -1,11 +1,11 @@
-// «Qué puede leer la IA» in Ajustes (VFS-55 R7, R7a, R8, variant D): the folders the AI reads,
-// and a window that finds folders by name or level by level. The window edits a draft; only
-// «Guardar» writes it. The panel's own actions («Quitar», «Incluirla también», types, «Empezar
-// de cero») save at once. What each folder's action does is decided by the shell
+// «Qué puede leer la IA» in Ajustes (VFS-55 R7, R7a, R8, variant D; VFS-56 R7, R8: its own
+// section, with the document types): the folders the AI reads, and a window that finds folders
+// by name or level by level. The window edits a draft; only «Guardar» writes it. The panel's own
+// actions («Quitar», «Incluirla también», types, «Empezar de cero») save at once. What each folder's action does is decided by the shell
 // (`ai_scope_toggle`), so the screen and the MCP server agree. Everything is drawn with
 // textContent.
 
-import { FolderState, ScopeFile, ScopeType } from './contract.js';
+import { FolderState, ScopeFile } from './contract.js';
 import { roughTime } from './content.js';
 import { baseName } from './format.js';
 
@@ -30,9 +30,19 @@ export function crumbsShown(crumbs) {
   return crumbs.length > 3 ? [crumbs[0], null, ...crumbs.slice(-2)] : crumbs;
 }
 
-/** «todos», or the chosen types by name. */
+/** «todos los tipos», or the chosen types by name. */
 export function typesText(S, types) {
-  return types.length ? types.map((t) => S.scopeTypeNames[t] || t).join(', ') : S.scopeTypesAll;
+  return types.length ? S.scopeTypeList(...types.map((t) => S.scopeTypeNames[t] || t)) : S.scopeTypesAll;
+}
+
+/**
+ * The `types` a change of the type boxes saves (VFS-56 R8): `[]` (every type) when all are
+ * checked, `null` when none is, which is refused so an empty list never means «every type» by
+ * accident.
+ */
+function typesToSave(all, checked) {
+  if (!checked.length) return null;
+  return checked.length === all.length ? [] : all.filter((t) => checked.includes(t));
 }
 
 /** The summary lines (R8): {count, prep, many}; prep is '' while search by meaning is off. */
@@ -49,6 +59,8 @@ const emptyScope = () => ({ include: [], exclude: [], names: [], types: [] });
 
 export function setupAiScope({ api, S, N, $, el, toast, onError }) {
   let saved = emptyScope();
+  let groups = []; // [type, extensions] from the shell (VFS-56 R8)
+  let rendered = 0; // drops a count line meant for an older render
 
   /* ------------------------------------------------------------------ the panel (R7, R8) */
 
@@ -77,18 +89,37 @@ export function setupAiScope({ api, S, N, $, el, toast, onError }) {
     const chosen = view.items.length > 0;
     $('ai-scope-none').textContent = view.file === ScopeFile.UNREADABLE ? S.scopeUnreadable : S.scopeNone;
     $('ai-scope-none').hidden = chosen;
-    $('ai-scope-count').textContent = lines.count;
     $('ai-scope-count').hidden = !chosen;
+    rendered += 1;
+    if (chosen && saved.types.length) countWithTypes(view.counts.visible, rendered, lines.count);
+    else $('ai-scope-count').textContent = lines.count;
     $('ai-scope-prep').textContent = lines.prep;
     $('ai-scope-prep').hidden = !chosen || !lines.prep;
     $('ai-scope-many').textContent = lines.many;
     $('ai-scope-many').hidden = !lines.many;
     $('ai-scope-reset').hidden = !chosen;
     $('ai-scope-list').replaceChildren(...view.items.map(itemEl));
-    $('ai-scope-types-text').textContent = typesText(S, saved.types);
-    for (const box of $('ai-scope-types').querySelectorAll('input')) {
-      box.checked = saved.types.includes(box.value);
+    for (const box of $('ai-scope-type-boxes').querySelectorAll('input')) {
+      box.checked = !saved.types.length || saved.types.includes(box.value);
     }
+    // VFS-56 R7: the IA section's one line about it.
+    $('ai-scope-link').hidden = false;
+    $('ai-scope-summary').textContent = chosen
+      ? S.scopeSummary(S.scopeFolders(N.count(view.items.length)), N.count(view.counts.visible),
+        N.count(view.counts.total), typesText(S, saved.types))
+      : $('ai-scope-none').textContent;
+  }
+
+  /** VFS-56 R8: with some types only, the count names them, out of the folders' documents. */
+  async function countWithTypes(visible, n, fallback) {
+    let text = fallback;
+    try {
+      const all = await api.aiScopePreview({ ...saved, types: [] });
+      text = S.scopeCountTypes(typesText(S, saved.types), N.count(visible), N.count(all.visible));
+    } catch {
+      // the plain line
+    }
+    if (n === rendered) $('ai-scope-count').textContent = text;
   }
 
   function itemEl(item) {
@@ -119,22 +150,33 @@ export function setupAiScope({ api, S, N, $, el, toast, onError }) {
     return li;
   }
 
-  // «Tipos: todos · cambiar»: the chips save at once.
-  for (const t of Object.values(ScopeType)) {
-    const label = el('label', 'chip');
-    const box = el('input');
-    box.type = 'checkbox';
-    box.value = t;
-    box.addEventListener('change', () => {
-      const types = Object.values(ScopeType).filter((v) => $('ai-scope-types').querySelector(`input[value="${v}"]`).checked);
-      save({ ...saved, types });
+  /** VFS-56 R8: a box per type group, its extensions under its name; a change saves at once. */
+  function drawTypes() {
+    const boxes = groups.map(([type, exts]) => {
+      const label = el('label', 'chip scope-type');
+      const box = el('input');
+      box.type = 'checkbox';
+      box.value = type;
+      box.checked = !saved.types.length || saved.types.includes(type);
+      box.addEventListener('change', () => {
+        const all = groups.map(([t]) => t);
+        const checked = all.filter((t) => $('ai-scope-type-boxes').querySelector(`input[value="${t}"]`).checked);
+        const types = typesToSave(all, checked);
+        $('ai-scope-types-msg').textContent = types ? '' : S.scopeTypesNeedOne;
+        if (!types) {
+          box.checked = true; // the last type stays
+          return;
+        }
+        save({ ...saved, types });
+      });
+      const text = el('span', 'scope-type-text');
+      text.append(el('span', null, S.scopeTypeNames[type] || type), el('span', 'scope-type-exts', exts.map((x) => `.${x}`).join(' ')));
+      label.append(box, text);
+      return label;
     });
-    label.append(box, el('span', null, S.scopeTypeNames[t]));
-    $('ai-scope-types').append(label);
+    $('ai-scope-type-boxes').replaceChildren(...boxes);
+    $('ai-scope-types').hidden = !boxes.length;
   }
-  $('ai-scope-types-change').addEventListener('click', () => {
-    $('ai-scope-types').hidden = !$('ai-scope-types').hidden;
-  });
 
   const resetDialog = $('confirm-scope-reset');
   $('ai-scope-reset').addEventListener('click', () => {
@@ -360,6 +402,10 @@ export function setupAiScope({ api, S, N, $, el, toast, onError }) {
   /** Reads the scope again (when Ajustes opens); without the AI commands the section stays hidden. */
   async function refresh() {
     try {
+      if (!groups.length) {
+        groups = await api.contentTypeGroups();
+        drawTypes();
+      }
       render(await api.aiScopeGet());
     } catch {
       // A build without AI has no scope commands (VFS-28).

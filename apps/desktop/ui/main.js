@@ -1433,17 +1433,22 @@ function main(L) {
     folders: () => state.roots.map((r) => r.path),
     relatedOn: () => relatedAvailable(state.meaning),
     showChat: () => showView(WindowTab.CHAT),
-    openAiSettings: () => {
+    openAiSettings: (tab = 'stab-ai') => {
       $('language').value = choiceFor(savedLanguage());
       refreshContentStore();
       ai.refresh();
       aiScope.refresh();
-      setSettingsTab('stab-ai');
+      setSettingsTab(tab);
       settingsDialog.showModal();
     },
   });
   const aiScope = setupAiScope({
     api, S, N: L.N, $, el, toast, onError: (err) => toast(aiErrorText(S, err)),
+  });
+  // VFS-56 R7: the IA section's one button to «Qué puede leer la IA».
+  $('ai-scope-open').addEventListener('click', () => {
+    setSettingsTab('stab-scope');
+    $('stab-scope').focus();
   });
   const ai = setupAiSettings({
     api, S, lang: L.lang, $, el, toast,
@@ -2069,17 +2074,47 @@ function main(L) {
     }
   });
 
+  /** One «label … count» row of «Progreso» (VFS-56 R6), its dot in the label's colour. */
+  function progressRow(dot, label, n) {
+    const li = el('li', 'kv-row');
+    const k = el('span', 'kv-k');
+    k.append(el('span', `dot ${dot}`), el('span', null, label.charAt(0).toLocaleUpperCase() + label.slice(1)));
+    li.append(k, el('span', 'kv-v', N.count(n)));
+    return li;
+  }
+
   async function refreshContentStore() {
+    fillContentTypes();
     let counts = null;
     try { counts = await api.contentUnreadCounts(); } catch { /* no store */ }
-    $('content-store').hidden = !counts;
-    $('content-delete').hidden = !counts;
+    $('content-foot').hidden = !counts;
     $('content-store').textContent = counts ? S.contentStore(N.size(counts.storeBytes)) : '';
-    const lines = (counts?.byReason || []).filter(([, n]) => n > 0)
-      .map(([reason, n]) => S.contentUnreadLine(S.contentUnread[reason] || reason, N.count(n)));
-    if (counts?.pending) lines.push(S.contentPending(N.count(counts.pending)));
-    $('content-unread').hidden = !lines.length;
-    $('content-unread-list').replaceChildren(...lines.map((t) => el('li', null, t)));
+    // «Leídos»: the documents processed minus those whose text could not be read.
+    const reasons = (counts?.byReason || []).filter(([, n]) => n > 0);
+    const total = state.content?.total ?? 0;
+    const read = Math.max(0, (state.content?.done ?? 0) - reasons.reduce((a, [, n]) => a + n, 0));
+    $('content-unread').hidden = !counts;
+    $('content-progress-none').hidden = Boolean(counts);
+    $('content-read').textContent = S.contentReadOf(N.count(read), N.count(total));
+    $('content-bar').style.inlineSize = `${total ? Math.min(100, (100 * read) / total) : 0}%`;
+    const rows = counts?.pending ? [progressRow('dot-accent', S.contentPending, counts.pending)] : [];
+    for (const [reason, n] of reasons) rows.push(progressRow('', S.contentUnread[reason] || reason, n));
+    $('content-unread-list').replaceChildren(...rows);
+  }
+
+  /** «Qué tipos lee» (VFS-56 R6): the shell's type groups, the ones the AI's types pick from. */
+  let contentTypesShown = false;
+  async function fillContentTypes() {
+    if (contentTypesShown) return;
+    let groups;
+    try { groups = await api.contentTypeGroups(); } catch { return; }
+    contentTypesShown = true;
+    $('content-types').replaceChildren(...groups.map(([type, exts]) => {
+      const li = el('li', 'kv-row');
+      li.dataset.type = type;
+      li.append(el('span', 'kv-k', S.scopeTypeNames[type] || type), el('span', 'kv-v', exts.map((x) => `.${x}`).join(' ')));
+      return li;
+    }));
   }
 
   const contentDeleteDialog = $('confirm-content-delete');

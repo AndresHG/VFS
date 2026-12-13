@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { startBrowser } from './browser.mjs';
 import { CATALOGS, Lang } from '../ui/strings.js';
 import { ResultsTab } from '../ui/choices.js';
-import { ProjectPage } from '../ui/contract.js';
+import { ProjectPage, ScopeType } from '../ui/contract.js';
 
 const S = CATALOGS[Lang.ES];
 
@@ -57,14 +57,14 @@ test('Ajustes opens centered', async () => {
   await closeSettings();
 });
 
-/** VFS-45 AC-2 (R2): five sections in order, «General» chosen; Down, End and Home move and
+/** VFS-45 AC-2 (R2): the sections in order, «General» chosen; Down, End and Home move and
  *  choose; Ajustes opens on «General» again. */
 test('the sections are a vertical tablist', async () => {
   await page.load();
   await until(`!document.getElementById('stab-ai').hidden`, 'the AI section');
   await openSettings();
   assert.deepEqual(await evaluate(`[...document.querySelectorAll('#settings-tabs [role="tab"]')].map((t) => [t.textContent, t.tabIndex])`),
-    [[S.settingsTabGeneral, 0], [S.settingsTabDocuments, -1], [S.settingsTabAi, -1], [S.advancedTitle, -1], [S.settingsTabAbout, -1]]);
+    [[S.settingsTabGeneral, 0], [S.settingsTabDocuments, -1], [S.settingsTabAi, -1], [S.scopeTitle, -1], [S.advancedTitle, -1], [S.settingsTabAbout, -1]]);
   assert.equal(await evaluate(`document.getElementById('settings-tabs').getAttribute('aria-orientation')`), 'vertical');
   assert.equal(await evaluate(panelShown('language')), true, '«General» holds the language');
   await evaluate(`document.getElementById('stab-general').focus()`);
@@ -85,12 +85,43 @@ test('the sections are a vertical tablist', async () => {
   await closeSettings();
 });
 
+/** VFS-56 AC-4 (R7): with the Chat off, «Qué puede leer la IA» is the tab after «Preguntar (IA)»
+ *  in the arrow-key order, named in full, and shows the folder choice. */
+test('«Qué puede leer la IA» is a tab of its own, Chat off too', async () => {
+  await page.load();
+  await until(`!document.getElementById('stab-scope').hidden`, 'the scope tab');
+  await openSettings();
+  assert.equal(await evaluate(`document.getElementById('ai-on').checked`), false, 'the Chat is off');
+  await evaluate(`document.getElementById('stab-ai').focus()`);
+  await key('ArrowDown', 40);
+  assert.equal(await evaluate(chosen), 'stab-scope');
+  assert.equal(await evaluate(`document.activeElement.id`), 'stab-scope');
+  assert.equal(await evaluate(`document.getElementById('stab-scope').textContent`), S.scopeTitle);
+  await until(panelShown('ai-scope-add'), '«Añadir carpetas…»');
+  await closeSettings();
+});
+
+/** VFS-56 AC-3 (R6): «Qué tipos lee» lists the AI's type groups (`ai_scope::TYPE_GROUPS`, from
+ *  the shell), each with its extensions. */
+test('«Qué tipos lee» lists the AI type groups', async () => {
+  await page.load();
+  await openSettings();
+  await evaluate(`document.getElementById('stab-documents').click()`);
+  await until(`document.querySelectorAll('#content-types li').length > 0`, 'the types');
+  const shown = await evaluate(`[...document.querySelectorAll('#content-types li')].map((li) => [li.dataset.type, li.lastChild.textContent])`);
+  const groups = await evaluate(`import('/ui/api.js').then(({ api }) => api.contentTypeGroups())`);
+  assert.deepEqual(shown, groups.map(([t, exts]) => [t, exts.map((x) => `.${x}`).join(' ')]));
+  assert.deepEqual(shown.map(([t]) => t).sort(), Object.values(ScopeType).sort());
+  await closeSettings();
+});
+
 /** VFS-45 AC-2 (R2): without the `ai` feature the AI section is not listed and the arrows skip
  *  it. */
 test('without the ai feature there is no AI section', async () => {
   await page.load('&ai=off');
   await openSettings();
   assert.equal(await evaluate(`document.getElementById('stab-ai').hidden`), true);
+  assert.equal(await evaluate(`document.getElementById('stab-scope').hidden`), true);
   await evaluate(`document.getElementById('stab-documents').focus()`);
   await key('ArrowDown', 40);
   assert.equal(await evaluate(chosen), 'stab-advanced');

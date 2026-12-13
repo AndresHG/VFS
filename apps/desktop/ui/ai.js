@@ -103,6 +103,7 @@ export function setupAiSettings({ api, S, lang, $, el, toast, onStatus }) {
     status = next;
     $('ai-section').hidden = false;
     $('stab-ai').hidden = false; // VFS-45 R2: its section in Ajustes
+    $('stab-scope').hidden = false; // VFS-56 R7: the AI build reads a scope, Chat on or off
     const s = next.settings;
     on.checked = s.enabled;
     $('ai-body').hidden = !s.enabled;

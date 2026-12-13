@@ -62,7 +62,7 @@ function fakeScope() {
   const visible = (scope) => dirs.reduce((n, d) => n + (shows(scope, d.path) ? docsHere[d.rel] || 0 : 0), 0);
   const under = (p) => dirs.reduce((n, d) => n + (d.path === p || inside(d.path, p) ? docsHere[d.rel] || 0 : 0), 0);
   const counts = (scope) => {
-    const v = visible(scope);
+    const v = Math.round(visible(scope) * (scope.types.length ? scope.types.length / 7 : 1)); // types: a share
     return { visible: v, total, many: v > 100_000, secondsFast: v * 2, secondsSlow: v * 5 };
   };
   const row = (scope, d) => ({ id: d.id, name: d.name, path: d.path, state: state(scope, d.path),
@@ -382,6 +382,11 @@ function fakeContent(mode, files, calls, meaningSt) {
       async contentUnreadCounts() {
         if (!st.settings.enabled && st.done === 0) throw { code: ErrorCode.UNAVAILABLE, message: 'content search is off' };
         return { byReason: [[UnreadReason.CLOUD, 12], [UnreadReason.SCANNED, 31], [UnreadReason.PASSWORD, 2]], pending: total - st.done, storeBytes: st.done * 14_000 };
+      },
+      // VFS-56 R6: as `vfs-content` `ai_scope::TYPE_GROUPS`.
+      async contentTypeGroups() {
+        return [['pdf', ['pdf']], ['word', ['doc', 'docx']], ['excel', ['xls', 'xlsx', 'csv']], ['powerpoint', ['ppt', 'pptx']],
+          ['text', ['txt', 'md']], ['opendocument', ['odt', 'ods', 'odp']], ['rtf', ['rtf']]];
       },
       async contentUnread(ids) {
         return ids.map((id) => [id, st.settings.enabled && id % 6 === 0 ? reasons[(id / 6) % reasons.length] : null]);
