@@ -118,7 +118,7 @@ test('accent folding does not depend on the language', () => {
  *  catalogs, each language named in itself. */
 test('the Ajustes panel offers every language and the system one', () => {
   const html = readFileSync(join(UI, 'index.html'), 'utf8');
-  assert.match(html, /<button id="open-settings"[^>]*data-s="settingsButton"/);
+  assert.match(html, /<button id="open-settings"[^>]*data-s-label="settingsButton"/);
   assert.match(html, /<dialog id="settings"[\s\S]*<select id="language">/);
   for (const lang of Object.values(Lang)) {
     const opts = CATALOGS[lang].languageOptions;

@@ -33,22 +33,34 @@
     <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 3.5 22 20.5H2Z" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round"/><path d="M12 10v4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="17.5" r="1.15" fill="currentColor"/></symbol>
     <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.25" fill="none" stroke="currentColor" stroke-width="1.75"/><path d="M12 11v6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="7.75" r="1.15" fill="currentColor"/></symbol>
     <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-megaphone" viewBox="0 0 24 24"><path d="M3.75 10a1 1 0 0 1 1-1h2.5l8-4.25v14.5l-8-4.25h-2.5a1 1 0 0 1-1-1Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="m7.5 15 1.25 4.5M18.5 9.5a3.5 3.5 0 0 1 0 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
   </svg>
+
+  <!-- VFS-56 R1, R4: one bar over both screens. «Buscador» and «Chat» at its left (VFS-49 R1:
+       one tab stop; the arrow keys, Home and End choose; hidden until the shell answers
+       ai_status, as a build without the `ai` feature has no Chat), the feedback and Ajustes
+       icons at its right, before the screen in focus order. Each icon's name is its tooltip,
+       shown on hover and on keyboard focus (R2). -->
+  <header class="appbar">
+    <nav class="views" id="views" hidden>
+      <div class="views-tabs" role="tablist" data-s-label="viewsLabel">
+        <button id="view-search" class="view-tab" type="button" role="tab" aria-controls="app" aria-selected="true">
+          <svg aria-hidden="true"><use href="#i-search"/></svg><span data-s="viewSearch"></span></button>
+        <button id="view-chat" class="view-tab" type="button" role="tab" aria-controls="chat" aria-selected="false" tabindex="-1">
+          <svg aria-hidden="true"><use href="#i-chat"/></svg><span data-s="viewChat"></span></button>
+      </div>
+    </nav>
+    <div class="appbar-icons">
+      <button id="open-feedback" class="icon-btn appbar-btn" type="button" data-s-label="feedbackButton">
+        <svg aria-hidden="true"><use href="#i-megaphone"/></svg><span class="tip" aria-hidden="true" data-s="feedbackButton"></span></button>
+      <button id="open-settings" class="icon-btn appbar-btn" type="button" data-s-label="settingsButton" aria-keyshortcuts="Control+Comma Meta+Comma">
+        <svg aria-hidden="true"><use href="#i-gear"/></svg><span class="tip" aria-hidden="true" data-s="settingsButton"></span></button>
+    </div>
+  </header>
 
   <div class="app" id="app" data-view="start" role="tabpanel" aria-labelledby="view-search">
     <header class="top">
-      <!-- VFS-49 R1: «Buscador» and «Chat», one tab stop; the arrow keys, Home and End choose.
-           Beside the search box, so the results keep their height (VFS-35); the Chat tab
-           takes it into its own header. Hidden until the shell answers ai_status: a build
-           without the `ai` feature has no Chat. -->
-      <nav class="views" id="views" hidden>
-        <div class="views-tabs" role="tablist" data-s-label="viewsLabel">
-          <button id="view-search" class="view-tab" type="button" role="tab" aria-controls="app" aria-selected="true">
-            <svg aria-hidden="true"><use href="#i-search"/></svg><span data-s="viewSearch"></span></button>
-          <button id="view-chat" class="view-tab" type="button" role="tab" aria-controls="chat" aria-selected="false" tabindex="-1">
-            <svg aria-hidden="true"><use href="#i-chat"/></svg><span data-s="viewChat"></span></button>
-        </div>
-      </nav>
       <h1 class="visually-hidden" data-s="appName"></h1>
       <div class="search">
         <label class="search-label" for="q" data-s="searchLabel"></label>
@@ -219,9 +231,7 @@
       <p id="content-line" class="content-line" hidden></p>
       <button id="content-action" class="btn btn-quiet" type="button" hidden data-s="contentPause"></button>
       <button id="rescan-now" class="btn btn-quiet" type="button" hidden data-s="rescanAll"></button>
-      <button id="open-feedback" class="btn btn-quiet" type="button" data-s="feedbackButton"></button>
       <button id="open-folders" class="btn btn-quiet" type="button"></button>
-      <button id="open-settings" class="btn btn-quiet" type="button" data-s="settingsButton"></button>
     </footer>
   </div>
 
@@ -238,7 +248,7 @@
       <p class="chat-side-note" data-s="chatSideNote"></p>
     </aside>
     <div class="chat-main">
-      <div class="chat-head" id="chat-head">
+      <div class="chat-head">
         <button id="chat-side-toggle" class="btn btn-quiet chat-side-toggle" type="button" aria-controls="chat-side" aria-expanded="false" data-s="chatListTitle"></button>
       </div>
       <div id="chat-setup" class="chat-setup" hidden>

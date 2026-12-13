@@ -95,7 +95,7 @@
 *, *::before, *::after { box-sizing: border-box; }
 
 html, body { margin: 0; height: 100%; }
-/* VFS-49 R1: the tabs Buscador / Chat on top, then the tab shown; each fills the rest. */
+/* VFS-56 R1: the bar with Buscador / Chat on top, then the tab shown; each fills the rest. */
 body { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; }
 body > .app, body > .chat { flex: 1; min-height: 0; }
 body > [hidden] { display: none !important; }
@@ -263,11 +263,14 @@ svg { width: 1.25em; height: 1.25em; flex: none; }
 #q::placeholder { color: var(--ink-2); opacity: 1; }
 #q::-webkit-search-cancel-button { appearance: none; }
 
+/* At the top bar's middle, clear of its buttons and never in the way of a click. */
 .dev-badge {
   position: fixed;
   inset-block-start: var(--s1);
-  inset-inline-end: var(--s2);
-  z-index: 1;
+  inset-inline-start: 50%;
+  translate: -50% 0;
+  z-index: 4;
+  pointer-events: none;
   padding: 0 var(--s2);
   border: 1.5px dashed var(--warn-ink);
   border-radius: 999px;
@@ -1095,8 +1098,13 @@ dialog h2 { margin: 0; font-size: var(--t-title); }
 /* ---------- Short windows (900×600 and similar): tighter chrome so more rows fit. */
 
 @media (max-height: 760px) {
-  .top { padding-block: var(--s3) var(--s2); }
-  #q { padding-block: var(--s2); font-size: 1.3rem; }
+  /* VFS-56 R4: the top bar shrinks to its 2.5rem icons, and the search box sits closer under
+     it, so the results keep the rows the bar takes (VFS-35 R2). The selectors outrank the
+     bar's rules, which come later. */
+  body > .appbar { padding-block: 0; }
+  .appbar .view-tab { min-block-size: 2rem; }
+  .top { padding-block: var(--s1); }
+  #q { padding-block: var(--s1); font-size: 1.3rem; }
   .filters { padding-block-end: var(--s2); }
   .notices:has(> :not([hidden])) { padding-block-end: var(--s2); }
   .banner p { padding-block: var(--s1); }
@@ -1302,8 +1310,28 @@ dialog h2 { margin: 0; font-size: var(--t-title); }
 .ai-bib-entry { overflow-wrap: anywhere; }
 #ai-section[hidden] { display: none; }
 
-/* ---------- The tabs Buscador / Chat (VFS-49 R1): a quiet segmented control beside the
-   search box, so the results keep their height (VFS-35); in Chat it heads the conversation. */
+/* ---------- The top bar (VFS-56 R1): one slim row over both screens, the tabs Buscador / Chat
+   (VFS-49 R1, a quiet segmented control) at its left, the feedback and Ajustes icons at its
+   right, the same at every width. */
+.appbar {
+  flex: none; position: relative; z-index: 3;
+  display: flex; align-items: center; gap: var(--s3);
+  padding: var(--s2) var(--gutter);
+  border-block-end: 1px solid var(--line); background: var(--sunk);
+}
+.appbar .views-tabs { background: var(--paper); }
+.appbar-icons { display: flex; align-items: center; gap: var(--s1); margin-inline-start: auto; }
+/* R2: a 2.5rem hit area at least; the name shows on hover and on keyboard focus. */
+.appbar-btn { position: relative; min-inline-size: 2.5rem; min-block-size: 2.5rem; }
+.appbar-btn:hover { background: var(--sunk-2); }
+.appbar-btn svg { width: 1.35rem; height: 1.35rem; }
+.tip {
+  position: absolute; inset-block-start: calc(100% + var(--s1)); inset-inline-end: 0; z-index: 5;
+  padding: 0.2rem 0.55rem; border-radius: 0.4rem;
+  background: var(--ink); color: var(--paper); font-size: var(--t-small); font-weight: 700; white-space: nowrap;
+  pointer-events: none; visibility: hidden; opacity: 0;
+}
+.appbar-btn:hover .tip, .appbar-btn:focus-visible .tip { visibility: visible; opacity: 1; }
 .top { display: flex; flex-wrap: wrap; align-items: flex-end; column-gap: var(--s3); }
 .top > .search { flex: 1 1 16rem; min-width: 0; }
 .views { flex: none; display: flex; }
@@ -1364,7 +1392,8 @@ dialog h2 { margin: 0; font-size: var(--t-title); }
 .chat-none, .chat-side-note { margin: 0; color: var(--ink-2); font-size: var(--t-meta); }
 
 .chat-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.chat-head { flex: none; display: flex; align-items: center; gap: var(--s3); padding: var(--s3) var(--gutter); }
+/* Only the narrow «Chats» toggle lives here (VFS-49 R2), so the head shows with it. */
+.chat-head { flex: none; display: none; align-items: center; gap: var(--s3); padding: var(--s3) var(--gutter); }
 .chat-side-toggle { display: none; }
 .chat-body { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0 var(--gutter) var(--s3); }
 .chat-body[hidden], .chat-setup[hidden], .chat-empty[hidden] { display: none; }
@@ -1431,6 +1460,7 @@ dialog h2 { margin: 0; font-size: var(--t-title); }
 @container chat (width < 44rem) {
   .chat-side { position: absolute; inset-block: 0; inset-inline-start: 0; z-index: 2; display: none; box-shadow: 0 0 0 100vmax rgb(0 0 0 / .15); }
   .chat.side-open .chat-side { display: flex; }
+  .chat-head { display: flex; }
   .chat-side-toggle { display: inline-flex; }
 }
 

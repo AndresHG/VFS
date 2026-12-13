@@ -12,10 +12,10 @@ const S = CATALOGS[Lang.ES];
 const EN = CATALOGS[Lang.EN];
 const html = readFileSync(new URL('../ui/index.html', import.meta.url), 'utf8');
 
-/** VFS-20 AC-7, VFS-48 AC-4: the bottom bar opens a dialog with the text box, the "Ver el
+/** VFS-20 AC-7, VFS-48 AC-4, VFS-56 R1: the top bar's icon opens a dialog with the text box, the "Ver el
  * informe" preview and both actions, every label in the catalog, and no names box. */
 test('feedback dialog markup and copy', () => {
-  assert.match(html, /<footer class="bottom">[\s\S]*id="open-feedback"[\s\S]*<\/footer>/);
+  assert.match(html, /<header class="appbar">[\s\S]*id="open-feedback"[\s\S]*<\/header>/);
   for (const id of ['feedback', 'feedback-text', 'feedback-details', 'feedback-report',
     'feedback-github', 'feedback-export', 'feedback-msg']) {
     assert.match(html, new RegExp(`id="${id}"`), id);

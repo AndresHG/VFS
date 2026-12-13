@@ -72,7 +72,8 @@ async function assertNoSideScroll(where) {
   assert.ok(widths[0] <= widths[2] && widths[1] <= widths[2], `no sideways scroll ${JSON.stringify(widths)} (${where})`);
 }
 
-const FOOTER = ['#open-folders', '#open-settings'];
+/** Always in sight: «Carpetas» in the bottom bar, the two icons in the top bar (VFS-56 R1). */
+const FOOTER = ['#open-folders', '#open-feedback', '#open-settings'];
 /** The first filter pill: covered or squashed filters fail here (VFS-35 AC-6). */
 const FILTER = '#f-type';
 
@@ -95,8 +96,9 @@ for (const viewport of VIEWPORTS) {
         const bottom = Math.min(list.bottom, innerHeight, document.querySelector('.bottom').getBoundingClientRect().top);
         return [Math.round(bottom - list.top), document.querySelector('#results .row').offsetHeight];
       })()`);
-      // The minimum window at large text has room for two rows; every other case for three.
-      const rows = viewport.height <= 480 && text.root !== '100%' ? 2 : 3;
+      // A window up to 500 px high at large text has room for two rows; every other case for
+      // three (VFS-35). The top bar's 2.5rem icons take the third at 1280x720@125 % (VFS-56 R4).
+      const rows = viewport.height <= 500 && text.root !== '100%' ? 2 : 3;
       assert.ok(listHeight >= rows * rowHeight, `results list shows ${listHeight}px, ${rows} rows of ${rowHeight}px (${where})`);
       await assertNoSideScroll(`results view, ${where}`);
 
@@ -311,9 +313,9 @@ for (const viewport of LINE_VIEWPORTS) {
 test('a bottom bar wider than its row wraps instead of widening the page', async () => {
   const viewport = VIEWPORTS[1];
   await openFilterLine(viewport, TEXT[1], Lang.ES);
-  await evaluate(`document.getElementById('open-settings').style.paddingInline = '14rem'`);
+  await evaluate(`document.getElementById('open-folders').style.paddingInline = '14rem'`);
   await assertNoSideScroll(`${viewport.name}, large text, a wide button`);
-  await evaluate(`document.getElementById('open-settings').style.paddingInline = ''`);
+  await evaluate(`document.getElementById('open-folders').style.paddingInline = ''`);
 });
 
 /** VFS-38 AC-8 (R10, VFS-35 R5): at the minimum window and with large text, every filter set,
