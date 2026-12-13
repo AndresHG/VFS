@@ -239,7 +239,7 @@ test('unread labels and counts', () => {
   assert.deepEqual(Object.values(UnreadReason).map((r) => S.contentUnread[r]), [
     'en la nube', 'sin texto (escaneado)', 'protegido con contraseña', 'demasiado grande', 'formato no compatible', 'no se pudo leer',
   ]);
-  assert.equal(S.contentPending('3'), 'pendientes: 3');
+  assert.equal(S.contentPending, 'Pendientes');
   // A name hit carries its reason; a cloud-only file keeps only its cloud badge.
   const doc = { id: 1, kind: FileKind.DOCUMENT, isDir: false, source: Source.FILES };
   assert.equal(unreadLabel(S, doc, UnreadReason.SCANNED), 'sin texto (escaneado)');

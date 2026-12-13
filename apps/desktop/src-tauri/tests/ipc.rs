@@ -594,6 +594,9 @@ fn content_commands_over_ipc() {
     let not_now = invoke(&webview, "content_mark_offered", json!({})).unwrap();
     assert_eq!(not_now["settings"]["offered"], json!(true));
     assert_eq!(not_now["settings"]["enabled"], json!(false));
+    // VFS-56 AC-3 (R6): «Qué tipos lee» comes from the AI's type groups.
+    let groups = invoke(&webview, "content_type_groups", json!({})).unwrap();
+    assert_eq!(groups, json!(vfs_content::ai_scope::TYPE_GROUPS));
     let unread = invoke(&webview, "content_unread", json!({ "fileIds": [1, 2] })).unwrap();
     assert_eq!(unread, json!([[1, null], [2, null]]));
     let off = invoke(

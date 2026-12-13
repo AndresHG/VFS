@@ -21,7 +21,8 @@ test('paths and breadcrumbs are shortened to first, …, last two', () => {
 });
 
 /** VFS-55 AC-10 (R8): «X de Y documentos», the first preparation only while search by meaning
- *  is on, and the warning above 100,000 documents; types read «todos» when none is chosen. */
+ *  is on, and the warning above 100,000 documents; types read «todos los tipos» when none is
+ *  chosen. */
 test('the summary says how much the AI reads and what it costs to prepare', () => {
   const off = countLines(L, { visible: 1200, total: 5000, many: false, secondsFast: null, secondsSlow: null });
   assert.equal(off.count, 'La IA puede leer 1.200 de 5.000 documentos.');
@@ -30,8 +31,8 @@ test('the summary says how much the AI reads and what it costs to prepare', () =
   const on = countLines(L, { visible: 150_000, total: 400_000, many: true, secondsFast: 3_600, secondsSlow: 9_000 });
   assert.match(on.prep, /^Prepararlos para buscar por significado lleva entre 1 y 3 horas/);
   assert.equal(on.many, S.scopeMany);
-  assert.equal(typesText(S, []), 'todos');
-  assert.equal(typesText(S, [ScopeType.PDF, ScopeType.WORD]), 'PDF, Word');
+  assert.equal(typesText(S, []), 'todos los tipos');
+  assert.equal(typesText(S, [ScopeType.PDF, ScopeType.WORD, ScopeType.TEXT]), 'PDF, Word y Texto');
 });
 
 /* --------------------------------------------- the screen, on the fake backend (browser.mjs) */
@@ -43,7 +44,7 @@ async function openScope(b) {
   await b.load('&ai=ok');
   await b.evaluate(`document.getElementById('open-settings').click()`);
   await b.until(`document.getElementById('settings').open`, 'Ajustes');
-  await b.evaluate(`document.getElementById('stab-ai').click()`);
+  await b.evaluate(`document.getElementById('stab-scope').click()`);
   await b.until(`!document.getElementById('ai-scope-section').hidden`, 'the scope section');
 }
 
@@ -121,8 +122,8 @@ test('a shared folder name is saved as one rule', async () => {
   }
 });
 
-/** VFS-55 R1: with nothing chosen, the Chat's error offers «Elegir carpetas», which opens
- *  Ajustes on the AI section. */
+/** VFS-55 R1, VFS-56 R7: with nothing chosen, the Chat's error offers «Elegir carpetas», which
+ *  opens Ajustes on «Qué puede leer la IA». */
 test('the Chat sends an empty scope to the folder choice', async () => {
   const b = await startBrowser();
   try {
@@ -139,7 +140,51 @@ test('the Chat sends an empty scope to the folder choice', async () => {
     await b.until(`Boolean(${choose})`, 'the button');
     await b.evaluate(`${choose}.click()`);
     await b.until(`document.getElementById('settings').open`, 'Ajustes');
-    assert.equal(await b.evaluate(`document.querySelector('#settings-tabs [aria-selected="true"]').id`), 'stab-ai');
+    assert.equal(await b.evaluate(`document.querySelector('#settings-tabs [aria-selected="true"]').id`), 'stab-scope');
+  } finally {
+    b.close();
+  }
+});
+
+/** VFS-56 AC-5 (R8): every type starts checked; unchecking one saves `types` without it and the
+ *  count line names the types, out of the folders' documents; unchecking the last one is refused:
+ *  it stays checked, the screen says why, nothing is saved. All checked again: the plain line. */
+test('unchecking a type saves the others; the last one is refused', async () => {
+  const b = await startBrowser();
+  try {
+    await b.load('&ai=ok');
+    await b.evaluate(`import('/ui/api.js').then(({ api }) => api.aiScopeSave({ include: [${JSON.stringify(ROOT)}], exclude: [], names: [], types: [] }))`);
+    await b.evaluate(`document.getElementById('open-settings').click()`);
+    await b.until(`document.getElementById('settings').open`, 'Ajustes');
+    await b.evaluate(`document.getElementById('stab-scope').click()`);
+    await b.until(`!document.getElementById('ai-scope-section').hidden`, 'the scope section');
+    const count = `document.getElementById('ai-scope-count').textContent`;
+    const preview = (types) => b.evaluate(`import('/ui/api.js').then(({ api }) => api.aiScopePreview({ include: [${JSON.stringify(ROOT)}], exclude: [], names: [], types: ${JSON.stringify(types)} }))`);
+    const boxes = `[...document.querySelectorAll('#ai-scope-type-boxes input')]`;
+    const savedTypes = `import('/ui/api.js').then(({ api }) => api.aiScopeGet()).then((v) => v.scope.types)`;
+    await b.until(`${boxes}.length === ${Object.values(ScopeType).length} && ${boxes}.every((x) => x.checked)`, 'every type checked');
+    await b.evaluate(`${boxes}.find((x) => x.value === ${JSON.stringify(ScopeType.PDF)}).click()`);
+    await b.until(`${savedTypes}.then((t) => t.length === ${Object.values(ScopeType).length - 1} && !t.includes(${JSON.stringify(ScopeType.PDF)}))`, 'saved without PDF');
+    const noPdf = Object.values(ScopeType).filter((x) => x !== ScopeType.PDF);
+    const [some, all] = [await preview(noPdf), await preview([])];
+    const named = S.scopeCountTypes(typesText(S, noPdf), L.N.count(some.visible), L.N.count(all.visible));
+    await b.until(`${count} === ${JSON.stringify(named)}`, 'the count naming the types');
+    assert.ok(some.visible < all.visible, 'fewer documents with fewer types');
+    for (const t of Object.values(ScopeType).filter((x) => x !== ScopeType.PDF && x !== ScopeType.RTF)) {
+      await b.evaluate(`${boxes}.find((x) => x.value === ${JSON.stringify(t)}).click()`);
+      await b.until(`${savedTypes}.then((s) => !s.includes(${JSON.stringify(t)}))`, `saved without ${t}`);
+    }
+    assert.deepEqual(await b.evaluate(savedTypes), [ScopeType.RTF]);
+    await b.evaluate(`${boxes}.find((x) => x.value === ${JSON.stringify(ScopeType.RTF)}).click()`);
+    assert.equal(await b.evaluate(`${boxes}.find((x) => x.value === ${JSON.stringify(ScopeType.RTF)}).checked`), true);
+    assert.equal(await b.evaluate(`document.getElementById('ai-scope-types-msg').textContent`), S.scopeTypesNeedOne);
+    assert.deepEqual(await b.evaluate(savedTypes), [ScopeType.RTF]);
+    for (const t of noPdf.filter((x) => x !== ScopeType.RTF).concat(ScopeType.PDF)) {
+      await b.evaluate(`${boxes}.find((x) => x.value === ${JSON.stringify(t)}).click()`);
+      await b.until(`${savedTypes}.then((s) => s.length === 0 || s.includes(${JSON.stringify(t)}))`, `saved with ${t}`);
+    }
+    assert.deepEqual(await b.evaluate(savedTypes), [], 'all checked is saved as every type');
+    await b.until(`${count} === ${JSON.stringify(countLines(L, all).count)}`, 'the plain count line');
   } finally {
     b.close();
   }

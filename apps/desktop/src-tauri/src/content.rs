@@ -333,6 +333,13 @@ pub fn content_search<R: Runtime>(
         .map_err(store_error)
 }
 
+/// The document types content search reads, by group with their extensions: the same groups
+/// «Qué puede leer la IA» picks from (VFS-56 R6, R8). Reads no index.
+#[tauri::command(async)]
+pub fn content_type_groups() -> &'static [(&'static str, &'static [&'static str])] {
+    vfs_content::ai_scope::TYPE_GROUPS
+}
+
 /// Unread counts by reason (R14), the documents not read yet, and the store's size (R5).
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]

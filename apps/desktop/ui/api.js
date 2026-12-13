@@ -126,6 +126,7 @@ function tauriBackend(t) {
     contentSearch: (query, filters, offset) => invoke('content_search', { query, filters, offset }),
     contentUnreadCounts: () => invoke('content_unread_counts'),
     contentUnread: (fileIds) => invoke('content_unread', { fileIds }),
+    contentTypeGroups: () => invoke('content_type_groups'),
     onContentStatus: (cb) => listen('content-status', (e) => cb(e.payload)),
     // VFS-29: search by meaning.
     meaningStatus: () => invoke('meaning_status'),
@@ -198,7 +199,7 @@ function missingBackend() {
     feedbackReport: fail, feedbackSave: fail,
     contentStatus: fail, contentSetEnabled: fail, contentSetPaused: fail, contentRetry: fail, contentRebuild: fail,
     contentMarkOffered: fail, contentOffer: fail, contentDeleteStore: fail, contentSearch: fail,
-    contentUnreadCounts: fail, contentUnread: fail, onContentStatus: async () => () => {},
+    contentUnreadCounts: fail, contentUnread: fail, contentTypeGroups: fail, onContentStatus: async () => () => {},
     meaningStatus: fail, meaningOffer: fail, meaningSetEnabled: fail, meaningSetPaused: fail, meaningWarm: fail, relatedDocuments: fail,
     onMeaningStatus: async () => () => {},
     aiStatus: fail, aiSetSettings: fail, aiNoticeSeen: fail, aiSaveKey: fail, aiSaveKeyFallback: fail,

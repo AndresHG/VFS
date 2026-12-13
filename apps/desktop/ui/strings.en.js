@@ -304,9 +304,23 @@ export const en = {
   // VFS-27: content search, the words inside documents.
   contentSetTitle: 'Inside documents',
   contentToggle: 'Also search inside documents',
-  contentIntro: 'VFS reads the text of your documents (PDF, Word, Excel, PowerPoint, OpenDocument, RTF and text) so you can find them by a word they contain. It reads slowly while you use the computer, never opens files that are only in the cloud, and nothing leaves this computer.',
+  contentIntro: 'Finds a document by a word in its text, even when the word is not in the file name. VFS reads slowly while you use the computer, never opens files that are only in the cloud, and nothing leaves it.',
+  // VFS-56 R5: one example per Documentos card.
+  exampleLabel: 'Example',
+  exampleFinds: 'finds',
+  contentExampleQuery: 'deposit',
+  contentExampleFile: 'Scan_0042.pdf',
+  contentExampleBefore: '“…the ',
+  contentExampleAfter: ' amounts to 1,200 euros…”',
+  // VFS-56 R6: the card's sections.
+  contentTypesTitle: 'Which types it reads',
+  contentTypesOther: 'Photos, videos and other files are found by their name.',
+  contentProgressTitle: 'Progress',
+  contentProgressNone: 'No document has been read yet.',
+  contentRead: 'Read',
+  contentReadOf: (x, y) => `${x} of ${y}`,
+  contentPending: 'Pending',
   contentStore: (size) => `What has been read takes ${size} on the disk.`,
-  contentUnreadTitle: 'Documents whose text was not read:',
   contentUnread: {
     [UnreadReason.CLOUD]: 'in the cloud',
     [UnreadReason.SCANNED]: 'no text (scanned)',
@@ -315,8 +329,6 @@ export const en = {
     [UnreadReason.UNSUPPORTED]: 'unsupported format',
     [UnreadReason.FAILED]: 'could not be read',
   },
-  contentUnreadLine: (label, n) => `${label}: ${n}`,
-  contentPending: (n) => `pending: ${n}`,
   contentDelete: 'Delete what was read from documents',
   contentDeleteTitle: 'Delete what was read from documents?',
   contentDeleteBody: 'The text VFS has read from your documents is deleted and searching inside them is turned off. Your documents are not touched and searching by name stays the same.',
@@ -365,7 +377,10 @@ export const en = {
   // VFS-29: search by meaning, below the content switch.
   meaningSetTitle: 'Search by meaning',
   meaningToggle: 'Also search by meaning',
-  meaningIntro: 'Finds documents by what they are about, even when they do not contain the words you type: “medical expenses” finds the dentist’s invoice. VFS downloads a language model that works on this computer; nothing leaves it.',
+  meaningIntro: 'Finds documents about the same thing even when they use other words. VFS downloads a language model that works on this computer; nothing leaves it.',
+  meaningExampleQuery: 'medical expenses',
+  meaningExampleFile: 'Dentist invoice 2023.pdf',
+  meaningExampleNote: 'even though it never says “medical” or “expenses”',
   meaningNeedsContent: 'First turn on searching inside documents.',
   meaningConfirmTitle: 'Turn on search by meaning?',
   meaningConfirmBody: (size, time, ram, searchRam, minutes) => `VFS will download the model (${size}) and prepare your documents in the background. For this archive it will take ${time} while the computer is idle, longer while you use it. While preparing it needs about ${ram} of memory; while you search, about ${searchRam}, released after ${minutes} minutes without a search. Nothing leaves this computer.`,
@@ -495,7 +510,10 @@ export const en = {
 
   // VFS-55: «What the AI can read» (variant D).
   scopeTitle: 'What the AI can read',
-  scopeIntro: 'Names and folders can still be found in search; this only decides which documents the AI can read, here and in other connected apps.',
+  scopeIntro: 'Decides which documents the AI can read: the VFS Chat and AI apps connected over MCP, even while the Chat is off. Names and folders can still be found in search.',
+  // VFS-56 R7: the IA section's line and its button to “What the AI can read”.
+  scopeSummary: (folders, x, y, types) => `${folders} · ${x} of ${y} documents · ${types}`,
+  scopeChoose: 'Choose…',
   scopeNone: 'The AI reads nothing yet. Add the folders it can read.',
   scopeUnreadable: 'Your choice could not be read; the AI reads nothing until you choose again.',
   scopeCount: (x, y) => `The AI can read ${x} of ${y} documents.`,
@@ -507,9 +525,13 @@ export const en = {
   scopeRemove: 'Remove',
   scopeReset: 'Start over',
   scopeAdd: 'Add folders…',
-  scopeTypes: 'Types:',
-  scopeTypesAll: 'all',
-  scopeTypesChange: 'change',
+  // VFS-56 R8: the document types the AI reads.
+  scopeTypesTitle: 'Document types',
+  scopeTypesIntro: 'The AI only reads the checked types. The others can still be found in search.',
+  scopeTypesAll: 'all types',
+  scopeTypesNeedOne: 'Choose at least one type.',
+  scopeTypeList: (...names) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names.join('')),
+  scopeCountTypes: (types, x, y) => `With ${types}, the AI can read ${x} of the ${y} documents in those folders.`,
   scopeTypeNames: {
     [ScopeType.PDF]: 'PDF', [ScopeType.WORD]: 'Word', [ScopeType.EXCEL]: 'Excel',
     [ScopeType.POWERPOINT]: 'PowerPoint', [ScopeType.TEXT]: 'Text',

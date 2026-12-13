@@ -153,7 +153,8 @@ export function bibLine(S, e) {
 /**
  * Wires the Chat tab. `aiStatus()` gives the latest AiStatus, `updateAi(status)` hands a newer
  * one to Ajustes and `refreshAi()` reads it again; `folders()` the user's folder paths;
- * `showChat()` brings the Chat tab forward; `openAiSettings()` opens Ajustes at the AI section.
+ * `showChat()` brings the Chat tab forward; `openAiSettings(tab)` opens Ajustes at the AI section,
+ * or at the tab named.
  * Returns `setStatus(status)` for Ajustes to call, `newChat(scope)`, `askNew(text)` and
  * `askAboutDocument(fileId, name)`.
  */
@@ -574,7 +575,7 @@ export function setupChat({
       if (err?.code === AiErrorCode.SCOPE_EMPTY) { // VFS-55 R1: straight to choosing the folders
         const choose = el('button', 'btn', S.chatScopeOpen);
         choose.type = 'button';
-        choose.addEventListener('click', () => openAiSettings());
+        choose.addEventListener('click', () => openAiSettings('stab-scope')); // VFS-56 R7
         item.body.append(choose);
       }
       if (err?.code === AiErrorCode.NO_CHAT) { await loadChats(); }
