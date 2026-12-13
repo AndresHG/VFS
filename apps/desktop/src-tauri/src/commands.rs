@@ -78,6 +78,9 @@ macro_rules! app_commands {
             crate::meaning::meaning_set_paused,
             crate::meaning::meaning_warm,
             crate::meaning::related_documents,
+            crate::mcp::mcp_settings,
+            crate::mcp::mcp_set_allowed,
+            crate::mcp::mcp_connect,
             $($extra),*
         ]
     };

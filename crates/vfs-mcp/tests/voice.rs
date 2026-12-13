@@ -144,6 +144,8 @@ fn archive() -> (tempfile::TempDir, PathBuf, PathBuf) {
         ..Default::default()
     };
     vfs_content::ai_scope::save(&data, &all).unwrap();
+    // VFS-56 R10: tool calls answer only while other AI apps are allowed.
+    vfs_mcp::save_settings(&data, &vfs_mcp::McpSettings { allowed: true }).unwrap();
     (dir, data, root)
 }
 

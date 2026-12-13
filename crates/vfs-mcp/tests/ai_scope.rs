@@ -66,6 +66,8 @@ fn archive() -> (tempfile::TempDir, PathBuf, PathBuf) {
         vfs_content::testing::write_searchable_doc_at(&index, id as i64 + 1, *dir_id, name, &text)
             .unwrap();
     }
+    // VFS-56 R10: tool calls answer only while other AI apps are allowed.
+    vfs_mcp::save_settings(&data, &vfs_mcp::McpSettings { allowed: true }).unwrap();
     (dir, data, root)
 }
 
@@ -363,6 +365,8 @@ fn a_name_rule_includes_every_folder_of_that_name() {
     let data = dir.path().join("data");
     std::fs::create_dir(&data).unwrap();
     let root = dir.path().join("archivo");
+    // VFS-56 R10: tool calls answer only while other AI apps are allowed.
+    vfs_mcp::save_settings(&data, &vfs_mcp::McpSettings { allowed: true }).unwrap();
     let index = data.join("index.db");
     Vfs::open(&index).unwrap().shutdown();
     let add = |dirs: &[(&str, &str)], first_id: i64| {

@@ -9,9 +9,50 @@ pub mod tools;
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 pub use tools::Archive;
+
+/// The «MCP allowed» setting's file in the data folder (VFS-56 R9), written by the app's
+/// Ajustes › Avanzado and read by the server on each tool call (R10).
+pub const SETTINGS_FILE: &str = "mcp.json";
+
+/// What a tool call answers while the setting is off (VFS-56 R10).
+pub const NOT_ALLOWED: &str = "VFS does not allow AI apps to consult it. Turn it on in VFS › \
+Ajustes › Avanzado: «Permitir que otras aplicaciones de IA consulten VFS» (in English: Settings › \
+Advanced: «Let other AI apps consult VFS»).";
+
+/// Whether other AI apps may consult VFS (VFS-56 R9): off by default, for new installs and
+/// upgrades alike.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct McpSettings {
+    pub allowed: bool,
+}
+
+/// Reads the setting; a missing or unreadable file means off.
+pub fn load_settings(data_dir: &Path) -> McpSettings {
+    std::fs::read(data_dir.join(SETTINGS_FILE))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+/// Writes the setting through a temporary file, so a crash never leaves half a file.
+pub fn save_settings(data_dir: &Path, settings: &McpSettings) -> std::io::Result<()> {
+    std::fs::create_dir_all(data_dir)?;
+    let path = data_dir.join(SETTINGS_FILE);
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, serde_json::to_vec(settings)?)?;
+    std::fs::rename(&tmp, path)
+}
+
+/// Claude Desktop's configuration for this server, started from `exe` (VFS-56 R11): built
+/// with a JSON serializer, so a Windows path's backslashes and any quote come out escaped.
+pub fn client_config(exe: &str) -> String {
+    let config = json!({"mcpServers": {SERVER_NAME: {"command": exe, "args": ["--mcp"]}}});
+    serde_json::to_string_pretty(&config).expect("a JSON value serializes")
+}
 
 /// The name clients show for this server.
 pub const SERVER_NAME: &str = "vfs";
@@ -55,12 +96,14 @@ pub fn default_data_dir() -> Option<PathBuf> {
 /// One server: the archive it reads and the protocol state.
 pub struct Server {
     archive: Archive,
+    data_dir: PathBuf,
 }
 
 impl Server {
     pub fn new(data_dir: &Path) -> Server {
         Server {
             archive: Archive::new(data_dir),
+            data_dir: data_dir.to_path_buf(),
         }
     }
 
@@ -135,6 +178,12 @@ impl Server {
                     .get("name")
                     .and_then(Value::as_str)
                     .ok_or((-32602, "tools/call needs a tool name".to_string()))?;
+                // VFS-56 R10: read on each call, so turning it on needs no restart.
+                if !load_settings(&self.data_dir).allowed {
+                    return Ok(
+                        json!({"content": [{"type": "text", "text": NOT_ALLOWED}], "isError": true}),
+                    );
+                }
                 let args = params.get("arguments").cloned().unwrap_or(json!({}));
                 let outcome = self
                     .archive

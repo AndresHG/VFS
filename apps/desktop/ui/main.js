@@ -12,6 +12,7 @@ import { wantsSuggestion, suggestionLabel, folderAfterClear } from './suggest.js
 import { setupFeedback } from './feedback.js';
 import { aiErrorText, setupAiSettings } from './ai.js';
 import { setupAiScope } from './ai-scope.js';
+import { setupMcp } from './mcp.js';
 import { chatReady, setupChat } from './chat.js';
 import { relatedAvailable, relatedBox, relatedToggle } from './related.js';
 import { lightDismiss } from './dismiss.js';
@@ -1783,6 +1784,9 @@ function main(L) {
       showError(errorText(err));
     }
   });
+
+  // VFS-56: other AI apps (MCP) in «Avanzado».
+  setupMcp({ api, S, $, onError: (err) => showError(errorText(err)) });
 
   // VFS-33: «Incluir carpetas del sistema y de programas»; a change re-walks every folder.
   const includeAll = $('include-all');

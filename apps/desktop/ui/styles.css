@@ -1075,6 +1075,22 @@ dialog h2 { margin: 0; font-size: var(--t-title); }
 .confirm p { margin: var(--s3) 0 0; }
 .confirm-path { font-weight: 700; overflow-wrap: anywhere; }
 .confirm-actions { display: flex; justify-content: flex-end; gap: var(--s3); margin-top: var(--s5); }
+/* VFS-56: MCP in «Avanzado» and its two dialogs over Ajustes. */
+.mcp-actions { display: flex; flex-wrap: wrap; gap: var(--s2); margin-block-start: var(--s2); }
+.mcp-dialog { width: min(40rem, calc(100% - 2rem)); max-block-size: calc(100% - 2rem); overflow-y: auto; }
+.mcp-dialog h3 { margin: var(--s4) 0 0; font-size: 1rem; }
+.mcp-dialog ul { margin: var(--s2) 0 0; padding-inline-start: 1.25rem; }
+.mcp-note { padding: var(--s3); border-radius: var(--radius); background: var(--sunk); font-weight: 700; }
+.mcp-apps { display: inline-flex; gap: 2px; margin-block-start: var(--s4); padding: 2px; border-radius: var(--radius); background: var(--sunk); }
+.mcp-app { min-block-size: 2.5rem; padding: 0 var(--s4); border: 0; border-radius: calc(var(--radius) - 2px); background: none; color: var(--ink-2); cursor: pointer; }
+.mcp-app[aria-pressed="true"] { background: var(--surface); color: var(--ink); font-weight: 700; box-shadow: 0 1px 2px rgb(0 0 0 / 0.08); }
+.mcp-snippet {
+  margin: var(--s3) 0 0; padding: var(--s3); border: 1px solid var(--line); border-radius: var(--radius);
+  background: var(--sunk); font-family: ui-monospace, Consolas, monospace; font-size: var(--t-meta);
+  white-space: pre; overflow-x: auto;
+}
+.mcp-dialog .confirm-actions { align-items: center; }
+.mcp-dialog .mcp-copied { margin: 0 auto 0 0; color: var(--ink-2); font-size: var(--t-meta); }
 
 /* ---------- Short windows (900×600 and similar): tighter chrome so more rows fit. */
 

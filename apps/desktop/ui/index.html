@@ -417,6 +417,17 @@
       </div>
       <div id="spanel-advanced" class="spanel" role="tabpanel" aria-labelledby="stab-advanced" hidden>
         <h3 class="spanel-title" data-s="advancedTitle"></h3>
+        <!-- VFS-56 R9: other AI apps (MCP), off by default; the two buttons open dialogs over
+             Ajustes (R11, R12). -->
+        <section class="setting" aria-labelledby="mcp-set-title">
+          <h3 id="mcp-set-title" data-s="mcpSetTitle"></h3>
+          <label class="toggle"><input type="checkbox" id="mcp-on"> <span data-s="mcpToggle"></span></label>
+          <p class="bookmarks-intro bookmarks-status" data-s="mcpIntro"></p>
+          <div class="mcp-actions">
+            <button id="mcp-connect-open" class="btn" type="button" data-s="mcpConnectOpen"></button>
+            <button id="mcp-how-open" class="btn btn-quiet" type="button" data-s="mcpHowOpen"></button>
+          </div>
+        </section>
         <!-- VFS-33: the default folder exclusions; VFS-34: «Filtro de archivos». -->
         <section class="setting setting-advanced">
           <label class="toggle"><input type="checkbox" id="include-all"> <span data-s="includeAllToggle"></span></label>
@@ -522,6 +533,52 @@
       <button id="feedback-github" class="btn btn-primary" type="button" data-s="feedbackGithub"></button>
       <button id="feedback-export" class="btn btn-quiet" type="button" data-s="feedbackExport"></button>
     </div>
+  </dialog>
+
+  <!-- VFS-56 R11: «Conectar una aplicación…», one screen over Ajustes. The snippet comes from
+       the shell (the running executable's path); VFS never writes another app's settings. -->
+  <dialog id="mcp-connect" class="confirm mcp-dialog" aria-labelledby="mcp-connect-title" closedby="closerequest">
+    <h2 id="mcp-connect-title" data-s="mcpConnectTitle"></h2>
+    <p id="mcp-connect-off" class="mcp-note" data-s="mcpConnectOff" hidden></p>
+    <p id="mcp-translocated" class="mcp-note" data-s="mcpTranslocated" hidden></p>
+    <div id="mcp-connect-body" class="mcp-body">
+      <div class="mcp-apps" role="group" data-s-label="mcpAppLabel">
+        <button id="mcp-app-claude" class="mcp-app" type="button" aria-pressed="true" data-s="mcpAppClaude"></button>
+        <button id="mcp-app-other" class="mcp-app" type="button" aria-pressed="false" data-s="mcpAppOther"></button>
+      </div>
+      <p id="mcp-connect-how"></p>
+      <pre id="mcp-snippet" class="mcp-snippet" tabindex="0"></pre>
+      <p class="bookmarks-intro" data-s="mcpNeverEdits"></p>
+      <p data-s="mcpRestart"></p>
+    </div>
+    <form method="dialog" class="confirm-actions">
+      <p id="mcp-copied" class="mcp-copied" role="status" aria-live="polite"></p>
+      <button class="btn" value="close" data-s="close"></button>
+      <button id="mcp-copy" class="btn btn-primary" type="button" data-s="mcpCopy"></button>
+    </form>
+  </dialog>
+
+  <!-- VFS-56 R12: «Cómo funciona». -->
+  <dialog id="mcp-how" class="confirm mcp-dialog" aria-labelledby="mcp-how-title" closedby="closerequest">
+    <h2 id="mcp-how-title" data-s="mcpHowTitle"></h2>
+    <p data-s="mcpHowIntro"></p>
+    <h3 data-s="mcpHowCanTitle"></h3>
+    <ul>
+      <li data-s="mcpHowCanSearch"></li>
+      <li data-s="mcpHowCanRead"></li>
+      <li data-s="mcpHowCanList"></li>
+    </ul>
+    <h3 data-s="mcpHowNeverTitle"></h3>
+    <ul>
+      <li data-s="mcpHowNeverFiles"></li>
+      <li data-s="mcpHowNeverNetwork"></li>
+      <li data-s="mcpHowNeverScope"></li>
+    </ul>
+    <p class="bookmarks-intro" data-s="mcpHowNote"></p>
+    <p data-s="mcpHowDisconnect"></p>
+    <form method="dialog" class="confirm-actions">
+      <button class="btn btn-primary" value="ok" autofocus data-s="mcpHowOk"></button>
+    </form>
   </dialog>
 
   <!-- VFS-34 R2: adding a pattern that hides more than 1,000 files asks first. -->
