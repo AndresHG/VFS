@@ -189,8 +189,13 @@ pub fn anthropic_rewrite(rewrite: &crate::Rewrite) -> MockResponse {
 }
 
 /// An Anthropic streamed answer of `blocks`: one text block holding the JSON answer (VFS-46
-/// R6), in the shape of `tests/fixtures/anthropic_answer.sse`.
+/// R6), in the shape of `tests/fixtures/anthropic_answer.sse`, with `found` true.
 pub fn anthropic_answer(blocks: &[crate::AnswerBlock]) -> MockResponse {
+    anthropic_answer_found(blocks, true)
+}
+
+/// [`anthropic_answer`] with the model's `found` verdict given (VFS-57 R1).
+pub fn anthropic_answer_found(blocks: &[crate::AnswerBlock], found: bool) -> MockResponse {
     let event = |name: &str, data: serde_json::Value| format!("event: {name}\ndata: {data}\n\n");
     let mut sse = event(
         "message_start",
@@ -201,10 +206,10 @@ pub fn anthropic_answer(blocks: &[crate::AnswerBlock]) -> MockResponse {
                       "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}}}),
     );
     // The answer as the JSON schema returns it (VFS-46 R6): the blocks' texts joined, every
-    // citation as a quote, `found` true.
+    // citation as a quote.
     let answer = serde_json::json!({
         "answer": blocks.iter().map(|b| b.text.as_str()).collect::<String>(),
-        "found": true,
+        "found": found,
         "citations": blocks.iter().flat_map(|b| &b.citations).map(|c| serde_json::json!({
             "passage_id": c.passage, "quote": c.quote})).collect::<Vec<_>>(),
     });

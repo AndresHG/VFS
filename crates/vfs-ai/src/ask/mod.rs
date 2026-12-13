@@ -126,9 +126,13 @@ impl From<&ContentHit> for Document {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Reply {
     pub blocks: Vec<CheckedBlock>,
-    /// No citation survived the check: show «No he encontrado la respuesta en sus documentos»
-    /// and the closest documents (R8).
+    /// The model said the passages lack the answer, or no citation survived the check: show
+    /// «No he encontrado la respuesta en sus documentos» and the closest documents (R8, VFS-46
+    /// R2).
     pub not_found: bool,
+    /// Not found, but some citation survived: the answer shows with its sources and «No
+    /// responde a todo» above the closest documents (VFS-57 R2).
+    pub partial: bool,
     /// Citations dropped by the check (R7).
     pub dropped: usize,
     /// The model that answered.
@@ -198,12 +202,16 @@ struct Diag {
     usage: Usage,
     cost_nano: i64,
     dropped: usize,
+    /// `found`, `partial` or `not_found` once an answer is checked (VFS-57 R3).
+    verdict: &'static str,
 }
 
 fn log_diag(what: &str, started: Instant, d: &Diag, error: Option<&str>) {
+    // The diagnostic target, so the app's log keeps it (VFS-5 R8: counts only).
     log::info!(
+        target: vfs_core::DIAG_TARGET,
         "vfs-ai: {what} rounds={:?} passages={} latency_ms={} input_tokens={} output_tokens={} \
-         cost_nano={} citations_dropped={} error={}",
+         cost_nano={} citations_dropped={} verdict={} error={}",
         d.rounds,
         d.passages,
         started.elapsed().as_millis(),
@@ -211,6 +219,7 @@ fn log_diag(what: &str, started: Instant, d: &Diag, error: Option<&str>) {
         d.usage.output_tokens,
         d.cost_nano,
         d.dropped,
+        if d.verdict.is_empty() { "none" } else { d.verdict },
         error.unwrap_or("none"),
     );
 }
@@ -266,10 +275,11 @@ fn add(diag: &mut Diag, call: &CallRecord) {
 fn reply_of(answer: &Answer, sources: &[Source], calls: &[CallRecord]) -> Reply {
     let texts: Vec<&str> = sources.iter().map(|s| s.text.as_str()).collect();
     let (blocks, dropped) = check_citations(&answer.blocks, &texts);
-    let not_found = blocks.iter().all(|b| b.citations.is_empty());
+    let cited = blocks.iter().any(|b| !b.citations.is_empty());
     Reply {
         blocks,
-        not_found,
+        not_found: !answer.found || !cited,
+        partial: !answer.found && cited,
         dropped,
         model: answer.model.clone(),
         cost_nano: calls.iter().map(|c| c.cost_nano).sum(),
@@ -431,6 +441,11 @@ fn ask_inner(
     let answer = answer?;
     let reply = reply_of(&answer, &thread.sources, &calls);
     diag.dropped = reply.dropped;
+    diag.verdict = match (reply.not_found, reply.partial) {
+        (false, _) => "found",
+        (true, true) => "partial",
+        (true, false) => "not_found",
+    };
     let mut thread = thread;
     thread.turns = earlier.to_vec();
     thread.turns.push(Turn {

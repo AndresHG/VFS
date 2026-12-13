@@ -10,7 +10,7 @@ use chrono::{Local, TimeZone};
 use common::fake_corpus::{FakeCorpus, FakeDoc};
 use common::*;
 use vfs_ai::ask::{self, AskOptions, Lang};
-use vfs_ai::mock::{anthropic_answer, anthropic_rewrite, MockServer};
+use vfs_ai::mock::{anthropic_answer, anthropic_answer_found, anthropic_rewrite, MockServer};
 use vfs_ai::{AiDb, AnswerBlock, CancelToken, Provider, RawCitation, Rewrite};
 use vfs_core::SearchFilters;
 
@@ -27,7 +27,8 @@ impl log::Log for Capture {
     fn flush(&self) {}
 }
 
-/// VFS-28 AC-11: the R14 line of a question and of a chat message (VFS-49 R4).
+/// VFS-28 AC-11: the R14 line of a question and of a chat message (VFS-49 R4). VFS-57 AC-5:
+/// it goes to the app's diagnostic target with the verdict, `partial` for the chat message.
 #[test]
 fn question_log_has_counts_and_no_content() {
     let captured = Arc::new(Mutex::new(String::new()));
@@ -61,7 +62,7 @@ fn question_log_has_counts_and_no_content() {
         anthropic_rewrite(&rewrite),
         anthropic_answer(std::slice::from_ref(&answer)),
         anthropic_rewrite(&rewrite),
-        anthropic_answer(std::slice::from_ref(&answer)),
+        anthropic_answer_found(std::slice::from_ref(&answer), false),
     ]);
     let model = model_at(Provider::Anthropic, &mock);
     let dir = tempfile::tempdir().unwrap();
@@ -113,11 +114,17 @@ fn question_log_has_counts_and_no_content() {
         "output_tokens=",
         "cost_nano=",
         "citations_dropped=1",
+        "verdict=found",
         "error=none",
+        vfs_core::DIAG_TARGET,
     ] {
         assert!(line.contains(field), "{field} missing in {line}");
     }
-    assert!(log.contains("vfs-ai: chat "), "{log}");
+    let chat = log
+        .lines()
+        .find(|l| l.contains("vfs-ai: chat "))
+        .unwrap_or_else(|| panic!("no chat line in {log}"));
+    assert!(chat.contains("verdict=partial"), "{chat}");
     for secret in [
         "Ramírez",
         "glucosa",

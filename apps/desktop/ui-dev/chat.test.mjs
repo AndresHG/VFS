@@ -61,7 +61,7 @@ test('answers become text runs and markers', () => {
 });
 
 /** VFS-28 R9: «Copiar» copies the answer with its numbered sources as plain text; a not-found
- *  answer copies the not-found sentence. */
+ *  answer copies the not-found sentence. VFS-57 AC-3: a partial one copies its text. */
 test('the copied answer carries its sources', () => {
   const turn = {
     notFound: false,
@@ -71,6 +71,7 @@ test('the copied answer carries its sources', () => {
   assert.equal(copyText(S, turn),
     'Pagó 1.200 euros [2] [1]\n\nFuentes:\n[1] Contrato.pdf · p. 4\n[2] Recibo.docx');
   assert.equal(copyText(S, { notFound: true, blocks: [], sources: [] }), S.aiNotFound);
+  assert.equal(copyText(S, { ...turn, notFound: true, partial: true }), copyText(S, turn));
 });
 
 /** VFS-28 AC-10 (R12): metadata when there is some, R12's fallbacks when not. */
@@ -378,6 +379,35 @@ test('a not-found answer lists the closest documents', async () => {
     assert.deepEqual(r.docs, ['Contrato alquiler.pdf', 'Recibo fianza.docx', 'Seguro hogar.pdf']);
     assert.ok(r.reveal.every((t) => t === S.aiReveal));
     assert.equal(r.markers, 0);
+  } finally {
+    b.close();
+  }
+});
+
+/** VFS-57 AC-3 (R2): a partial answer keeps its text, marker and chip, then «No responde a
+ *  todo» above the closest documents, and offers «Copiar». */
+test('a partial answer keeps its text above the closest documents', async () => {
+  const b = await startBrowser();
+  try {
+    await b.load('&ai=partial');
+    await openChat(b);
+    await send(b, '¿Cuánto pagué de fianza y cuál es el límite?');
+    await acceptNotice(b);
+    await b.until(`document.querySelector('.ai-not-found')`, 'the partial answer');
+    const r = await b.evaluate(`({
+      answer: document.querySelector('.chat-turn .ai-answer-text')?.textContent,
+      markers: document.querySelectorAll('.chat-turn .ai-marker').length,
+      chips: document.querySelectorAll('.chat-turn .chat-chip').length,
+      note: document.querySelector('.ai-not-found').textContent,
+      docs: document.querySelectorAll('.ai-closest-list li').length,
+      copy: [...document.querySelectorAll('.chat-turn-meta button')].some((x) => x.textContent === ${JSON.stringify(S.chatCopy)}),
+    })`);
+    assert.equal(r.answer, 'Pagó 1.200 euros de fianza; el límite no consta.1');
+    assert.equal(r.markers, 1);
+    assert.equal(r.chips, 1);
+    assert.equal(r.note, S.aiPartial);
+    assert.equal(r.docs, 3);
+    assert.ok(r.copy);
   } finally {
     b.close();
   }

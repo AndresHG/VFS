@@ -576,6 +576,7 @@ export const en = {
   aiModelMid: (name) => `${name} · about 20 times dearer`,
   aiAsking: 'Searching your documents and preparing the answer…',
   aiNotFound: 'I have not found the answer in your documents.',
+  aiPartial: 'This does not answer everything you asked.',
   aiClosest: 'The closest documents:',
   aiReveal: 'Show in folder',
   aiMarkerLabel: (n, title) => `Source ${n}: ${title}`,
