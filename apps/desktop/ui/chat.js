@@ -134,9 +134,14 @@ export function citedSources(turn) {
   return [...cited].sort(([a], [b]) => a - b).map(([marker, source]) => ({ marker, source }));
 }
 
+/** Whether a turn shows answer text: found, or partial (VFS-46 R2a). */
+export function showsAnswer(turn) {
+  return !turn.notFound || Boolean(turn.partial);
+}
+
 /** «Copiar» (VFS-28 R9): the answer with its markers, then its numbered sources. */
 export function copyText(S, turn) {
-  if (turn.notFound) return S.aiNotFound;
+  if (!showsAnswer(turn)) return S.aiNotFound;
   const text = answerRuns(turn.blocks).map((r) => (r.text ?? ` [${r.marker}]`)).join('');
   const lines = citedSources(turn).map(({ marker, source }) => `[${marker}] ${sourceTitle(S, source)}`);
   return lines.length ? `${text.trim()}\n\n${S.aiSources}\n${lines.join('\n')}` : text.trim();
@@ -434,22 +439,7 @@ export function setupChat({
       detail.replaceChildren(...(shown ? [sourcePanel(shown)] : []));
     };
     const parts = [];
-    if (turn.notFound) {
-      parts.push(el('p', 'ai-not-found', S.aiNotFound));
-      if (turn.documents.length) {
-        parts.push(el('p', 'ai-closest', S.aiClosest));
-        const list = el('ul', 'ai-closest-list');
-        for (const d of turn.documents.slice(0, 5)) {
-          const li = el('li');
-          const reveal = el('button', 'btn btn-quiet', S.aiReveal);
-          reveal.type = 'button';
-          reveal.addEventListener('click', () => revealFile(d.fileId, false));
-          li.append(el('span', null, d.name), reveal);
-          list.append(li);
-        }
-        parts.push(list);
-      }
-    } else {
+    if (showsAnswer(turn)) {
       const p = el('p', 'ai-answer-text');
       for (const r of answerRuns(turn.blocks)) {
         if (r.text !== undefined) {
@@ -475,9 +465,26 @@ export function setupChat({
       }
       if (chips.childElementCount) parts.push(chips);
     }
+    if (turn.notFound) {
+      // VFS-46 R2a: a partial answer stays, with «No responde a todo» above the closest documents.
+      parts.push(el('p', 'ai-not-found', turn.partial ? S.aiPartial : S.aiNotFound));
+      if (turn.documents.length) {
+        parts.push(el('p', 'ai-closest', S.aiClosest));
+        const list = el('ul', 'ai-closest-list');
+        for (const d of turn.documents.slice(0, 5)) {
+          const li = el('li');
+          const reveal = el('button', 'btn btn-quiet', S.aiReveal);
+          reveal.type = 'button';
+          reveal.addEventListener('click', () => revealFile(d.fileId, false));
+          li.append(el('span', null, d.name), reveal);
+          list.append(li);
+        }
+        parts.push(list);
+      }
+    }
     const meta = el('div', 'chat-turn-meta');
     meta.append(el('span', null, S.chatTurnCost(modelName(turn.model), formatUsd(turn.costNano, lang))));
-    if (!turn.notFound) {
+    if (showsAnswer(turn)) {
       const copy = el('button', 'link-btn', S.chatCopy);
       copy.type = 'button';
       copy.addEventListener('click', async () => {

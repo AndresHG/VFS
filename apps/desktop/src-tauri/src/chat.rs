@@ -29,8 +29,12 @@ pub struct TurnView {
     pub question: String,
     /// Plain text runs with their markers (VFS-28 R7a, R8).
     pub blocks: Vec<BlockView>,
-    /// No valid citation: the not-found sentence and the closest documents.
+    /// Not found: the not-found sentence and the closest documents.
     pub not_found: bool,
+    /// Not found, but with checked citations: the answer with its sources, then «No responde a
+    /// todo» and the closest documents (VFS-46 R2a). Absent in chats saved before it.
+    #[serde(default)]
+    pub partial: bool,
     /// The model that answered.
     pub model: String,
     pub cost_nano: i64,
@@ -120,6 +124,7 @@ fn turn_view(question: &str, asked: &ask::Asked) -> TurnView {
             })
             .collect(),
         not_found: reply.not_found,
+        partial: reply.partial,
         model: reply.model.clone(),
         cost_nano: reply.cost_nano,
         sources: asked

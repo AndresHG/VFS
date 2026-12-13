@@ -227,18 +227,18 @@ fn follow_up_carries_the_thread() {
     }
 }
 
-/// VFS-46 AC-2: OpenAI's answer schema asks for a `found` verdict. When the model says the
-/// passages lack the answer, its citations are discarded, so the answer shows as not found
-/// even though a cheap model cited a nearby fact (first live run).
+/// VFS-46 AC-2: OpenAI's answer schema asks for a `found` verdict, and the answer carries it.
+/// Its citations are kept whatever the verdict (R2a): the check decides not found or partial.
 #[test]
-fn openai_found_false_discards_citations() {
+fn openai_found_false_is_carried_with_its_citations() {
     let sse = OPENAI_ANSWER.replace("\\\"found\\\":true", "\\\"found\\\":false");
     assert_ne!(sse, OPENAI_ANSWER, "the fixture carries found");
     let mock = MockServer::start(vec![MockResponse::sse(&sse)]);
     let answer = model_at(Provider::OpenAi, &mock)
         .answer(&answer_request(), &CancelToken::new(), &mut |_| {})
         .unwrap();
-    assert!(answer.blocks.iter().all(|b| b.citations.is_empty()));
+    assert!(!answer.found);
+    assert!(answer.blocks.iter().any(|b| !b.citations.is_empty()));
     let body = mock.requests()[0].json();
     let schema = &body["text"]["format"]["schema"];
     assert!(schema["required"]

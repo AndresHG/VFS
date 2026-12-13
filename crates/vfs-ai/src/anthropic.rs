@@ -195,11 +195,12 @@ impl ChatModel for Anthropic {
                 "stream ended before message_stop".into(),
             ));
         }
-        let block = parse_json_answer(&text)?;
+        let (block, found) = parse_json_answer(&text)?;
         streamer.finish(&block.text, on_event);
         Ok(Answer {
             model: model.to_owned(),
             blocks: vec![block],
+            found,
             usage,
             stop_reason,
         })

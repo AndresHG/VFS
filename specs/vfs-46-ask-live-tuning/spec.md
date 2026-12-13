@@ -28,8 +28,15 @@ Three golden cases also asked for facts their question does not ask for (q10, q1
   score as weak, and SHALL give weak documents passages only after every strong document has
   given all of its own. Within each group the VFS-28 R6.4 order holds. Supersedes VFS-28 R6.4.
 - R2. THE OpenAI answer SHALL carry the model's `found` verdict in its schema. WHEN `found` is
-  false, THE app SHALL discard the answer's citations, so that it shows as not found (VFS-28
-  R8). Supersedes VFS-28 D8 (R6 brings Anthropic to the same schema).
+  false, THE answer SHALL show as not found (VFS-28 R8). Supersedes VFS-28 D8 (R6 brings
+  Anthropic to the same schema).
+- R2a. THE answer schema SHALL ask for the citations behind every fact the answer states, also
+  when `found` is false. WHEN `found` is false and a citation passes the check, THE Chat SHALL
+  keep the answer text with its sources and show «No responde a todo lo que ha preguntado»
+  above the closest documents, instead of replacing the text it streamed. WHEN no citation
+  passes, it shows as not found as before. Each answer's verdict (`found`, `partial`,
+  `not_found`) SHALL go to the app's log with the R14 counts (owner, 2026-12-13: a question
+  about a pension plan streamed a useful partial answer, then the screen replaced it).
 - R3. THE OpenAI answer schema SHALL describe a quote as a short span copied character for
   character from the passage's text, without its `[P]` header.
 - R3a. THE rewrite prompt SHALL ask for the nouns a document uses for what is asked
@@ -62,8 +69,11 @@ Tests cite these ids (`VFS-46 AC-<m>`) in their doc comments.
 
 - AC-1 (R1) Given one document scoring 22 with three passages and ten scoring 5, When passages
   are picked, Then the first three are the strong document's, then the weak ones in order.
-- AC-2 (R2) Given an OpenAI answer with `found: false` and citations whose quotes are in their
-  passages, When it is parsed, Then it has no citations; the request schema requires `found`.
+- AC-2 (R2) Given an OpenAI answer with `found: false`, When it is parsed, Then the answer
+  carries the verdict and its citations; the request schema requires `found`.
+- AC-2a (R2a) Given an answer with `found: false` citing a quote that is in its passage, Then
+  the reply is not found and partial and keeps the citation, and «Copiar» copies its text;
+  with the quote not in its passage, it is not found and not partial.
 - AC-3 (R4) Both OpenAI requests send `reasoning.effort` `none`.
 - AC-4 (R5) Given an answer request naming `claude-opus-5-5`, Then the request names it, sends
   no `thinking` (Opus 5.5 rejects turning it off) and `output_config.effort` `low`.
@@ -100,6 +110,7 @@ Tests cite these ids (`VFS-46 AC-<m>`) in their doc comments.
 | D2 | Golden fixes | q10, q14 and q18 drop a fact the question does not ask for; q24 checks «cuatro», the count asked (three by concurso plus one by concurso-oposición); the fact check drops a thousands separator between digits, so «450.000» matches «450 000». | agent | 2026-11-25 |
 | D3 | Model of the live runs | The cheap tier, plus one reference run with the best model if the owner approves its cost. | owner | 2026-11-25 |
 | D4 | Default tier | The cheap tier: Luna answered 48 of 50 right against Opus's 48, at 0.02 $ per 50 questions. | owner | 2026-11-25 |
+| D5 | A partial answer | Keep its text and sources, «No responde a todo» and the closest documents below (option A of three: also «wait for the verdict before showing text» and «as is»). | owner | 2026-12-13 |
 
 ## Open questions
 

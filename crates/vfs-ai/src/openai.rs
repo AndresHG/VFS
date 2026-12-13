@@ -181,11 +181,12 @@ impl ChatModel for OpenAi {
             .ok_or_else(|| AiError::BadResponse("stream ended before completion".into()))?;
         let usage = usage_of(&response["usage"]);
         let text = output_text(&response)?;
-        let block = parse_json_answer(&text)?;
+        let (block, found) = parse_json_answer(&text)?;
         on_event(AnswerEvent::Text(block.text.clone()));
         Ok(Answer {
             model: model.to_owned(),
             blocks: vec![block],
+            found,
             usage,
             stop_reason: response["status"].as_str().map(str::to_owned),
         })

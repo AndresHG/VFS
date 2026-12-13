@@ -7,7 +7,9 @@ use chrono::{Local, TimeZone};
 use common::fake_corpus::{inside, FakeCorpus, FakeDoc};
 use common::*;
 use vfs_ai::ask::{self, AskError, AskOptions, Lang, MAX_PASSAGES};
-use vfs_ai::mock::{anthropic_answer, anthropic_rewrite, MockResponse, MockServer};
+use vfs_ai::mock::{
+    anthropic_answer, anthropic_answer_found, anthropic_rewrite, MockResponse, MockServer,
+};
 use vfs_ai::{
     AiDb, AiError, AnswerBlock, AnswerEvent, CallKind, CancelToken, Provider, RawCitation, Rewrite,
 };
@@ -446,6 +448,41 @@ fn answer_without_valid_citations_is_not_found() {
     assert_eq!(asked.reply.dropped, 1);
     assert_eq!(asked.thread.documents.len(), 10);
     assert_eq!(asked.thread.documents[0].name, "D1.pdf");
+}
+
+/// VFS-46 AC-2a (R2a): when the model says the passages lack part of the answer but cites a
+/// fact it states, the answer is not found and partial: its checked citations are kept, so the
+/// text shows with its sources above «No responde a todo». With no citation left it is plainly
+/// not found.
+#[test]
+fn found_false_with_a_valid_citation_is_partial() {
+    let corpus = quoted_docs();
+    for (cites, partial, kept) in [
+        (vec![(0, "fianza asciende a 1.200")], true, 1),
+        (vec![(0, "texto que no está")], false, 0),
+    ] {
+        let (_d, mut db) = db();
+        let (r, _mock) = run(
+            &corpus,
+            &mut db,
+            &SearchFilters::default(),
+            vec![
+                anthropic_rewrite(&rewrite(&["fianza"], &[])),
+                anthropic_answer_found(
+                    &[block(
+                        "La fianza fue de 1.200 euros; el límite no consta.",
+                        &cites,
+                    )],
+                    false,
+                ),
+            ],
+        );
+        let reply = r.unwrap().reply;
+        assert!(reply.not_found);
+        assert_eq!(reply.partial, partial);
+        let n: usize = reply.blocks.iter().map(|b| b.citations.len()).sum();
+        assert_eq!(n, kept);
+    }
 }
 
 /// VFS-28 R10: with the month's cap reached, a question stops until the user confirms.

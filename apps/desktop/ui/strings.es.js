@@ -583,6 +583,7 @@ export const es = {
   aiModelMid: (name) => `${name} · unas 20 veces más caro`,
   aiAsking: 'Buscando en sus documentos y preparando la respuesta…',
   aiNotFound: 'No he encontrado la respuesta en sus documentos.',
+  aiPartial: 'No responde a todo lo que ha preguntado.',
   aiClosest: 'Los documentos más cercanos:',
   aiReveal: 'Mostrar en carpeta',
   aiMarkerLabel: (n, title) => `Fuente ${n}: ${title}`,

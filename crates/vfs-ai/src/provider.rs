@@ -195,6 +195,8 @@ pub struct Answer {
     /// The model requested, which is what the price table prices (R10).
     pub model: String,
     pub blocks: Vec<AnswerBlock>,
+    /// The model's own verdict: the passages state the whole answer (VFS-46 R2).
+    pub found: bool,
     pub usage: Usage,
     pub stop_reason: Option<String>,
 }
@@ -251,9 +253,9 @@ pub fn chat_model(
     })
 }
 
-/// The answer's schema, shared by both providers (R7, R8, VFS-46 R2). `found` is the model's own verdict: a cheap model that says
-/// the passages lack the answer still cites a nearby fact (VFS-46 R2), so `found: false`
-/// discards its citations and the answer shows as not found.
+/// The answer's schema, shared by both providers (R7, R8, VFS-46 R2). `found` is the model's own
+/// verdict that the passages state the whole answer; the citations back every fact the answer
+/// states, also when it is false, so a partial answer keeps its sources (VFS-46 R2a).
 pub(crate) fn answer_schema() -> Value {
     json!({
         "type": "object",
@@ -265,7 +267,7 @@ pub(crate) fn answer_schema() -> Value {
             },
             "citations": {
                 "type": "array",
-                "description": "empty when found is false",
+                "description": "the passages behind each fact the answer states, also when found is false; empty only when it states none",
                 "items": {
                     "type": "object",
                     "properties": {
@@ -391,25 +393,23 @@ fn answer_prefix(json: &str) -> Option<String> {
     Some(out)
 }
 
-/// Parses an answer in [`answer_schema`]. `found: false` discards the citations (VFS-46 R2).
-pub(crate) fn parse_json_answer(text: &str) -> Result<AnswerBlock, AiError> {
+/// Parses an answer in [`answer_schema`]: its block, citations kept whatever the verdict, and
+/// the model's `found` verdict (VFS-46 R2, R2a).
+pub(crate) fn parse_json_answer(text: &str) -> Result<(AnswerBlock, bool), AiError> {
     let parsed: JsonAnswer = serde_json::from_str(text)
         .map_err(|_| AiError::BadResponse("answer is not the schema".into()))?;
-    let cited = if parsed.found {
-        parsed.citations
-    } else {
-        Vec::new()
-    };
-    Ok(AnswerBlock {
+    let block = AnswerBlock {
         text: parsed.answer,
-        citations: cited
+        citations: parsed
+            .citations
             .into_iter()
             .map(|c| RawCitation {
                 passage: usize::try_from(c.passage_id).unwrap_or(usize::MAX),
                 quote: c.quote,
             })
             .collect(),
-    })
+    };
+    Ok((block, parsed.found))
 }
 
 /// The JSON Schema of [`Rewrite`] for strict structured output: every field required,

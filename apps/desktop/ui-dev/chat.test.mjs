@@ -61,7 +61,7 @@ test('answers become text runs and markers', () => {
 });
 
 /** VFS-28 R9: «Copiar» copies the answer with its numbered sources as plain text; a not-found
- *  answer copies the not-found sentence. */
+ *  answer copies the not-found sentence. VFS-46 AC-2a: a partial one copies its text. */
 test('the copied answer carries its sources', () => {
   const turn = {
     notFound: false,
@@ -71,6 +71,7 @@ test('the copied answer carries its sources', () => {
   assert.equal(copyText(S, turn),
     'Pagó 1.200 euros [2] [1]\n\nFuentes:\n[1] Contrato.pdf · p. 4\n[2] Recibo.docx');
   assert.equal(copyText(S, { notFound: true, blocks: [], sources: [] }), S.aiNotFound);
+  assert.equal(copyText(S, { ...turn, notFound: true, partial: true }), copyText(S, turn));
 });
 
 /** VFS-28 AC-10 (R12): metadata when there is some, R12's fallbacks when not. */
