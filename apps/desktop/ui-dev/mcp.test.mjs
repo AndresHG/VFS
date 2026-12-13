@@ -90,3 +90,19 @@ test('the MCP card and its dialogs', async () => {
   await until(open('mcp-connect'), 'the connect dialog');
   assert.equal(await evaluate(`document.getElementById('mcp-connect-off').hidden`), true, 'no hint while on');
 });
+
+/** VFS-56 R11: when macOS runs VFS translocated, the connect dialog asks to move it to
+ *  Aplicaciones and shows no snippet and no «Copiar». */
+test('a translocated VFS asks to move to Aplicaciones', async () => {
+  await page.load('&translocated');
+  await press('open-settings');
+  await until(open('settings'), 'Ajustes');
+  await until(`document.getElementById('settings').getAnimations().every((a) => a.playState === 'finished')`, 'the fade-in');
+  await press('stab-advanced');
+  await press('mcp-connect-open');
+  await until(open('mcp-connect'), 'the connect dialog');
+  await until(`!document.getElementById('mcp-translocated').hidden`, 'the move hint');
+  assert.equal(await evaluate(`document.getElementById('mcp-translocated').offsetParent !== null`), true);
+  assert.equal(await evaluate(`document.getElementById('mcp-connect-body').offsetParent === null`), true);
+  assert.equal(await evaluate(`document.getElementById('mcp-copy').offsetParent === null`), true);
+});

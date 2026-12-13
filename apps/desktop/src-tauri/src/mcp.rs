@@ -59,3 +59,19 @@ pub fn mcp_connect() -> Result<McpConnect, ApiError> {
         translocated,
     })
 }
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::is_translocated;
+
+    /// VFS-56 R11: a translocated copy asks to move VFS to Aplicaciones; the installed app does not.
+    #[test]
+    fn a_translocated_copy_is_recognised() {
+        assert!(is_translocated(
+            "/private/var/folders/x1/abc/T/AppTranslocation/0F3C-1A2B/d/VFS.app/Contents/MacOS/vfs-desktop"
+        ));
+        assert!(!is_translocated(
+            "/Applications/VFS.app/Contents/MacOS/vfs-desktop"
+        ));
+    }
+}
