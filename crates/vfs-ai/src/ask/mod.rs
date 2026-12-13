@@ -131,7 +131,7 @@ pub struct Reply {
     /// R2).
     pub not_found: bool,
     /// Not found, but some citation survived: the answer shows with its sources and «No
-    /// responde a todo» above the closest documents (VFS-46 R2a).
+    /// responde a todo» above the closest documents (VFS-57 R2).
     pub partial: bool,
     /// Citations dropped by the check (R7).
     pub dropped: usize,
@@ -202,7 +202,7 @@ struct Diag {
     usage: Usage,
     cost_nano: i64,
     dropped: usize,
-    /// `found`, `partial` or `not_found` once an answer is checked (VFS-46 R2a).
+    /// `found`, `partial` or `not_found` once an answer is checked (VFS-57 R3).
     verdict: &'static str,
 }
 

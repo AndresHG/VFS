@@ -134,7 +134,7 @@ export function citedSources(turn) {
   return [...cited].sort(([a], [b]) => a - b).map(([marker, source]) => ({ marker, source }));
 }
 
-/** Whether a turn shows answer text: found, or partial (VFS-46 R2a). */
+/** Whether a turn shows answer text: found, or partial (VFS-57 R2). */
 export function showsAnswer(turn) {
   return !turn.notFound || Boolean(turn.partial);
 }
@@ -466,7 +466,7 @@ export function setupChat({
       if (chips.childElementCount) parts.push(chips);
     }
     if (turn.notFound) {
-      // VFS-46 R2a: a partial answer stays, with «No responde a todo» above the closest documents.
+      // VFS-57 R2: a partial answer stays, with «No responde a todo» above the closest documents.
       parts.push(el('p', 'ai-not-found', turn.partial ? S.aiPartial : S.aiNotFound));
       if (turn.documents.length) {
         parts.push(el('p', 'ai-closest', S.aiClosest));

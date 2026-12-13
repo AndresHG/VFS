@@ -32,7 +32,7 @@ pub struct TurnView {
     /// Not found: the not-found sentence and the closest documents.
     pub not_found: bool,
     /// Not found, but with checked citations: the answer with its sources, then «No responde a
-    /// todo» and the closest documents (VFS-46 R2a). Absent in chats saved before it.
+    /// todo» and the closest documents (VFS-57 R2). Absent in chats saved before it.
     #[serde(default)]
     pub partial: bool,
     /// The model that answered.
@@ -443,6 +443,15 @@ pub fn ai_chat_export_ris<R: Runtime>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// VFS-57 AC-4 (R2): a turn saved before `partial` existed still opens, not partial.
+    #[test]
+    fn a_turn_saved_without_partial_opens() {
+        let json = r#"{"question":"q","blocks":[],"notFound":true,"model":"m","costNano":0,
+            "sources":[],"documents":[]}"#;
+        let t: TurnView = serde_json::from_str(json).unwrap();
+        assert!(t.not_found && !t.partial);
+    }
 
     /// VFS-49 R3: the title is the first question on one line, cut at 60 characters.
     #[test]

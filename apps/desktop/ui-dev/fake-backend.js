@@ -497,7 +497,8 @@ function fakeAi(mode) {
     const cost = 34_800_000;
     st.records.push({ ...st.records[0], id: st.records.length + 1, question, costNano: cost });
     return {
-      question, blocks: a.blocks, notFound: a.blocks.every((b) => !b.citations.length), model,
+      question, blocks: a.blocks, notFound: Boolean(a.partial) || a.blocks.every((b) => !b.citations.length),
+      partial: Boolean(a.partial), model,
       costNano: cost, sources: a.sources, documents: a.documents,
     };
   };
@@ -532,6 +533,11 @@ function fakeAi(mode) {
     notfound: {
       blocks: [{ text: 'No aparece en los fragmentos.', citations: [] }],
       sources: [contrato], documents: docs, bibliography: bib.map((e) => ({ ...e, pages: [] })),
+    },
+    // VFS-57 AC-3: the model said it lacks part of the answer but cited what it states.
+    partial: {
+      blocks: [{ text: 'Pagó 1.200 euros de fianza; el límite no consta.', citations: [{ passage: 0, marker: 1 }] }],
+      partial: true, sources: [contrato], documents: docs, bibliography: bib,
     },
     hostile: {
       blocks: [{ text: hostile, citations: [{ passage: 0, marker: 1 }] }],

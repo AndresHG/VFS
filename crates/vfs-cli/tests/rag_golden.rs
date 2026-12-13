@@ -523,7 +523,7 @@ itself. Set found to true and cite nothing.";
             // The citations that passed the check; the report counts the dropped ones. The
             // offline check re-runs on these, so a retrieval change that moves passages fails.
             // A not-found answer records none: the offline check reads «no citation» as not
-            // found, and a partial answer's citations would read as found (VFS-46 R2a).
+            // found, and a partial answer's citations would read as found (VFS-57 R1).
             let blocks = reply
                 .blocks
                 .iter()

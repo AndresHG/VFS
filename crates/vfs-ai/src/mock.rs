@@ -194,7 +194,7 @@ pub fn anthropic_answer(blocks: &[crate::AnswerBlock]) -> MockResponse {
     anthropic_answer_found(blocks, true)
 }
 
-/// [`anthropic_answer`] with the model's `found` verdict given (VFS-46 R2a).
+/// [`anthropic_answer`] with the model's `found` verdict given (VFS-57 R1).
 pub fn anthropic_answer_found(blocks: &[crate::AnswerBlock], found: bool) -> MockResponse {
     let event = |name: &str, data: serde_json::Value| format!("event: {name}\ndata: {data}\n\n");
     let mut sse = event(

@@ -450,7 +450,7 @@ fn answer_without_valid_citations_is_not_found() {
     assert_eq!(asked.thread.documents[0].name, "D1.pdf");
 }
 
-/// VFS-46 AC-2a (R2a): when the model says the passages lack part of the answer but cites a
+/// VFS-57 AC-1 (R1, R2): when the model says the passages lack part of the answer but cites a
 /// fact it states, the answer is not found and partial: its checked citations are kept, so the
 /// text shows with its sources above «No responde a todo». With no citation left it is plainly
 /// not found.

@@ -255,7 +255,7 @@ pub fn chat_model(
 
 /// The answer's schema, shared by both providers (R7, R8, VFS-46 R2). `found` is the model's own
 /// verdict that the passages state the whole answer; the citations back every fact the answer
-/// states, also when it is false, so a partial answer keeps its sources (VFS-46 R2a).
+/// states, also when it is false, so a partial answer keeps its sources (VFS-57 R1).
 pub(crate) fn answer_schema() -> Value {
     json!({
         "type": "object",
@@ -394,7 +394,7 @@ fn answer_prefix(json: &str) -> Option<String> {
 }
 
 /// Parses an answer in [`answer_schema`]: its block, citations kept whatever the verdict, and
-/// the model's `found` verdict (VFS-46 R2, R2a).
+/// the model's `found` verdict (VFS-46 R2, VFS-57 R1).
 pub(crate) fn parse_json_answer(text: &str) -> Result<(AnswerBlock, bool), AiError> {
     let parsed: JsonAnswer = serde_json::from_str(text)
         .map_err(|_| AiError::BadResponse("answer is not the schema".into()))?;
