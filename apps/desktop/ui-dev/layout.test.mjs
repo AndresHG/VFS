@@ -86,6 +86,14 @@ for (const viewport of VIEWPORTS) {
       await open(viewport, text);
       for (const s of [...FOOTER, FILTER]) await assertVisible(s, `start view, ${where}`);
       await assertNoSideScroll(`start view, ${where}`);
+      // VFS-56 R4: the Buscador | Chat switch keeps a small margin inside the top bar, also on a
+      // short window (0.6.1 feedback: it touched the bar's top edge).
+      const gaps = await evaluate(`(() => {
+        const bar = document.querySelector('.appbar').getBoundingClientRect();
+        const tabs = document.querySelector('.views-tabs').getBoundingClientRect();
+        return [Math.round(tabs.top - bar.top), Math.round(bar.bottom - 1 - tabs.bottom)];
+      })()`);
+      assert.ok(gaps[0] >= 4 && gaps[1] >= 4, `switch margin in the top bar ${JSON.stringify(gaps)} (${where})`);
 
       await evaluate(`(() => { const q = document.getElementById('q'); q.value = 'foto'; q.dispatchEvent(new Event('input', { bubbles: true })); })()`);
       await until(`document.getElementById('app').dataset.view === 'list' && document.querySelectorAll('#results .row').length > 0`, 'results');

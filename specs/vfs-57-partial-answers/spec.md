@@ -17,7 +17,8 @@ log, so the verdict could not be confirmed afterwards.
 ## Requirements (EARS)
 
 - R1. THE answer schema SHALL ask for the citations behind every fact the answer states, also
-  when `found` is false, and THE app SHALL keep them whatever the verdict. Supersedes VFS-46
+  when `found` is false, and THE app SHALL keep them whatever the verdict. THE answer prompt
+  SHALL ask for them too: it says «cite nothing» only for an answer that states no fact. Supersedes VFS-46
   R2's discarding; the answer still shows as not found when `found` is false (VFS-28 R8).
 - R2. WHEN `found` is false and a citation passes the check, THE Chat SHALL keep the answer
   text with its markers and sources and show «No responde a todo lo que ha preguntado» above
@@ -41,6 +42,9 @@ Tests cite these ids (`VFS-57 AC-<m>`) in their doc comments.
 - AC-4 (R2) A chat saved before this change opens, its turns not partial.
 - AC-5 (R3) A question's diagnostic line goes to the app's diagnostic target with
   `verdict=found`, and a chat message answered partially with `verdict=partial`.
+- AC-6 (R1) The answer prompt asks to give and cite the part the passages answer, and says
+  «cite nothing» only when they answer nothing. Its blanket «cite nothing» made Haiku drop
+  the citations of the pension-plan answer in the 0.6.1 test build.
 
 ## Non-goals
 
