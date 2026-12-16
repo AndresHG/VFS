@@ -84,9 +84,9 @@ mod tests {
         assert!(answer_prompt(Lang::Es).contains("Answer in Spanish"));
     }
 
-    /// VFS-57 AC-6: the prompt asks for citations in a partial answer and keeps «cite nothing»
-    /// for an answer that states no fact. A blanket «cite nothing» when the answer is not in
-    /// the passages made the model drop the citations of a partial answer (0.6.1 feedback).
+    /// VFS-57 R1, AC-1: the prompt asks for citations in a partial answer and keeps «cite
+    /// nothing» for an answer that states no fact. A blanket «cite nothing» when the answer was
+    /// not in the passages made the model drop a partial answer's citations (0.6.1 test build).
     #[test]
     fn answer_prompt_cites_a_partial_answer() {
         let p = answer_prompt(Lang::Es);
