@@ -1096,10 +1096,10 @@ dialog h2 { margin: 0; font-size: var(--t-title); }
 /* ---------- Short windows (900×600 and similar): tighter chrome so more rows fit. */
 
 @media (max-height: 760px) {
-  /* VFS-56 R4: the top bar shrinks to its 2.5rem icons, and the search box sits closer under
-     it, so the results keep the rows the bar takes (VFS-35 R2). The selectors outrank the
-     bar's rules, which come later. */
-  body > .appbar { padding-block: 0; }
+  /* VFS-56 R4: the top bar shrinks to its 2.5rem icons plus a small margin, so the switch never
+     touches its edges, and the search box sits closer under it, so the results keep the rows
+     the bar takes (VFS-35 R2). The selectors outrank the bar's rules, which come later. */
+  body > .appbar { padding-block: var(--s1); }
   .appbar .view-tab { min-block-size: 2rem; }
   .top { padding-block: var(--s1); }
   #q { padding-block: var(--s1); font-size: 1.3rem; }
