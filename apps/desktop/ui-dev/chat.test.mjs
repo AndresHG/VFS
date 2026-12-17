@@ -360,7 +360,7 @@ test('a cited source opens and closes', async () => {
 });
 
 /** VFS-28 AC-6 (not-found view, R8): no valid citation shows the not-found sentence and the
- *  closest documents, each with «Mostrar en carpeta». */
+ *  closest documents, open, each with «Mostrar en carpeta». */
 test('a not-found answer lists the closest documents', async () => {
   const b = await startBrowser();
   try {
@@ -371,13 +371,15 @@ test('a not-found answer lists the closest documents', async () => {
     await b.until(`document.querySelector('.ai-not-found')`, 'the not-found answer');
     const r = await b.evaluate(`({
       text: document.querySelector('.ai-not-found').textContent,
-      docs: [...document.querySelectorAll('.ai-closest-list li span')].map((s) => s.textContent),
-      reveal: [...document.querySelectorAll('.ai-closest-list li button')].map((x) => x.textContent),
+      open: document.querySelector('.ai-closest').open,
+      docs: [...document.querySelectorAll('.ai-closest-name')].map((s) => s.textContent),
+      reveal: [...document.querySelectorAll('.ai-closest-list li button')].map((x) => x.getAttribute('aria-label')),
       markers: document.querySelectorAll('.chat-turn .ai-marker').length,
     })`);
     assert.equal(r.text, 'No he encontrado la respuesta en sus documentos.');
+    assert.ok(r.open, 'with no answer, the closest documents are all there is: open');
     assert.deepEqual(r.docs, ['Contrato alquiler.pdf', 'Recibo fianza.docx', 'Seguro hogar.pdf']);
-    assert.ok(r.reveal.every((t) => t === S.aiReveal));
+    assert.deepEqual(r.reveal, r.docs.map((d) => `${S.aiReveal}: ${d}`));
     assert.equal(r.markers, 0);
   } finally {
     b.close();
@@ -385,7 +387,9 @@ test('a not-found answer lists the closest documents', async () => {
 });
 
 /** VFS-57 AC-3 (R2): a partial answer keeps its text, marker and chip, then «No responde a
- *  todo» above the closest documents, and offers «Copiar». */
+ *  todo» above the closest documents, and offers «Copiar». VFS-57: the
+ *  note is quiet and the closest documents start folded; a long chat title stays inside the
+ *  chat list, its «Renombrar» and «Borrar» in sight. */
 test('a partial answer keeps its text above the closest documents', async () => {
   const b = await startBrowser();
   try {
@@ -400,6 +404,15 @@ test('a partial answer keeps its text above the closest documents', async () => 
       chips: document.querySelectorAll('.chat-turn .chat-chip').length,
       note: document.querySelector('.ai-not-found').textContent,
       docs: document.querySelectorAll('.ai-closest-list li').length,
+      folded: !document.querySelector('.ai-closest').open,
+      summary: document.querySelector('.ai-closest summary').textContent,
+      quiet: document.querySelector('.ai-not-found').classList.contains('ai-note'),
+      overflow: (() => {
+        const side = document.getElementById('chat-side').getBoundingClientRect();
+        const pad = parseFloat(getComputedStyle(document.getElementById('chat-side')).paddingRight);
+        return [...document.querySelectorAll('.chat-item, .chat-item .chat-act')]
+          .map((e) => Math.round(e.getBoundingClientRect().right - (side.right - 1 - pad))).filter((d) => d > 0);
+      })(),
       copy: [...document.querySelectorAll('.chat-turn-meta button')].some((x) => x.textContent === ${JSON.stringify(S.chatCopy)}),
     })`);
     assert.equal(r.answer, 'Pagó 1.200 euros de fianza; el límite no consta.1');
@@ -407,6 +420,10 @@ test('a partial answer keeps its text above the closest documents', async () => 
     assert.equal(r.chips, 1);
     assert.equal(r.note, S.aiPartial);
     assert.equal(r.docs, 3);
+    assert.ok(r.folded, 'the closest documents start folded under a partial answer');
+    assert.equal(r.summary, `${S.aiClosest} 3`);
+    assert.ok(r.quiet, '«No responde a todo» is a quiet note');
+    assert.deepEqual(r.overflow, [], 'the chat list items stay inside the panel');
     assert.ok(r.copy);
   } finally {
     b.close();

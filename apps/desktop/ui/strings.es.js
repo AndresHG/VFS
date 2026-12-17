@@ -584,7 +584,7 @@ export const es = {
   aiAsking: 'Buscando en sus documentos y preparando la respuesta…',
   aiNotFound: 'No he encontrado la respuesta en sus documentos.',
   aiPartial: 'No responde a todo lo que ha preguntado.',
-  aiClosest: 'Los documentos más cercanos:',
+  aiClosest: 'Documentos más cercanos',
   aiReveal: 'Mostrar en carpeta',
   aiMarkerLabel: (n, title) => `Fuente ${n}: ${title}`,
   aiPagesTitle: (file, first, last) => `${file} · pp. ${first}–${last}`,
