@@ -62,6 +62,11 @@ from; they are stack-agnostic.
   algorithms) needs a stated reason in the PR, normally a measurement on the target; a new
   dependency is an established one, not a little-adopted single-author package (owner's
   standing instruction: reuse our code and the state of the art, never reinvent).
+- **R14. A UI change keeps the layout check green and looked at.** A new screen, panel,
+  dialog, tab or state joins `SCREENS` in `apps/desktop/ui-dev/lint.test.mjs`; the writer runs
+  it with `VFS_UI_SHOTS=<folder>`, reads the PNGs of the screens it touched at the minimum
+  window with large text, and says so in the PR. A layout defect the owner finds that the
+  check missed gets a fixture case there (0.6.1 feedback: margins and overflowing fields).
 
 ## Worth flagging — not blocking
 
