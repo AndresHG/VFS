@@ -458,18 +458,25 @@ export function setupChat({
    *  source, then the model and cost, «Copiar» and «Bibliografía». */
   function drawAnswer(target, turn, ord) {
     const detail = el('div', 'ai-source-slot');
-    // A second press on the marker or chip of the open source closes it.
     let shown = null;
     const toggle = (source) => {
       shown = shown === source ? null : source;
       detail.replaceChildren(...(shown ? [sourcePanel(shown)] : []));
     };
     const parts = [];
+    // A second press on the marker or source row of the open source closes it.
+    const cited = showsAnswer(turn) ? citedSources(turn) : [];
     if (showsAnswer(turn)) {
-      const p = el('p', 'ai-answer-text');
+      // VFS-57: the answer in paragraphs, split on blank lines; markers stay where they fall.
+      const box = el('div', 'ai-answer-text');
+      let p = el('p');
+      box.append(p);
       for (const r of answerRuns(turn.blocks)) {
         if (r.text !== undefined) {
-          p.append(document.createTextNode(r.text));
+          r.text.split(/\n{2,}/).forEach((seg, i) => {
+            if (i > 0) { p = el('p'); box.append(p); }
+            p.append(document.createTextNode(seg));
+          });
           continue;
         }
         const source = turn.sources[r.passage];
@@ -480,50 +487,70 @@ export function setupChat({
         m.addEventListener('click', () => toggle(source));
         p.append(m);
       }
-      parts.push(p);
-      // VFS-57: the sources sit in a quiet row under the answer, behind its own label.
-      const chips = el('div', 'chat-chips');
-      for (const { marker, source } of citedSources(turn)) {
-        const chip = el('button', 'chat-chip');
-        chip.type = 'button';
-        chip.append(el('b', null, String(marker)), ` ${sourceTitle(S, source)}`);
-        chip.addEventListener('click', () => toggle(source));
-        chips.append(chip);
-      }
-      if (chips.childElementCount) {
-        chips.prepend(el('span', 'chat-chips-label', S.aiSources));
-        parts.push(chips);
-      }
+      parts.push(box);
     }
     if (turn.notFound) {
-      // VFS-57 R2: a partial answer stays, with «No responde a todo» as a quiet note under it.
       if (turn.partial) {
-        const note = el('p', 'ai-not-found ai-note');
-        note.append(iconUse('i-info'), el('span', null, S.aiPartial));
+        // VFS-57 R2: a partial answer stays; «No responde a todo» and the closest documents
+        // share one quiet box under it.
+        const note = el('div', 'ai-callout');
+        const head = el('p', 'ai-not-found ai-note');
+        head.append(iconUse('i-info'), el('span', null, S.aiPartial));
+        note.append(head);
+        if (turn.documents.length) note.append(closestDocuments(turn));
         parts.push(note);
       } else {
         parts.push(el('p', 'ai-not-found', S.aiNotFound));
+        if (turn.documents.length) parts.push(closestDocuments(turn));
       }
-      if (turn.documents.length) parts.push(closestDocuments(turn));
     }
     const meta = el('div', 'chat-turn-meta');
-    meta.append(el('span', null, S.chatTurnCost(modelName(turn.model), formatUsd(turn.costNano, lang))));
+    const tools = el('div', 'chat-turn-tools');
     if (showsAnswer(turn)) {
-      const copy = el('button', 'link-btn', S.chatCopy);
+      const copy = el('button', 'chat-tool');
       copy.type = 'button';
+      copy.append(iconUse('i-copy'), el('span', null, S.chatCopy));
       copy.addEventListener('click', async () => {
         try {
           await navigator.clipboard.writeText(copyText(S, turn));
           toast(S.aiCopied);
         } catch { /* clipboard refused */ }
       });
-      meta.append(copy);
+      tools.append(copy);
     }
-    const bib = el('button', 'link-btn', S.aiBibOpen);
+    // VFS-57: the cited sources fold behind «N fuentes», as the owner chose; the markers in the
+    // text still open each one.
+    let list = null;
+    if (cited.length) {
+      const btn = el('button', 'chat-tool');
+      btn.type = 'button';
+      btn.setAttribute('aria-expanded', 'false');
+      btn.append(iconUse('i-document'), el('span', null, S.aiSourcesN(cited.length)), iconUse('i-chevron'));
+      list = el('ul', 'chat-sources');
+      list.hidden = true;
+      for (const { marker, source } of cited) {
+        const li = el('li');
+        const row = el('button', 'chat-source');
+        row.type = 'button';
+        row.append(el('b', null, String(marker)), el('span', null, sourceTitle(S, source)));
+        row.addEventListener('click', () => toggle(source));
+        li.append(row);
+        list.append(li);
+      }
+      btn.addEventListener('click', () => {
+        list.hidden = !list.hidden;
+        btn.setAttribute('aria-expanded', String(!list.hidden));
+      });
+      tools.append(btn);
+    }
+    const bib = el('button', 'chat-tool', S.aiBibOpen);
     bib.type = 'button';
     bib.addEventListener('click', () => openBib(ord));
-    meta.append(bib);
-    parts.push(detail, meta);
+    tools.append(bib);
+    meta.append(tools, el('span', 'chat-turn-cost', S.chatTurnCost(modelName(turn.model), formatUsd(turn.costNano, lang))));
+    parts.push(meta);
+    if (list) parts.push(list);
+    parts.push(detail);
     target.replaceChildren(...parts);
   }
 
