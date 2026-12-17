@@ -1178,7 +1178,7 @@ dialog h2 { margin: 0; font-size: var(--t-title); }
 .setting-row { grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: var(--s4); }
 /* VFS-56 R5, R6: a card in titled parts (two columns stack below 44rem), an example, a footer. */
 .setting-parts { gap: 0; padding: 0; }
-.setting-part { display: grid; gap: var(--s1); align-content: start; padding: var(--s3) var(--s4); }
+.setting-part { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s1); align-content: start; padding: var(--s3) var(--s4); }
 .setting-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); border-block-start: 1px solid var(--line); }
 .setting-cols > .setting-part + .setting-part { border-inline-start: 1px solid var(--line); }
 .part-title { margin: 0 0 var(--s1); color: var(--ink); font-size: var(--t-meta); font-weight: 600; }
@@ -1193,7 +1193,7 @@ dialog h2 { margin: 0; font-size: var(--t-title); }
 .example-note { flex-basis: 100%; color: var(--ink-2); }
 .example-note mark { background: var(--mark); color: inherit; border-radius: 3px; padding: 0 2px; }
 .kv-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.15rem; }
-.kv-row { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s3); margin: 0; font-size: var(--t-meta); }
+.kv-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: var(--s3); margin: 0; font-size: var(--t-meta); }
 .kv-k { display: inline-flex; align-items: center; gap: var(--s2); }
 .kv-v { color: var(--ink-2); font-variant-numeric: tabular-nums; text-align: end; }
 .dot { inline-size: 0.55rem; block-size: 0.55rem; border-radius: 50%; background: var(--line-strong); flex: none; }
