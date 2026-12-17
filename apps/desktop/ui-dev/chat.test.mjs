@@ -387,7 +387,7 @@ test('a not-found answer lists the closest documents', async () => {
 });
 
 /** VFS-57 AC-3 (R2): a partial answer keeps its text, marker and chip, then «No responde a
- *  todo» above the closest documents, and offers «Copiar». Chat polish (0.6.1 feedback): the
+ *  todo» above the closest documents, and offers «Copiar». VFS-57: the
  *  note is quiet and the closest documents start folded; a long chat title stays inside the
  *  chat list, its «Renombrar» and «Borrar» in sight. */
 test('a partial answer keeps its text above the closest documents', async () => {
@@ -421,7 +421,7 @@ test('a partial answer keeps its text above the closest documents', async () => 
     assert.equal(r.note, S.aiPartial);
     assert.equal(r.docs, 3);
     assert.ok(r.folded, 'the closest documents start folded under a partial answer');
-    assert.equal(r.summary, `${S.aiClosest}3`);
+    assert.equal(r.summary, `${S.aiClosest} 3`);
     assert.ok(r.quiet, '«No responde a todo» is a quiet note');
     assert.deepEqual(r.overflow, [], 'the chat list items stay inside the panel');
     assert.ok(r.copy);

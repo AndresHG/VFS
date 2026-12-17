@@ -1340,7 +1340,7 @@ dialog h2 { margin: 0; font-size: var(--t-title); }
 .ai-source-title { font-weight: 700; margin: 0; }
 .ai-source-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink-2); }
 .ai-bib-list { margin: 0; padding-inline-start: var(--s5); display: grid; gap: var(--s1); }
-/* Chat polish: «No responde a todo» is a quiet note, and the closest documents fold under
+/* VFS-57: «No responde a todo» is a quiet note, and the closest documents fold under
    their count, as small cards with a «Mostrar en carpeta» icon. */
 .ai-note { display: flex; align-items: center; gap: var(--s2); color: var(--ink-2); font-size: var(--t-meta); line-height: 1.4; }
 .ai-note svg { flex: none; inline-size: 1rem; block-size: 1rem; }
@@ -1476,7 +1476,7 @@ dialog h2 { margin: 0; font-size: var(--t-title); }
 }
 .chat-answer { display: grid; gap: var(--s3); line-height: 1.65; }
 .chat-answer .ai-answer-text { font-size: 1.0625rem; text-wrap: pretty; }
-/* Chat polish: a marker is a small raised number that leaves the sentence in front. */
+/* VFS-57: a marker is a small raised number that leaves the sentence in front. */
 .chat-answer .ai-marker {
   font-size: 0.7em; font-weight: 700; line-height: 1.5; vertical-align: 0.45em;
   min-inline-size: 1.4em; padding: 0 0.35em; margin-inline-start: 0.15em;

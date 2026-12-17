@@ -428,7 +428,7 @@ export function setupChat({
     return box;
   }
 
-  /** The closest documents, folded under their count (Chat polish): closed under a partial
+  /** The closest documents, folded under their count (VFS-57): closed under a partial
    *  answer, where they are a side note; open when nothing was found, where they are all
    *  there is. Each shows its name and a «Mostrar en carpeta» icon. */
   function closestDocuments(turn) {
@@ -436,7 +436,7 @@ export function setupChat({
     box.open = !turn.partial;
     const docs = turn.documents.slice(0, 5);
     const summary = el('summary', null);
-    summary.append(iconUse('i-chevron'), el('span', null, S.aiClosest), el('span', 'ai-closest-count', String(docs.length)));
+    summary.append(iconUse('i-chevron'), el('span', null, S.aiClosest), ' ', el('span', 'ai-closest-count', String(docs.length)));
     const list = el('ul', 'ai-closest-list');
     for (const d of docs) {
       const li = el('li');
@@ -481,7 +481,7 @@ export function setupChat({
         p.append(m);
       }
       parts.push(p);
-      // Chat polish: the sources sit in a quiet row under the answer, behind its own label.
+      // VFS-57: the sources sit in a quiet row under the answer, behind its own label.
       const chips = el('div', 'chat-chips');
       for (const { marker, source } of citedSources(turn)) {
         const chip = el('button', 'chat-chip');
