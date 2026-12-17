@@ -428,6 +428,32 @@ export function setupChat({
     return box;
   }
 
+  /** The closest documents, folded under their count (Chat polish): closed under a partial
+   *  answer, where they are a side note; open when nothing was found, where they are all
+   *  there is. Each shows its name and a «Mostrar en carpeta» icon. */
+  function closestDocuments(turn) {
+    const box = el('details', 'ai-closest');
+    box.open = !turn.partial;
+    const docs = turn.documents.slice(0, 5);
+    const summary = el('summary', null);
+    summary.append(iconUse('i-chevron'), el('span', null, S.aiClosest), el('span', 'ai-closest-count', String(docs.length)));
+    const list = el('ul', 'ai-closest-list');
+    for (const d of docs) {
+      const li = el('li');
+      const reveal = el('button', 'icon-btn');
+      reveal.type = 'button';
+      reveal.title = S.aiReveal;
+      reveal.setAttribute('aria-label', `${S.aiReveal}: ${d.name}`);
+      reveal.append(iconUse('i-reveal'));
+      reveal.addEventListener('click', () => revealFile(d.fileId, false));
+      li.append(iconUse('i-document'), el('span', 'ai-closest-name', d.name), reveal);
+      li.title = d.name;
+      list.append(li);
+    }
+    box.append(summary, list);
+    return box;
+  }
+
   /** Draws an answered turn (VFS-49 R8): plain text with marker buttons, a chip per cited
    *  source, then the model and cost, «Copiar» and «Bibliografía». */
   function drawAnswer(target, turn, ord) {
@@ -455,6 +481,7 @@ export function setupChat({
         p.append(m);
       }
       parts.push(p);
+      // Chat polish: the sources sit in a quiet row under the answer, behind its own label.
       const chips = el('div', 'chat-chips');
       for (const { marker, source } of citedSources(turn)) {
         const chip = el('button', 'chat-chip');
@@ -463,24 +490,21 @@ export function setupChat({
         chip.addEventListener('click', () => toggle(source));
         chips.append(chip);
       }
-      if (chips.childElementCount) parts.push(chips);
+      if (chips.childElementCount) {
+        chips.prepend(el('span', 'chat-chips-label', S.aiSources));
+        parts.push(chips);
+      }
     }
     if (turn.notFound) {
-      // VFS-57 R2: a partial answer stays, with «No responde a todo» above the closest documents.
-      parts.push(el('p', 'ai-not-found', turn.partial ? S.aiPartial : S.aiNotFound));
-      if (turn.documents.length) {
-        parts.push(el('p', 'ai-closest', S.aiClosest));
-        const list = el('ul', 'ai-closest-list');
-        for (const d of turn.documents.slice(0, 5)) {
-          const li = el('li');
-          const reveal = el('button', 'btn btn-quiet', S.aiReveal);
-          reveal.type = 'button';
-          reveal.addEventListener('click', () => revealFile(d.fileId, false));
-          li.append(el('span', null, d.name), reveal);
-          list.append(li);
-        }
-        parts.push(list);
+      // VFS-57 R2: a partial answer stays, with «No responde a todo» as a quiet note under it.
+      if (turn.partial) {
+        const note = el('p', 'ai-not-found ai-note');
+        note.append(iconUse('i-info'), el('span', null, S.aiPartial));
+        parts.push(note);
+      } else {
+        parts.push(el('p', 'ai-not-found', S.aiNotFound));
       }
+      if (turn.documents.length) parts.push(closestDocuments(turn));
     }
     const meta = el('div', 'chat-turn-meta');
     meta.append(el('span', null, S.chatTurnCost(modelName(turn.model), formatUsd(turn.costNano, lang))));
