@@ -68,7 +68,7 @@ const SCREENS = {
     await until(`document.getElementById('folders').open`, 'the folders panel');
     await check();
   },
-  /** A partial answer to a long question (the chat's title), closest documents and sources open. */
+  /** VFS-58 AC-5: a partial answer to a long question (the chat's title), closest documents and sources open. */
   async chat(check) {
     await evaluate(`document.getElementById('view-chat').click()`);
     await until(`!document.getElementById('chat-body').hidden && document.getElementById('ai-model').options.length`, 'the Chat tab, ready');

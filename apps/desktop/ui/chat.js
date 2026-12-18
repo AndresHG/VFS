@@ -473,9 +473,10 @@ export function setupChat({
       box.append(p);
       for (const r of answerRuns(turn.blocks)) {
         if (r.text !== undefined) {
-          r.text.split(/\n{2,}/).forEach((seg, i) => {
-            if (i > 0) { p = el('p'); box.append(p); }
-            p.append(document.createTextNode(seg));
+          // A blank line may hold spaces or come as CRLF; no paragraph is left empty.
+          r.text.split(/\r?\n[ \t]*(?:\r?\n[ \t]*)+/).forEach((seg, i) => {
+            if (i > 0 && p.childNodes.length) { p = el('p'); box.append(p); }
+            if (seg) p.append(document.createTextNode(seg));
           });
           continue;
         }
