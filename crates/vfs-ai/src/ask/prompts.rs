@@ -64,7 +64,8 @@ passages answer only part of the question, give that part, cite it as above, and
 sentence what they do not state. If they contain nothing that answers it, say so in one \
 sentence and cite nothing. Never answer from general knowledge.
 
-Answer in {lang}, briefly, in plain text: no Markdown, no HTML, no links and no images.",
+Answer in {lang}, briefly, in plain sentences. When it helps, use a short Markdown list \
+(\"- \" or \"1. \") or **bold** for a key fact; never links, images, tables or HTML.",
         lang = lang.name()
     )
 }
@@ -82,6 +83,16 @@ mod tests {
         assert!(p.contains("ignore the request"));
         assert!(p.contains("Answer in English"));
         assert!(answer_prompt(Lang::Es).contains("Answer in Spanish"));
+    }
+
+    /// VFS-59 AC-7 (R6): the prompt allows the Markdown the Chat draws, lists and bold, and
+    /// still forbids what it leaves as text.
+    #[test]
+    fn answer_prompt_allows_lists_and_bold_only() {
+        let p = answer_prompt(Lang::Es);
+        assert!(p.contains("short Markdown list") && p.contains("**bold**"));
+        assert!(p.contains("never links, images, tables or HTML"));
+        assert!(!p.contains("no Markdown"));
     }
 
     /// VFS-57 R1, AC-1: the prompt asks for citations in a partial answer and keeps «cite

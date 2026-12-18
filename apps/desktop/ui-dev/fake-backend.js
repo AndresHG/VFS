@@ -539,6 +539,14 @@ function fakeAi(mode) {
       blocks: [{ text: 'Pagó 1.200 euros de fianza; el límite no consta.', citations: [{ passage: 0, marker: 1 }] }],
       partial: true, sources: [contrato], documents: docs, bibliography: bib,
     },
+    // VFS-59 AC-1, AC-3: a list with bold and a marker in each item; the link stays text.
+    format: {
+      blocks: [
+        { text: 'Dos pagos:\n- **Fianza**: 1.200 €', citations: [{ passage: 0, marker: 1 }] },
+        { text: '\n- Mes: 600 € [recibo](https://example.invalid/z)', citations: [{ passage: 1, marker: 2 }] },
+      ],
+      sources: [contrato, recibo], documents: docs, bibliography: bib,
+    },
     hostile: {
       blocks: [{ text: hostile, citations: [{ passage: 0, marker: 1 }] }],
       sources: [{ fileId: 104, name: 'Nota.txt', pages: [], text: hostile }], documents: docs, bibliography: bib,
