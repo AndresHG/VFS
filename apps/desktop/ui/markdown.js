@@ -12,6 +12,11 @@ const ITEM = /^( *)([-*+•]|\d{1,3}[.)])[ \t]+(\S.*)$/;
 const HEADING = /^ {0,3}#{1,6}[ \t]+(.*?)[ \t#]*$/;
 const ESCAPABLE = /[!-/:-@[-`{-~]/;
 
+/** A block's `type`; lists use their tag names. */
+export const BlockType = Object.freeze({ P: 'p', HEADING: 'h', UL: 'ul', OL: 'ol' });
+/** An inline node's `type`, each its tag name. */
+export const InlineType = Object.freeze({ STRONG: 'strong', EM: 'em', CODE: 'code' });
+
 /** Text without the private-use characters that stand for markers. */
 export function plainText(text) {
   return String(text).replace(PUA, '');
@@ -62,7 +67,7 @@ export function parseMarkdown(src) {
   let blank = false; // a blank line since the last line of the open list
   const newList = (marker) => {
     const ordered = /\d/.test(marker);
-    return { type: ordered ? 'ol' : 'ul', start: ordered ? parseInt(marker, 10) : 1, items: [] };
+    return { type: ordered ? BlockType.OL : BlockType.UL, start: ordered ? parseInt(marker, 10) : 1, items: [] };
   };
 
   for (const line of lines) {
@@ -75,7 +80,7 @@ export function parseMarkdown(src) {
     if (h) {
       para = null;
       stack = [];
-      blocks.push({ type: 'h', text: h[1] });
+      blocks.push({ type: BlockType.HEADING, text: h[1] });
       continue;
     }
     const it = ITEM.exec(line);
@@ -84,7 +89,7 @@ export function parseMarkdown(src) {
       para = null;
       blank = false;
       const indent = it[1].length;
-      const type = /\d/.test(it[2]) ? 'ol' : 'ul';
+      const type = /\d/.test(it[2]) ? BlockType.OL : BlockType.UL;
       const item = { text: it[3], lists: [] };
       while (stack.length && indent < stack[stack.length - 1].indent) stack.pop();
       const top = stack[stack.length - 1];
@@ -116,7 +121,7 @@ export function parseMarkdown(src) {
     if (para) {
       para.text += `\n${line}`;
     } else {
-      para = { type: 'p', text: line };
+      para = { type: BlockType.P, text: line };
       blocks.push(para);
     }
   }
@@ -144,7 +149,7 @@ export function parseInline(s) {
       const end = s.indexOf('`', i + 1);
       if (end > i + 1) {
         flush();
-        out.push({ type: 'code', children: [s.slice(i + 1, end)] });
+        out.push({ type: InlineType.CODE, children: [s.slice(i + 1, end)] });
         i = end + 1;
         continue;
       }
@@ -154,7 +159,7 @@ export function parseInline(s) {
       const close = d === '_' ? -1 : closing(s, i, d);
       if (close > -1) {
         flush();
-        out.push({ type: d.length === 2 ? 'strong' : 'em', children: parseInline(s.slice(i + d.length, close)) });
+        out.push({ type: d.length === 2 ? InlineType.STRONG : InlineType.EM, children: parseInline(s.slice(i + d.length, close)) });
         i = close + d.length;
         continue;
       }
@@ -185,8 +190,6 @@ function closing(s, at, d) {
   return -1;
 }
 
-const INLINE_TAG = { strong: 'strong', em: 'em', code: 'code' };
-
 /** Draws `blocks` as DOM nodes: `el(tag, cls)` makes an element, `marker(i)` the node for the
  *  i-th marker (none while streaming). Only `p`, `h3`, `ul`, `ol`, `li`, `strong`, `em`,
  *  `code` and text nodes are made (R3). */
@@ -209,7 +212,7 @@ export function renderMarkdown(blocks, el, marker = () => null) {
         if (typeof n === 'string') {
           text(t, n);
         } else {
-          const e = el(INLINE_TAG[n.type]);
+          const e = el(n.type); // InlineType values are tag names
           walk(e, n.children);
           t.append(e);
         }
@@ -220,7 +223,7 @@ export function renderMarkdown(blocks, el, marker = () => null) {
   };
   const list = (b) => {
     const e = el(b.type);
-    if (b.type === 'ol' && b.start !== 1) e.start = b.start;
+    if (b.type === BlockType.OL && b.start !== 1) e.start = b.start;
     for (const item of b.items) {
       const li = inline(el('li'), item.text);
       for (const sub of item.lists) li.append(list(sub));
@@ -229,8 +232,8 @@ export function renderMarkdown(blocks, el, marker = () => null) {
     return e;
   };
   return blocks.map((b) => {
-    if (b.type === 'p') return inline(el('p'), b.text);
-    if (b.type === 'h') return inline(el('h3', 'ai-heading'), b.text);
+    if (b.type === BlockType.P) return inline(el('p'), b.text);
+    if (b.type === BlockType.HEADING) return inline(el('h3', 'ai-heading'), b.text);
     return list(b);
   });
 }

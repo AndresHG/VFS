@@ -2,8 +2,9 @@
 
 - **Status**: implemented (PR pending)
 - **Size**: M (the Chat view and the answer prompt; no index, no shell change)
-- **Links**: VFS-58 (answer layout, its non-goal), VFS-28 R7a (answers are text, never HTML),
-  VFS-49 (Chat tab)
+- **Links**: VFS-58 (answer layout, its non-goal), VFS-28 R7a, VFS-49 (Chat tab)
+- **Supersedes**: VFS-28 R7a's plain-text, no-Markdown rendering; R7a's no HTML and no remote
+  loads still hold.
 
 ## Problem
 
@@ -13,7 +14,7 @@ for lists and bold in answers (follow-up of VFS-58), drawn safely and without a 
 
 ## Requirements (EARS)
 
-- R1. THE Chat SHALL draw a small Markdown subset in an answer: paragraphs (blank lines),
+- R1. (Supersedes VFS-28 R7a's no-Markdown rendering.) THE Chat SHALL draw a small Markdown subset in an answer: paragraphs (blank lines),
   bullet lists (`-`, `*`, `+`), numbered lists (`1.` or `1)`, keeping the first number),
   lists nested by indentation, headings (`#` to `######`, all drawn at one quiet size),
   `**bold**` / `__bold__`, `*italic*`, and `` `code` ``. A single line break stays a break.
