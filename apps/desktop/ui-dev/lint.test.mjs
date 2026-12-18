@@ -68,7 +68,7 @@ const SCREENS = {
     await until(`document.getElementById('folders').open`, 'the folders panel');
     await check();
   },
-  /** A partial answer to a long question (the chat's title), closest documents open. */
+  /** VFS-58 AC-5: a partial answer to a long question (the chat's title), closest documents and sources open. */
   async chat(check) {
     await evaluate(`document.getElementById('view-chat').click()`);
     await until(`!document.getElementById('chat-body').hidden && document.getElementById('ai-model').options.length`, 'the Chat tab, ready');
@@ -79,6 +79,7 @@ const SCREENS = {
     await evaluate(`document.querySelector('#ai-notice button[value=ok]').click()`);
     await until(`document.querySelector('.chat-turn-meta')`, 'the answer');
     await evaluate(`document.querySelectorAll('details').forEach((d) => { d.open = true; })`);
+    await evaluate(`document.querySelectorAll('.chat-tool[aria-expanded=false]').forEach((b) => b.click())`);
     await check('answer');
     // A narrow window folds the chat list behind «Chats».
     if (await evaluate(`!!document.getElementById('chat-side-toggle').offsetParent`)) {
