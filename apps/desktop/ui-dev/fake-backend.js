@@ -552,7 +552,8 @@ function fakeAi(mode) {
       turns: [
         turn('¿Hasta cuándo dura la garantía de la lavadora?', answers.ok, 'claude-haiku-5-5'),
         turn('¿Y quién la vendió?', {
-          ...answers.ok, blocks: [{ text: 'La vendió Electro Sol.', citations: [{ passage: 1, marker: 1 }] }],
+          ...answers.ok, // VFS-58 AC-1: two paragraphs, the marker in the second.
+          blocks: [{ text: 'La compró en marzo.\n\nLa vendió Electro Sol.', citations: [{ passage: 1, marker: 1 }] }],
         }, 'claude-sonnet-5-5'),
       ],
     });

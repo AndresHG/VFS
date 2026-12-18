@@ -454,8 +454,8 @@ export function setupChat({
     return box;
   }
 
-  /** Draws an answered turn (VFS-49 R8): plain text with marker buttons, a chip per cited
-   *  source, then the model and cost, «Copiar» and «Bibliografía». */
+  /** Draws an answered turn (VFS-49 R8, VFS-58): paragraphs with marker buttons, then one
+   *  row with «Copiar», the folded «N fuentes», «Bibliografía» and the model and cost. */
   function drawAnswer(target, turn, ord) {
     const detail = el('div', 'ai-source-slot');
     let shown = null;
@@ -467,7 +467,7 @@ export function setupChat({
     // A second press on the marker or source row of the open source closes it.
     const cited = showsAnswer(turn) ? citedSources(turn) : [];
     if (showsAnswer(turn)) {
-      // VFS-57: the answer in paragraphs, split on blank lines; markers stay where they fall.
+      // VFS-58 R1: the answer in paragraphs, split on blank lines; markers stay where they fall.
       const box = el('div', 'ai-answer-text');
       let p = el('p');
       box.append(p);
@@ -491,7 +491,7 @@ export function setupChat({
     }
     if (turn.notFound) {
       if (turn.partial) {
-        // VFS-57 R2: a partial answer stays; «No responde a todo» and the closest documents
+        // VFS-58 R3: a partial answer stays; the partial note and the closest documents
         // share one quiet box under it.
         const note = el('div', 'ai-callout');
         const head = el('p', 'ai-not-found ai-note');
@@ -518,7 +518,7 @@ export function setupChat({
       });
       tools.append(copy);
     }
-    // VFS-57: the cited sources fold behind «N fuentes», as the owner chose; the markers in the
+    // VFS-58 R2: the cited sources fold behind «N fuentes», as the owner chose; the markers in the
     // text still open each one.
     let list = null;
     if (cited.length) {

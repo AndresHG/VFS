@@ -1340,8 +1340,8 @@ dialog h2 { margin: 0; font-size: var(--t-title); }
 .ai-source-title { font-weight: 700; margin: 0; }
 .ai-source-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink-2); }
 .ai-bib-list { margin: 0; padding-inline-start: var(--s5); display: grid; gap: var(--s1); }
-/* VFS-57: «No responde a todo» is a quiet note, and the closest documents fold under
-   their count, as small cards with a «Mostrar en carpeta» icon. */
+/* VFS-58 R3: the partial note is quiet, and the closest documents fold under their count,
+   as small cards with a «Mostrar en carpeta» icon. */
 .ai-callout { display: grid; gap: var(--s1); max-inline-size: 42rem; padding: var(--s3) var(--s4); border-radius: var(--radius); background: var(--sunk); }
 .ai-callout .ai-note { margin: 0; }
 .ai-callout .ai-closest-list li { background: var(--surface); }
@@ -1446,7 +1446,7 @@ dialog h2 { margin: 0; font-size: var(--t-title); }
 }
 .chat-item.is-current .chat-open { font-weight: 700; }
 .chat-act { inline-size: 2rem; block-size: 2rem; opacity: 0; }
-/* VFS-57: the actions show on hover or focus only, so the current title keeps its width. */
+/* VFS-58 R4: the actions show on hover or focus only, so the current title keeps its width. */
 .chat-item:hover .chat-act, .chat-item:focus-within .chat-act { opacity: 1; }
 .chat-rename {
   flex: 1; min-block-size: 2.5rem; padding: 0 var(--s3);
@@ -1480,18 +1480,18 @@ dialog h2 { margin: 0; font-size: var(--t-title); }
   font-size: 1.0625rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere;
 }
 .chat-answer { display: grid; gap: var(--s3); line-height: 1.7; }
-/* VFS-57: about 70 characters a line, paragraphs apart, as chat answers read best. */
+/* VFS-58 R1: about 70 characters a line, paragraphs apart, as chat answers read best. */
 .chat-answer .ai-answer-text { font-size: 1.125rem; max-inline-size: 42rem; white-space: normal; }
 .ai-answer-text p { margin: 0; white-space: pre-line; overflow-wrap: anywhere; text-wrap: pretty; }
 .ai-answer-text p + p { margin-block-start: 0.85em; }
-/* VFS-57: a marker is a small raised ring that leaves the sentence in front. */
+/* VFS-58 R1: a marker is a small raised ring that leaves the sentence in front. */
 .chat-answer .ai-marker {
   font-size: 0.7em; font-weight: 600; line-height: 1.5; vertical-align: 0.45em;
   min-inline-size: 1.4em; padding: 0 0.35em; margin-inline-start: 0.15em;
   border: 0; border-radius: 999px; background: transparent; color: var(--ink-2); box-shadow: inset 0 0 0 1px var(--line-strong);
 }
 .chat-answer .ai-marker:hover { color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
-/* VFS-57: one quiet toolbar under each answer: «Copiar», «N fuentes», «Bibliografía», then the cost. */
+/* VFS-58 R2: one quiet toolbar under each answer: «Copiar», «N fuentes», «Bibliografía», then the cost. */
 .chat-turn-meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s3); color: var(--ink-2); font-size: var(--t-meta); }
 .chat-turn-tools { display: flex; flex-wrap: wrap; gap: var(--s1); }
 .chat-tool {

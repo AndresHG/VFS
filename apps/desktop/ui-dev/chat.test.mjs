@@ -288,8 +288,10 @@ test('a chat is asked, listed and continued', async () => {
 });
 
 /** VFS-49 AC-5 (screen part, R11), AC-2: a saved chat opens with both its answers, their
- *  markers and source chips, and the «Bibliografía» of an answer lists what it cited;
- *  «Renombrar» and «Borrar» change the list. */
+ *  markers and sources, and the «Bibliografía» of an answer lists what it cited;
+ *  «Renombrar» and «Borrar» change the list. VFS-58 AC-1: an answer with a blank line is two
+ *  paragraphs; AC-2: one source reads «1 fuente»; AC-4: the current chat's actions show on
+ *  hover or focus only. */
 test('a saved chat opens, is renamed and deleted', async () => {
   const b = await startBrowser();
   try {
@@ -303,7 +305,12 @@ test('a saved chat opens, is renamed and deleted', async () => {
       markers: [...t.querySelectorAll('.ai-marker')].map((m) => m.textContent),
       chips: [...t.querySelectorAll('.chat-source')].map((c) => c.querySelector('b').textContent + ' ' + c.querySelector('span').textContent),
       meta: t.querySelector('.chat-turn-cost').textContent,
+      paras: [...t.querySelectorAll('.ai-answer-text > p')].map((p) => [p.textContent, p.querySelectorAll('.ai-marker').length]),
+      fold: t.querySelector('.chat-tool[aria-expanded]').textContent,
     }))`);
+    assert.deepEqual(r[1].paras, [['La compró en marzo.', 0], ['La vendió Electro Sol.1', 1]]);
+    assert.equal(r[1].fold, '1 fuente');
+    assert.equal(r[0].fold, '2 fuentes');
     assert.deepEqual(r.map((t) => t.q), ['¿Hasta cuándo dura la garantía de la lavadora?', '¿Y quién la vendió?']);
     assert.deepEqual(r[0].markers, ['1', '2']);
     assert.deepEqual(r[0].chips, ['1 Contrato alquiler.pdf · p. 2', '2 Recibo fianza.docx']);
@@ -317,6 +324,17 @@ test('a saved chat opens, is renamed and deleted', async () => {
     await b.evaluate(`(() => { const a = document.getElementById('ai-bib-all'); a.checked = true; a.dispatchEvent(new Event('change')); })()`);
     await b.until(`document.querySelectorAll('#ai-bib-list li').length === 3`, '«Todos los encontrados»');
     await b.evaluate(`document.getElementById('ai-bib').close()`);
+
+    const act = `getComputedStyle(document.querySelector('.chat-item.is-current .chat-act')).opacity`;
+    await b.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 900, y: 600 });
+    await b.until(`${act} === '0'`, 'the current chat\'s actions hidden at rest');
+    const at = await b.evaluate(`(() => { const r = document.querySelector('.chat-item.is-current').getBoundingClientRect(); return [r.left + 20, r.top + r.height / 2]; })()`);
+    await b.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at[0], y: at[1] });
+    await b.until(`${act} === '1'`, 'shown under the pointer');
+    await b.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 900, y: 600 });
+    await b.until(`${act} === '0'`, 'hidden again');
+    await b.evaluate(`document.querySelector('.chat-item.is-current .chat-act').focus()`);
+    await b.until(`${act} === '1'`, 'shown with the focus');
 
     await b.evaluate(`document.querySelector('.chat-item .chat-act').click()`);
     await b.evaluate(`(() => { const f = document.querySelector('.chat-rename'); f.value = 'Lavadora';
@@ -345,7 +363,7 @@ test('a cited source opens and closes', async () => {
     await b.until(`document.querySelector('.chat-open')`, 'the saved chat');
     await b.evaluate(`document.querySelector('.chat-open').click()`);
     await b.until(`document.querySelectorAll('.chat-turn .ai-marker').length`, 'its markers');
-    // VFS-57 (owner's choice): the sources fold behind «2 fuentes», which opens them.
+    // VFS-58 AC-2: the sources fold behind «2 fuentes», which opens them.
     const fold = () => b.evaluate(`(() => { const t = document.querySelector('.chat-turn');
       const btn = t.querySelector('.chat-tool[aria-expanded]');
       return [btn.textContent, btn.getAttribute('aria-expanded'), t.querySelector('.chat-sources').hidden]; })()`);
@@ -393,9 +411,9 @@ test('a not-found answer lists the closest documents', async () => {
   }
 });
 
-/** VFS-57 AC-3 (R2): a partial answer keeps its text, marker and source, then the partial
- *  note above the closest documents, and offers «Copiar». VFS-57: the note and the closest
- *  documents share one quiet box, folded; a long chat title stays inside the
+/** VFS-57 AC-3 (R2), as VFS-58 AC-3 supersedes it: a partial answer keeps its text, marker
+ *  and source, then the partial note and the folded closest documents in one quiet box, and
+ *  offers «Copiar». VFS-57: a long chat title stays inside the
  *  chat list, its «Renombrar» and «Borrar» in sight. */
 test('a partial answer keeps its text above the closest documents', async () => {
   const b = await startBrowser();
