@@ -1,12 +1,13 @@
 // The Chat tab (VFS-49): the chats on the left, a threaded conversation that always answers
 // from the user's documents, the composer with the sources and model selectors, and the setup
-// page while AI cannot answer. Answers are drawn as plain text with numbered markers (VFS-28
-// R7a, R8): nothing here builds HTML from answer, passage or title text; every string goes
-// through textContent or a text node.
+// page while AI cannot answer. Answers are drawn with numbered markers and a small Markdown
+// subset (VFS-28 R7a, R8, VFS-59): nothing here builds HTML from answer, passage or title text;
+// every string goes through textContent or a text node.
 
 import { relatedBox, relatedToggle } from './related.js';
 import { AiErrorCode, KeyState, Provider } from './contract.js';
 import { aiErrorText, formatUsd, providerName } from './ai.js';
+import { answerSource, parseMarkdown, plainText, renderMarkdown } from './markdown.js';
 
 /** The chat can answer: AI on, a key saved and a content store (VFS-28 R5, VFS-49 R12). */
 export function chatReady(status) {
@@ -177,12 +178,20 @@ export function setupChat({
   let askId = 0;
   let running = 0; // the ask id in flight, 0 when idle
   let stream = null; // the element the streamed text goes into
+  let streamed = ''; // the text streamed so far
+  let frame = 0; // the pending redraw of the stream
   let chats = [];
   let current = { id: null, scope: { kind: ScopeKind.ALL }, turns: [] };
   let choices = [];
 
+  // VFS-59 R5: the streamed text is drawn formatted, at most once per frame.
   api.onAnswerText(({ askId: id, text }) => {
-    if (id === running && stream) stream.textContent += text;
+    if (id !== running || !stream) return;
+    streamed += text;
+    frame ||= requestAnimationFrame(() => {
+      frame = 0;
+      stream?.replaceChildren(...renderMarkdown(parseMarkdown(plainText(streamed)), el));
+    });
   }).catch(() => {});
 
   /* ------------------------------------------------------------ status and setup page */
@@ -467,27 +476,21 @@ export function setupChat({
     // A second press on the marker or source row of the open source closes it.
     const cited = showsAnswer(turn) ? citedSources(turn) : [];
     if (showsAnswer(turn)) {
-      // VFS-58 R1: the answer in paragraphs, split on blank lines; markers stay where they fall.
+      // VFS-58 R1, VFS-59: the answer in paragraphs, lists and headings; markers stay where
+      // they fall.
       const box = el('div', 'ai-answer-text');
-      let p = el('p');
-      box.append(p);
-      for (const r of answerRuns(turn.blocks)) {
-        if (r.text !== undefined) {
-          // A blank line may hold spaces or come as CRLF; no paragraph is left empty.
-          r.text.split(/\r?\n[ \t]*(?:\r?\n[ \t]*)+/).forEach((seg, i) => {
-            if (i > 0 && p.childNodes.length) { p = el('p'); box.append(p); }
-            if (seg) p.append(document.createTextNode(seg));
-          });
-          continue;
-        }
+      const { src, markers } = answerSource(answerRuns(turn.blocks));
+      const marker = (i) => {
+        const r = markers[i];
         const source = turn.sources[r.passage];
         const m = el('button', 'ai-marker', String(r.marker));
         m.type = 'button';
         m.title = `${sourceTitle(S, source)}\n${source.text}`;
         m.setAttribute('aria-label', S.aiMarkerLabel(r.marker, sourceTitle(S, source)));
         m.addEventListener('click', () => toggle(source));
-        p.append(m);
-      }
+        return m;
+      };
+      box.append(...renderMarkdown(parseMarkdown(src), el, marker));
       parts.push(box);
     }
     if (turn.notFound) {
@@ -599,7 +602,8 @@ export function setupChat({
     input.value = '';
     $('chat-empty').hidden = true;
     const item = questionItem(question);
-    stream = el('p', 'ai-stream');
+    stream = el('div', 'ai-stream');
+    streamed = '';
     item.body.replaceChildren(el('p', 'ai-status', S.aiAsking), stream);
     turnsEl.append(item.li);
     item.li.scrollIntoView({ block: 'start' });
@@ -624,6 +628,7 @@ export function setupChat({
           if (err?.code === AiErrorCode.CAP_REACHED && !confirmed && await capConfirmed()) {
             confirmed = true;
             stream.textContent = '';
+            streamed = '';
             continue;
           }
           throw err;

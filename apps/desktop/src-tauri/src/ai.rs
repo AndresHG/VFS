@@ -588,7 +588,8 @@ pub struct CitationView {
     pub marker: u32,
 }
 
-/// A run of answer text with its markers (R8). Text only: the UI draws it as plain text (R7a).
+/// A run of answer text with its markers (R8). Text only: the UI draws it as text nodes with
+/// the VFS-59 Markdown subset, never as HTML (R7a).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BlockView {

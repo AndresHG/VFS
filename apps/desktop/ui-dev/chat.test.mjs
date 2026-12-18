@@ -546,6 +546,46 @@ test('a hostile answer stays text and loads nothing', async () => {
   }
 });
 
+/** VFS-59 AC-1, AC-3, AC-6: a list answer draws a paragraph and a list, bold and each marker
+ *  inside its item, the same formatting while it streams; a Markdown link stays text and
+ *  loads nothing. */
+test('an answer draws its list and bold, also while streaming', async () => {
+  const b = await startBrowser();
+  try {
+    await b.load('&ai=format');
+    await openChat(b);
+    await b.evaluate(`(() => {
+      const turns = document.getElementById('chat-turns');
+      new MutationObserver(() => {
+        if (turns.querySelector('.ai-stream ul li strong')) globalThis.sawStreamList = true;
+      }).observe(turns, { subtree: true, childList: true });
+    })()`);
+    await send(b, '¿Qué pagué?');
+    await acceptNotice(b);
+    await b.until(`document.querySelector('.chat-turn .ai-answer-text')`, 'the answer');
+    const r = await b.evaluate(`(() => {
+      const a = document.querySelector('.chat-turn .ai-answer-text');
+      const items = [...a.querySelectorAll('ul > li')];
+      return {
+        blocks: [...a.children].map((e) => e.tagName),
+        items: items.map((li) => [li.querySelector('strong')?.textContent ?? null, li.querySelectorAll('.ai-marker').length]),
+        last: items[1]?.textContent,
+        elements: [...new Set([...a.querySelectorAll('*')].map((e) => e.tagName))].sort(),
+        fetched: performance.getEntriesByType('resource').filter((e) => e.name.includes('example.invalid')).length,
+        streamed: globalThis.sawStreamList === true,
+      };
+    })()`);
+    assert.deepEqual(r.blocks, ['P', 'UL']);
+    assert.deepEqual(r.items, [['Fianza', 1], [null, 1]]);
+    assert.equal(r.last, 'Mes: 600 € [recibo](https://example.invalid/z)2');
+    assert.deepEqual(r.elements, ['BUTTON', 'LI', 'P', 'STRONG', 'UL']);
+    assert.equal(r.fetched, 0);
+    assert.equal(r.streamed, true, 'the streamed text showed the list and bold');
+  } finally {
+    b.close();
+  }
+});
+
 /** VFS-47 AC-2, VFS-49 AC-9 (R5): the cheap model is selected by default; a pick is saved at
  *  once and reaches the next message; while an answer streams the selector is disabled and
  *  the send button gives way to «Cancelar», which stops it. */
