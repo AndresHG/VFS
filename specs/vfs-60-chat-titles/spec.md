@@ -27,8 +27,8 @@ on shorter ones.
   conversation, in the same response, and THE chat SHALL take it, on one line and at most 60
   characters. No other call is made, and later messages do not ask for a title.
 - R5. IF the title is missing or blank, THEN THE chat SHALL take the first question, as before.
-- R6. THE search box's focus ring SHALL leave at least 6 px free above the filters at every
-  supported window and text size.
+- R6. THE search box's focus ring SHALL leave at least 6 px free above what follows it (the
+  filters, or «Preguntar en el chat» while it shows) at every supported window and text size.
 
 ## Acceptance scenarios
 
@@ -41,7 +41,8 @@ on shorter ones.
 - AC-4 (R4, R5) A title from the model names the chat; a missing or blank one leaves the first
   question; a long one is cut at 60 characters.
 - AC-5 (R6) The gap between the focus ring and the first filter is at least 6 px in every
-  viewport of the layout check and in the default window, on the start and the results view.
+  viewport of the layout check and in the default window, on the start and the results view,
+  and above «Preguntar en el chat».
 
 ## Cost
 

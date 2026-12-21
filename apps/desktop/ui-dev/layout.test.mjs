@@ -66,17 +66,20 @@ async function assertVisible(selector, where) {
   assert.ok(place.onTop, `${selector} is not covered (${where})`);
 }
 
-/** VFS-60 AC-5 (R6): the search box's focus ring leaves at least 6 px above the filters. */
+/** VFS-60 AC-5 (R6): the search box's focus ring leaves at least 6 px above what follows: the
+ *  filters, or «Preguntar en el chat» while it shows. */
 async function assertRingClear(where) {
   const gap = await evaluate(`(() => {
     document.getElementById('q').focus();
     const field = document.querySelector('.search-field');
     const s = getComputedStyle(field);
     const ring = field.getBoundingClientRect().bottom + parseFloat(s.outlineWidth) + parseFloat(s.outlineOffset);
-    return { gap: document.querySelector('#filters > .filter').getBoundingClientRect().top - ring, style: s.outlineStyle };
+    const ask = document.getElementById('ask-line');
+    const next = ask.hidden ? document.querySelector('#filters > .filter') : ask;
+    return { gap: next.getBoundingClientRect().top - ring, style: s.outlineStyle };
   })()`);
   assert.equal(gap.style, 'solid', `the focused box shows its ring (${where})`);
-  assert.ok(gap.gap >= 6, `${gap.gap}px between the focus ring and the filters (${where})`);
+  assert.ok(gap.gap >= 6, `${gap.gap}px between the focus ring and what follows (${where})`);
 }
 
 /** VFS-35 AC-5: nothing is wider than the window. */
@@ -98,6 +101,10 @@ test('the focus ring is clear of the filters in the default window', async () =>
   await evaluate(`(() => { const q = document.getElementById('q'); q.value = 'foto'; q.dispatchEvent(new Event('input', { bubbles: true })); })()`);
   await until(`document.getElementById('app').dataset.view === 'list' && document.querySelectorAll('#results .row').length > 0`, 'results');
   await assertRingClear('results view, default window');
+  await open({ width: 1100, height: 720, scale: 1 }, TEXT[0], '&ai=ok');
+  await evaluate(`(() => { const q = document.getElementById('q'); q.value = 'foto'; q.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await until(`!document.getElementById('ask-line').hidden`, '«Preguntar en el chat»');
+  await assertRingClear('«Preguntar en el chat», default window');
 });
 
 for (const viewport of VIEWPORTS) {

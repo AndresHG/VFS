@@ -286,6 +286,13 @@ test('a long title fills the row and slides under the pointer', async () => {
     assert.ok(r.name <= r.act, `it stops before the actions ${JSON.stringify(r)}`);
     assert.ok(r.text < r.left - 20 && Math.abs(r.end - r.name) <= 1, `its end is in sight ${JSON.stringify(r)}`);
 
+    // The same with the keyboard: Tab from the filter reaches the title.
+    await away();
+    await b.evaluate(`document.getElementById('chat-filter').focus()`);
+    for (const type of ['keyDown', 'keyUp']) await b.send('Input.dispatchKeyEvent', { type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+    assert.equal(await b.evaluate(`document.activeElement.className`), 'chat-open');
+    assert.equal(await slid(), 1, 'it slides with the keyboard focus');
+
     await load('Lavadora');
     await hover();
     await slid();

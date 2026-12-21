@@ -1411,7 +1411,7 @@ dialog h2 { margin: 0; font-size: var(--t-title); }
 /* VFS-49 R13: under the search box, the query can start a chat. */
 .ask-line {
   display: flex; align-items: center; gap: var(--s2);
-  flex: 1 0 100%; margin-block-start: var(--s2); padding: var(--s2) var(--s3);
+  flex: 1 0 100%; margin-block-start: var(--s3); padding: var(--s2) var(--s3);
   border: 0; border-radius: var(--radius); background: var(--accent-soft); color: var(--ink);
   text-align: start; cursor: pointer; font-size: var(--t-meta);
 }
