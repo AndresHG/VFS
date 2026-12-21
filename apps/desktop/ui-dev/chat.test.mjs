@@ -276,7 +276,9 @@ test('a long title fills the row and slides under the pointer', async () => {
       const f = document.querySelector('.chat-rename'); f.value = ${JSON.stringify(title)}; f.dispatchEvent(new FocusEvent('blur')); })()`);
     await b.until(`document.querySelector('.chat-open')?.textContent === ${JSON.stringify(title)}`, 'the title');
   };
+  const motion = (value) => b.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value }] });
   try {
+    await motion('no-preference'); // CI's Windows runs with animations off
     await load(long);
     let r = await boxes();
     assert.ok(r.row - r.name <= 13, `the title fills the row at rest ${JSON.stringify(r)}`);
@@ -299,7 +301,7 @@ test('a long title fills the row and slides under the pointer', async () => {
     r = await boxes();
     assert.ok(Math.abs(r.text - r.left) <= 0.5, `a short title stays still ${JSON.stringify(r)}`);
 
-    await b.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+    await motion('reduce');
     await load(long);
     await hover();
     assert.equal(await slid(), 0, 'no slide with reduced motion');
