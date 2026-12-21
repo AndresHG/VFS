@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use vfs_ai::ask::Corpus;
-use vfs_ai::mock::{anthropic_answer, anthropic_rewrite, MockServer};
+use vfs_ai::mock::{anthropic_answer, anthropic_answer_titled, anthropic_rewrite, MockServer};
 use vfs_ai::{
     AnswerBlock, ApiKey, CredentialBackend, Keys, Provider, RawCitation, Rewrite, StoreError,
 };
@@ -250,7 +250,10 @@ fn chats_are_saved_and_reopen_without_a_call() {
     use vfs_ai::ask::Scope;
     let mock = MockServer::start(vec![
         anthropic_rewrite(&rewrite()),
-        anthropic_answer(&[block("La fianza fue de 1.200 €.", &[(0, PDF_TEXT)])]),
+        anthropic_answer_titled(
+            &[block("La fianza fue de 1.200 €.", &[(0, PDF_TEXT)])],
+            "Fianza del piso",
+        ),
         anthropic_rewrite(&rewrite()),
         anthropic_answer(&[block("Por transferencia.", &[(1, "por transferencia")])]),
     ]);
@@ -296,7 +299,13 @@ fn chats_are_saved_and_reopen_without_a_call() {
     let again = AiState::with(dir.path(), keys, Some(silent.url()));
     let list = again.chats().unwrap();
     assert_eq!(list.len(), 1);
-    assert_eq!(list[0].title, "¿Cuánto pagué de fianza?");
+    // VFS-60 AC-3, AC-4: the first answer named the chat, with no call of its own, and the
+    // second message neither asks for a title nor changes it.
+    assert_eq!(list[0].title, "Fianza del piso");
+    let bodies: Vec<String> = mock.requests().iter().map(|r| r.body.clone()).collect();
+    assert_eq!(bodies.len(), 4, "a rewrite and an answer per message");
+    assert!(bodies[1].contains("a title for this conversation"));
+    assert!(!bodies[3].contains("a title for this conversation"));
     let chat = again.chat(first.chat_id).unwrap();
     assert_eq!(chat.turns.len(), 2);
     assert_eq!(chat.turns[0], first.turn);

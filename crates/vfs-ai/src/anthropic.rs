@@ -70,7 +70,7 @@ pub(crate) fn answer_body(request: &AnswerRequest, model: &str) -> Value {
         "max_tokens": ANSWER_MAX_TOKENS,
         "stream": true,
         "system": request.system_prompt,
-        "output_config": {"format": {"type": "json_schema", "schema": answer_schema()}},
+        "output_config": {"format": {"type": "json_schema", "schema": answer_schema(request.title)}},
         "messages": messages,
     });
     set_least_thinking(&mut body, model);
@@ -195,12 +195,13 @@ impl ChatModel for Anthropic {
                 "stream ended before message_stop".into(),
             ));
         }
-        let (block, found) = parse_json_answer(&text)?;
+        let (block, found, title) = parse_json_answer(&text)?;
         streamer.finish(&block.text, on_event);
         Ok(Answer {
             model: model.to_owned(),
             blocks: vec![block],
             found,
+            title,
             usage,
             stop_reason,
         })

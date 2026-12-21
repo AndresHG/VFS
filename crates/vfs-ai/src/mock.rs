@@ -196,6 +196,19 @@ pub fn anthropic_answer(blocks: &[crate::AnswerBlock]) -> MockResponse {
 
 /// [`anthropic_answer`] with the model's `found` verdict given (VFS-57 R1).
 pub fn anthropic_answer_found(blocks: &[crate::AnswerBlock], found: bool) -> MockResponse {
+    anthropic_answer_json(blocks, found, None)
+}
+
+/// [`anthropic_answer`] that also names the conversation (VFS-60 R4).
+pub fn anthropic_answer_titled(blocks: &[crate::AnswerBlock], title: &str) -> MockResponse {
+    anthropic_answer_json(blocks, true, Some(title))
+}
+
+fn anthropic_answer_json(
+    blocks: &[crate::AnswerBlock],
+    found: bool,
+    title: Option<&str>,
+) -> MockResponse {
     let event = |name: &str, data: serde_json::Value| format!("event: {name}\ndata: {data}\n\n");
     let mut sse = event(
         "message_start",
@@ -207,12 +220,15 @@ pub fn anthropic_answer_found(blocks: &[crate::AnswerBlock], found: bool) -> Moc
     );
     // The answer as the JSON schema returns it (VFS-46 R6): the blocks' texts joined, every
     // citation as a quote.
-    let answer = serde_json::json!({
+    let mut answer = serde_json::json!({
         "answer": blocks.iter().map(|b| b.text.as_str()).collect::<String>(),
         "found": found,
         "citations": blocks.iter().flat_map(|b| &b.citations).map(|c| serde_json::json!({
             "passage_id": c.passage, "quote": c.quote})).collect::<Vec<_>>(),
     });
+    if let Some(title) = title {
+        answer["title"] = title.into();
+    }
     sse += &event(
         "content_block_start",
         serde_json::json!({"type": "content_block_start", "index": 0,

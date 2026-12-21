@@ -248,6 +248,37 @@ fn openai_found_false_is_carried_with_its_citations() {
         .contains(&"found".into()));
 }
 
+/// VFS-60 AC-3 (R4): a request that asks for a title gets it in the answer's own response; one
+/// that does not sends the schema without it.
+#[test]
+fn an_answer_names_the_conversation_when_asked() {
+    let sse = OPENAI_ANSWER.replace(
+        "\\\"found\\\":true",
+        "\\\"found\\\":true,\\\"title\\\":\\\"Fianza del piso\\\"",
+    );
+    assert_ne!(sse, OPENAI_ANSWER, "the fixture carries found");
+    let mock = MockServer::start(vec![
+        MockResponse::sse(&sse),
+        MockResponse::sse(OPENAI_ANSWER),
+    ]);
+    let model = model_at(Provider::OpenAi, &mock);
+    let mut request = answer_request();
+    request.title = true;
+    let ask = |r| model.answer(r, &CancelToken::new(), &mut |_| {}).unwrap();
+    assert_eq!(ask(&request).title.as_deref(), Some("Fianza del piso"));
+    assert_eq!(ask(&answer_request()).title, None);
+    let asked = |i: usize| {
+        let body = mock.requests()[i].json();
+        let schema = body["text"]["format"]["schema"].clone();
+        let required = schema["required"].as_array().unwrap().clone();
+        (
+            required.contains(&"title".into()),
+            schema["properties"]["title"].is_object(),
+        )
+    };
+    assert_eq!((asked(0), asked(1)), ((true, true), (false, false)));
+}
+
 /// VFS-28 R7: the OpenAI answer numbers the passages in the input, asks for strict JSON and
 /// returns its citations as given (28c drops the one whose quote is not in its passage).
 /// VFS-46 AC-3: the answer request also sends reasoning `none`.

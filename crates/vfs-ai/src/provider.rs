@@ -157,6 +157,8 @@ pub struct AnswerRequest {
     /// A model to answer with instead of the tier's; `None` in the app. The live reference run
     /// sets it (VFS-46).
     pub model: Option<&'static str>,
+    /// Also ask for a title of the conversation, in the same response (VFS-60 R4).
+    pub title: bool,
 }
 
 impl AnswerRequest {
@@ -197,6 +199,8 @@ pub struct Answer {
     pub blocks: Vec<AnswerBlock>,
     /// The model's own verdict: the passages state the whole answer (VFS-46 R2).
     pub found: bool,
+    /// The conversation's title, when [`AnswerRequest::title`] asked for one (VFS-60 R4).
+    pub title: Option<String>,
     pub usage: Usage,
     pub stop_reason: Option<String>,
 }
@@ -255,9 +259,10 @@ pub fn chat_model(
 
 /// The answer's schema, shared by both providers (R7, R8, VFS-46 R2). `found` is the model's own
 /// verdict that the passages state the whole answer; the citations back every fact the answer
-/// states, also when it is false, so a partial answer keeps its sources (VFS-57 R1).
-pub(crate) fn answer_schema() -> Value {
-    json!({
+/// states, also when it is false, so a partial answer keeps its sources (VFS-57 R1). With
+/// `title`, the response also names the conversation (VFS-60 R4).
+pub(crate) fn answer_schema(title: bool) -> Value {
+    let mut schema = json!({
         "type": "object",
         "properties": {
             "answer": {"type": "string"},
@@ -284,7 +289,15 @@ pub(crate) fn answer_schema() -> Value {
         },
         "required": ["answer", "found", "citations"],
         "additionalProperties": false,
-    })
+    });
+    if title {
+        schema["properties"]["title"] = json!({
+            "type": "string",
+            "description": "a title for this conversation in 3 to 6 words, in the language of the answer, naming its subject, as in «Fianza del piso de la calle Mayor»; not a question, no quotation marks, no final period",
+        });
+        schema["required"] = json!(["answer", "found", "citations", "title"]);
+    }
+    schema
 }
 
 /// The passages as numbered data, one block each: `[P3] Contrato.pdf · p. 4` then the text.
@@ -301,6 +314,8 @@ struct JsonAnswer {
     answer: String,
     found: bool,
     citations: Vec<JsonCitation>,
+    #[serde(default)]
+    title: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -393,9 +408,11 @@ fn answer_prefix(json: &str) -> Option<String> {
     Some(out)
 }
 
-/// Parses an answer in [`answer_schema`]: its block, citations kept whatever the verdict, and
-/// the model's `found` verdict (VFS-46 R2, VFS-57 R1).
-pub(crate) fn parse_json_answer(text: &str) -> Result<(AnswerBlock, bool), AiError> {
+/// Parses an answer in [`answer_schema`]: its block, citations kept whatever the verdict, the
+/// model's `found` verdict (VFS-46 R2, VFS-57 R1) and the title, if any (VFS-60 R4).
+pub(crate) fn parse_json_answer(
+    text: &str,
+) -> Result<(AnswerBlock, bool, Option<String>), AiError> {
     let parsed: JsonAnswer = serde_json::from_str(text)
         .map_err(|_| AiError::BadResponse("answer is not the schema".into()))?;
     let block = AnswerBlock {
@@ -409,7 +426,7 @@ pub(crate) fn parse_json_answer(text: &str) -> Result<(AnswerBlock, bool), AiErr
             })
             .collect(),
     };
-    Ok((block, parsed.found))
+    Ok((block, parsed.found, parsed.title))
 }
 
 /// The JSON Schema of [`Rewrite`] for strict structured output: every field required,
