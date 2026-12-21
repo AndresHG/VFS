@@ -53,7 +53,7 @@ pub(crate) fn answer_body(request: &AnswerRequest, model: &str) -> Value {
         "model": model,
         "instructions": request.system_prompt,
         "input": input,
-        "text": {"format": {"type": "json_schema", "name": "answer", "schema": answer_schema(), "strict": true}},
+        "text": {"format": {"type": "json_schema", "name": "answer", "schema": answer_schema(request.title), "strict": true}},
         "max_output_tokens": ANSWER_MAX_TOKENS,
         "reasoning": {"effort": REASONING_EFFORT},
         "stream": true,
@@ -181,12 +181,13 @@ impl ChatModel for OpenAi {
             .ok_or_else(|| AiError::BadResponse("stream ended before completion".into()))?;
         let usage = usage_of(&response["usage"]);
         let text = output_text(&response)?;
-        let (block, found) = parse_json_answer(&text)?;
+        let (block, found, title) = parse_json_answer(&text)?;
         on_event(AnswerEvent::Text(block.text.clone()));
         Ok(Answer {
             model: model.to_owned(),
             blocks: vec![block],
             found,
+            title,
             usage,
             stop_reason: response["status"].as_str().map(str::to_owned),
         })

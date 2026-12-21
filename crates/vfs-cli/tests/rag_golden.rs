@@ -579,6 +579,7 @@ itself. Set found to true and cite nothing.";
                         question: format!("Question: {}\nAnswer: {text}", c.question),
                         cheap: true,
                         model: None,
+                        title: false,
                     },
                     &cancel,
                     &mut |_| {},

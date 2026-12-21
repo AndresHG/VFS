@@ -999,7 +999,7 @@ dialog h2 { margin: 0; font-size: var(--t-title); }
    filters, so the results keep the height. */
 
 @container app (height < 40rem) {
-  .top { padding-block: var(--s2) var(--s1); }
+  .top { padding-block: var(--s2); }
   /* The prompt above the box is for screen readers only, as in the list view. */
   .search-label { position: absolute; clip-path: inset(50%); overflow: hidden; width: 1px; height: 1px; margin: -1px; white-space: nowrap; }
   #q { padding-block: var(--s1); font-size: var(--t-name); }
@@ -1101,7 +1101,8 @@ dialog h2 { margin: 0; font-size: var(--t-title); }
      the bar takes (VFS-35 R2). The selectors outrank the bar's rules, which come later. */
   body > .appbar { padding-block: var(--s1); }
   .appbar .view-tab { min-block-size: 2rem; }
-  .top { padding-block: var(--s1); }
+  /* VFS-60 R6: the box's focus ring reaches 5px below it; the filters stay clear of it. */
+  .top { padding-block: var(--s1) var(--s3); }
   #q { padding-block: var(--s1); font-size: 1.3rem; }
   .filters { padding-block-end: var(--s2); }
   .notices:has(> :not([hidden])) { padding-block-end: var(--s2); }
@@ -1436,18 +1437,35 @@ dialog h2 { margin: 0; font-size: var(--t-title); }
 .chat-list { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--s1); }
 .chat-group { margin: var(--s3) 0 var(--s1); padding-inline: var(--s3); font-size: var(--t-small); color: var(--ink-2); }
 .chat-items { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
-.chat-item { display: flex; align-items: center; gap: 2px; min-width: 0; padding-inline-end: var(--s1); border-radius: var(--radius); }
+.chat-item { position: relative; display: flex; align-items: center; min-width: 0; border-radius: var(--radius); }
 .chat-item:hover, .chat-item.is-current { background: var(--surface); }
 .chat-item.is-current { box-shadow: inset 3px 0 0 var(--accent); }
 .chat-open {
   flex: 1; min-width: 0; min-block-size: 2.5rem; padding: 0 var(--s3);
-  border: 0; background: transparent; color: var(--ink); text-align: start; cursor: pointer;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  border: 0; border-radius: var(--radius); background: transparent; color: var(--ink); text-align: start; cursor: pointer;
 }
 .chat-item.is-current .chat-open { font-weight: 700; }
-.chat-act { inline-size: 2rem; block-size: 2rem; opacity: 0; }
-/* VFS-58 R4: the actions show on hover or focus only, so the current title keeps its width. */
+.chat-name { container-type: inline-size; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* VFS-60 R1, R2, VFS-58 R4: the actions take no room at rest; on hover or focus they show at the
+   row's end and the title stops before them. At rest a tap there opens the chat. */
+.chat-acts { position: absolute; inset-inline-end: var(--s1); display: flex; pointer-events: none; }
+.chat-act { min-inline-size: 2rem; min-block-size: 2rem; opacity: 0; }
+.chat-item:hover .chat-acts, .chat-item:focus-within .chat-acts { pointer-events: auto; }
 .chat-item:hover .chat-act, .chat-item:focus-within .chat-act { opacity: 1; }
+.chat-item:hover .chat-open, .chat-item:focus-within .chat-open { margin-inline-end: calc(4rem + var(--s1)); }
+/* VFS-60 R3: a title wider than its box slides left to its end, waits and comes back; one that
+   fits has nowhere to go. */
+@media (prefers-reduced-motion: no-preference) {
+  .chat-item:hover .chat-name, .chat-open:focus-visible .chat-name { text-overflow: clip; }
+  .chat-item:hover .chat-name > span, .chat-open:focus-visible .chat-name > span {
+    display: inline-block; vertical-align: top;
+    animation: chat-name-slide calc(var(--chars) * 90ms) linear 300ms infinite alternate;
+  }
+  @keyframes chat-name-slide {
+    0%, 8% { translate: 0; }
+    85%, 100% { translate: min(0px, 100cqi - 100%); }
+  }
+}
 .chat-rename {
   flex: 1; min-block-size: 2.5rem; padding: 0 var(--s3);
   border: 1px solid var(--focus); border-radius: var(--radius); background: var(--surface); color: var(--ink);

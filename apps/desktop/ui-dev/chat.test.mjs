@@ -247,6 +247,61 @@ test('renaming keeps or saves the title', async () => {
   }
 });
 
+/** VFS-60 AC-1, AC-2 (R1–R3): at rest a long title fills its row; under the pointer it stops
+ *  before the actions and slides left until its end shows; a short one stays still, and with
+ *  reduced motion a long one does too, with its tooltip. */
+test('a long title fills the row and slides under the pointer', async () => {
+  const b = await startBrowser();
+  const long = 'Garantía de la lavadora comprada en Electro Sol en marzo';
+  const away = () => b.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 900, y: 600 });
+  const hover = async () => {
+    const at = await b.evaluate(`(() => { const r = document.querySelector('.chat-item').getBoundingClientRect(); return [r.left + 20, r.top + r.height / 2]; })()`);
+    await b.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at[0], y: at[1] });
+    await b.until(`getComputedStyle(document.querySelector('.chat-act')).opacity === '1'`, 'the actions');
+  };
+  const boxes = () => b.evaluate(`(() => {
+    const r = (s) => document.querySelector(s).getBoundingClientRect();
+    return { row: r('.chat-item').right, name: r('.chat-name').right, act: r('.chat-act').left,
+      left: r('.chat-name').left, text: r('.chat-name > span').left, end: r('.chat-name > span').right };
+  })()`);
+  /** Puts the slide at its end, so the check does not wait for it. */
+  const slid = () => b.evaluate(`document.querySelector('.chat-name > span').getAnimations().map((a) => {
+    a.pause(); a.currentTime = a.effect.getTiming().delay + a.effect.getTiming().duration - 1; }).length`);
+  const load = async (title) => {
+    await away();
+    await b.load('&ai=ok');
+    await openChat(b);
+    await b.until(`document.querySelector('.chat-open')`, 'the saved chat');
+    await b.evaluate(`(() => { document.querySelector('.chat-act').click();
+      const f = document.querySelector('.chat-rename'); f.value = ${JSON.stringify(title)}; f.dispatchEvent(new FocusEvent('blur')); })()`);
+    await b.until(`document.querySelector('.chat-open')?.textContent === ${JSON.stringify(title)}`, 'the title');
+  };
+  try {
+    await load(long);
+    let r = await boxes();
+    assert.ok(r.row - r.name <= 13, `the title fills the row at rest ${JSON.stringify(r)}`);
+    await hover();
+    assert.equal(await slid(), 1);
+    r = await boxes();
+    assert.ok(r.name <= r.act, `it stops before the actions ${JSON.stringify(r)}`);
+    assert.ok(r.text < r.left - 20 && Math.abs(r.end - r.name) <= 1, `its end is in sight ${JSON.stringify(r)}`);
+
+    await load('Lavadora');
+    await hover();
+    await slid();
+    r = await boxes();
+    assert.ok(Math.abs(r.text - r.left) <= 0.5, `a short title stays still ${JSON.stringify(r)}`);
+
+    await b.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+    await load(long);
+    await hover();
+    assert.equal(await slid(), 0, 'no slide with reduced motion');
+    assert.equal(await b.evaluate(`document.querySelector('.chat-open').title`), long);
+  } finally {
+    b.close();
+  }
+});
+
 /** VFS-49 AC-3, AC-2 (R2–R5, R9): the first message asks the first-use notice, answers with
  *  markers and source chips, and the new chat heads the list under «Hoy»; a second message
  *  joins it without the notice; «Nuevo chat» clears the conversation. */

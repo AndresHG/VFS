@@ -244,8 +244,15 @@ export function setupChat({
   function chatItem(c) {
     const li = el('li', 'chat-item');
     if (c.id === current.id) li.classList.add('is-current');
-    const open = el('button', 'chat-open', c.title);
+    const open = el('button', 'chat-open');
     open.type = 'button';
+    // VFS-60 R3: a title that does not fit slides on hover, for longer the longer it is; with
+    // reduced motion the tooltip holds it.
+    const name = el('span', 'chat-name');
+    name.append(el('span', null, c.title));
+    name.style.setProperty('--chars', c.title.length);
+    open.append(name);
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) open.title = c.title;
     if (c.id === current.id) open.setAttribute('aria-current', 'true');
     open.addEventListener('click', () => openChat(c.id));
     const rename = el('button', 'icon-btn chat-act');
@@ -260,7 +267,9 @@ export function setupChat({
     del.title = S.chatDelete;
     del.append(iconUse('i-trash'));
     del.addEventListener('click', () => deleteChat(c));
-    li.append(open, rename, del);
+    const acts = el('div', 'chat-acts');
+    acts.append(rename, del);
+    li.append(open, acts);
     return li;
   }
 

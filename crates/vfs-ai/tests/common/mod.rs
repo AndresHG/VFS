@@ -79,6 +79,7 @@ pub fn answer_request() -> AnswerRequest {
         question: "¿Cuánto pagué de fianza?".into(),
         cheap: false,
         model: None,
+        title: false,
     }
 }
 

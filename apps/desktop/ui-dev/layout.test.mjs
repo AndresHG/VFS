@@ -66,6 +66,19 @@ async function assertVisible(selector, where) {
   assert.ok(place.onTop, `${selector} is not covered (${where})`);
 }
 
+/** VFS-60 AC-5 (R6): the search box's focus ring leaves at least 6 px above the filters. */
+async function assertRingClear(where) {
+  const gap = await evaluate(`(() => {
+    document.getElementById('q').focus();
+    const field = document.querySelector('.search-field');
+    const s = getComputedStyle(field);
+    const ring = field.getBoundingClientRect().bottom + parseFloat(s.outlineWidth) + parseFloat(s.outlineOffset);
+    return { gap: document.querySelector('#filters > .filter').getBoundingClientRect().top - ring, style: s.outlineStyle };
+  })()`);
+  assert.equal(gap.style, 'solid', `the focused box shows its ring (${where})`);
+  assert.ok(gap.gap >= 6, `${gap.gap}px between the focus ring and the filters (${where})`);
+}
+
 /** VFS-35 AC-5: nothing is wider than the window. */
 async function assertNoSideScroll(where) {
   const widths = await evaluate(`[document.documentElement.scrollWidth, document.getElementById('app').scrollWidth, innerWidth]`);
@@ -77,6 +90,16 @@ const FOOTER = ['#open-folders', '#open-feedback', '#open-settings'];
 /** The first filter pill: covered or squashed filters fail here (VFS-35 AC-6). */
 const FILTER = '#f-type';
 
+/** VFS-60 AC-5: the window as the app first opens it (tauri.conf.json), where the ring lay over
+ *  the filters: tall enough for the wrapping filter line, short enough for the tight top. */
+test('the focus ring is clear of the filters in the default window', async () => {
+  await open({ width: 1100, height: 720, scale: 1 }, TEXT[0]);
+  await assertRingClear('start view, default window');
+  await evaluate(`(() => { const q = document.getElementById('q'); q.value = 'foto'; q.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await until(`document.getElementById('app').dataset.view === 'list' && document.querySelectorAll('#results .row').length > 0`, 'results');
+  await assertRingClear('results view, default window');
+});
+
 for (const viewport of VIEWPORTS) {
   for (const text of TEXT) {
     const where = `${viewport.name}, ${viewport.width}x${viewport.height}, ${text.name}`;
@@ -86,6 +109,7 @@ for (const viewport of VIEWPORTS) {
       await open(viewport, text);
       for (const s of [...FOOTER, FILTER]) await assertVisible(s, `start view, ${where}`);
       await assertNoSideScroll(`start view, ${where}`);
+      await assertRingClear(`start view, ${where}`);
       // VFS-56 R4: the Buscador | Chat switch keeps a small margin inside the top bar, also on a
       // short window (0.6.1 feedback: it touched the bar's top edge).
       const gaps = await evaluate(`(() => {
@@ -109,6 +133,7 @@ for (const viewport of VIEWPORTS) {
       const rows = viewport.height <= 500 && text.root !== '100%' ? 2 : 3;
       assert.ok(listHeight >= rows * rowHeight, `results list shows ${listHeight}px, ${rows} rows of ${rowHeight}px (${where})`);
       await assertNoSideScroll(`results view, ${where}`);
+      await assertRingClear(`results view, ${where}`);
 
       const short = await evaluate(`document.getElementById('app').clientHeight < 40 * parseFloat(getComputedStyle(document.documentElement).fontSize)`);
       if (short) {

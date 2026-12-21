@@ -139,6 +139,8 @@ pub struct Reply {
     pub model: String,
     /// The cost of this question or follow-up, every call included (R10).
     pub cost_nano: i64,
+    /// The model's title for the conversation, on a chat's first message (VFS-60 R4).
+    pub title: Option<String>,
 }
 
 impl Reply {
@@ -283,6 +285,7 @@ fn reply_of(answer: &Answer, sources: &[Source], calls: &[CallRecord]) -> Reply 
         dropped,
         model: answer.model.clone(),
         cost_nano: calls.iter().map(|c| c.cost_nano).sum(),
+        title: answer.title.clone(),
     }
 }
 
@@ -309,6 +312,7 @@ pub fn ask(
         &[],
         screen,
         None,
+        false,
         opts,
         cancel,
         on_event,
@@ -354,7 +358,18 @@ pub fn chat_turn(
         Scope::Document { file_id, .. } => (SearchFilters::default(), Some(*file_id)),
     };
     let result = ask_inner(
-        model, corpus, db, question, earlier, &filters, file, opts, cancel, on_event, &mut diag,
+        model,
+        corpus,
+        db,
+        question,
+        earlier,
+        &filters,
+        file,
+        earlier.is_empty(), // VFS-60 R4: the first message names the chat
+        opts,
+        cancel,
+        on_event,
+        &mut diag,
     );
     log_diag(
         "chat",
@@ -390,6 +405,7 @@ fn ask_inner(
     earlier: &[Turn],
     screen: &SearchFilters,
     file: Option<i64>,
+    title: bool,
     opts: &AskOptions,
     cancel: &CancelToken,
     on_event: &mut dyn FnMut(AnswerEvent),
@@ -430,6 +446,7 @@ fn ask_inner(
         question: question.to_owned(),
         cheap: opts.cheap,
         model: opts.answer_model,
+        title,
     };
     let (answer, call) = answer_call(model, &request, CallKind::Answer, cancel, on_event);
     if let Some(call) = call {

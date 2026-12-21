@@ -18,7 +18,7 @@ use crate::ai::{
 use crate::bibliography::{self, BibEntry};
 use crate::AppState;
 
-/// A chat's title: its first question, cut at this many characters (R3).
+/// A chat's title is cut at this many characters (VFS-49 R3, VFS-60 R4).
 pub const TITLE_CHARS: usize = 60;
 
 /// One answered message as the screen draws it, kept as JSON in `ai.db` so a saved chat opens
@@ -76,9 +76,17 @@ pub struct ChatSent {
     pub cap_nano: i64,
 }
 
-/// The first question as a title: one line, at most [`TITLE_CHARS`] characters (R3).
-pub fn title_of(question: &str) -> String {
-    let line = question.split_whitespace().collect::<Vec<_>>().join(" ");
+/// A new chat's title: the model's, or the first question when it gave none (VFS-60 R4, R5).
+fn chat_title(from_model: Option<&str>, question: &str) -> String {
+    from_model
+        .map(title_of)
+        .filter(|t| !t.is_empty())
+        .unwrap_or_else(|| title_of(question))
+}
+
+/// `text` as a title: one line, at most [`TITLE_CHARS`] characters (VFS-49 R3).
+pub fn title_of(text: &str) -> String {
+    let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if line.chars().count() <= TITLE_CHARS {
         return line;
     }
@@ -220,7 +228,12 @@ impl AiState {
         let db = db.get_mut();
         let chat_id = match chat_id {
             None => db
-                .create_chat(&title_of(question), &scope_json(scope), &row, &now)
+                .create_chat(
+                    &chat_title(asked.reply.title.as_deref(), question),
+                    &scope_json(scope),
+                    &row,
+                    &now,
+                )
                 .map_err(storage_error)?,
             Some(id) => {
                 db.add_turn(id, &scope_json(scope), &row, &now)
@@ -461,6 +474,20 @@ mod tests {
         let t = title_of(&long);
         assert_eq!(t.chars().count(), TITLE_CHARS);
         assert!(t.ends_with('…'));
+    }
+
+    /// VFS-60 AC-4 (R4, R5): the model's title names the chat, on one line and cut; a missing or
+    /// blank one leaves the first question.
+    #[test]
+    fn a_chat_takes_the_models_title_or_the_question() {
+        assert_eq!(
+            chat_title(Some(" Fianza\ndel piso "), "q"),
+            "Fianza del piso"
+        );
+        assert_eq!(chat_title(None, "¿Cuánto pagué?"), "¿Cuánto pagué?");
+        assert_eq!(chat_title(Some("  "), "¿Cuánto pagué?"), "¿Cuánto pagué?");
+        let cut = chat_title(Some(&"palabra ".repeat(20)), "q");
+        assert_eq!(cut.chars().count(), TITLE_CHARS);
     }
 
     /// A saved scope this build cannot read opens as every document.
