@@ -368,7 +368,20 @@ for (const [viewport, text] of [[VIEWPORTS[6], TEXT[0]], [VIEWPORTS[6], TEXT[1]]
     await assertVisible(FILTER, where);
     await assertVisible('#f-clear', where);
     await assertNoSideScroll(where);
+    if (viewport === VIEWPORTS[6]) await assertPillsWhole(where);
   });
+}
+
+/** VFS-35 R2, VFS-60 R6: the minimum window's filters fit without a scrollbar, in the column of
+ *  the search box, with the 5 px their focus ring needs before the row's edge cuts it. */
+async function assertPillsWhole(where) {
+  const line = await evaluate(`(() => {
+    const f = document.getElementById('filters'), box = f.getBoundingClientRect();
+    const [first, last] = ['f-type', 'f-more'].map((id) => document.getElementById(id).getBoundingClientRect());
+    return { over: f.scrollWidth - f.clientWidth, ring: Math.min(first.top - box.top, box.bottom - first.bottom, first.left - box.left, box.right - last.right),
+      off: first.left - document.querySelector('.search-field').getBoundingClientRect().left };
+  })()`);
+  assert.ok(line.over === 0 && line.ring >= 5 && Math.abs(line.off) <= 0.5, `${JSON.stringify(line)} (${where})`);
 }
 
 /** VFS-35 R2: in a short window the filters scroll sideways when they do not fit; the scrollbar

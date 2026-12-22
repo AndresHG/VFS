@@ -1005,13 +1005,14 @@ dialog h2 { margin: 0; font-size: var(--t-title); }
   /* The prompt above the box is for screen readers only, as in the list view. */
   .search-label { position: absolute; clip-path: inset(50%); overflow: hidden; width: 1px; height: 1px; margin: -1px; white-space: nowrap; }
   #q { padding-block: var(--s1); font-size: var(--t-name); }
-  /* `.app >` outranks the padding of short windows, further down. */
+  /* A scroller cuts what passes its padding: 5px keep the pills' focus ring whole and one more
+     keeps it off what is below (VFS-60 R6), with no row lost from the list (VFS-35 R2). The row
+     is that much wider, so the pills stay in the column. */
   .app > .filters {
     flex-wrap: nowrap;
     overflow-x: auto;
-    padding-block: 5px var(--s1);
-    padding-inline: 5px;
-    margin-inline: -5px;
+    padding: 5px 5px 6px;
+    inline-size: calc(min(100% - 2 * var(--gutter), var(--measure)) + 10px);
     scrollbar-width: thin;
   }
   .filters > * { flex: none; }
