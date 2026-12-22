@@ -98,7 +98,7 @@ search: name/path pass as today, plus a content pass; results merged
 
   | Limit | Value | Why |
   |---|---|---|
-  | wall clock per file | 30 s; a timeout is retried once on a later run | a starved background worker is not a broken file |
+  | wall clock per file | 30 s; a timeout, like a crash, is retried once on a later run | a starved background worker is not a broken file |
   | worker memory | 512 MB heap cap (counting allocator) | a file that needs more is `failed` |
   | input file size | `content_max_mb` in `index.db` `meta`, else 100 MB; skipped unread, and queued again when the limit is raised | larger "documents" are scans or exports, not text |
   | extracted text per file | 1 MB | caps index growth from one giant spreadsheet |

@@ -1,6 +1,7 @@
 //! Process-level helpers shared by the worker processes VFS starts (the extraction worker,
 //! VFS-2 R5, and the embedding worker, VFS-29 R16): background priority, and on Windows a job
-//! object with a memory limit and no console window. No extractor dependency, so any worker binary can use them.
+//! object with a memory limit and no console window. No extractor dependency, so any worker
+//! binary can use them.
 
 /// Lowest CPU and I/O priority available without administrator rights, for the whole
 /// worker process (VFS-2 R5).

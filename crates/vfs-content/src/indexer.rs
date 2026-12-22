@@ -390,7 +390,8 @@ fn enqueue(
         ),
         params![doc, max_input as i64, FLAG_CLOUD_ONLY],
     )? as u64;
-    // Timeouts and crashes get one more try (stale rows were deleted above, so these are unchanged).
+    // Timeouts and crashes get one more try (stale rows were deleted above, so these are
+    // unchanged).
     let retries = tx.execute(
         &format!(
             "INSERT INTO c.queue(file_id, dir_id, name, size, mtime)
@@ -823,8 +824,8 @@ pub fn run_with(
                 continue;
             }
             processed += 1;
-            // A document that crashed the worker before says nothing new about the worker, so a
-            // retry neither counts nor resets the row of crashes (R17).
+            // A document that failed before says little about the worker, so a retry that
+            // crashes neither counts towards the crashes in a row nor resets them (R17).
             crashes = match resp.outcome {
                 Outcome::Failed {
                     reason: FailReason::Crash,

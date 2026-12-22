@@ -813,8 +813,8 @@ fn larger_run_shows_reading() {
     );
 }
 
-/// VFS-50 AC-7 (R5): after a finished run with no timed-out document, waking with no change
-/// reported does not compute the documents signature: a change made behind the indexer's back
+/// VFS-50 AC-7 (R5): after a finished run with no document waiting for its retry, waking with
+/// no change reported does not compute the documents signature: a change made behind the indexer's back
 /// (never reported) starts no run.
 #[test]
 fn no_signature_without_a_reported_change() {

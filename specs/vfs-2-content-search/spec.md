@@ -68,10 +68,11 @@ OCR of scanned PDFs, embeddings, any machine-learning model, any desktop-UI chan
   hangs, THEN THE content indexer SHALL kill it, mark that file failed, start a new worker and
   continue with the next file.
 - R3. WHEN a file has failed or been skipped, THE content indexer SHALL not read it again until
-  its size or modification time changes, except that a file that failed by timeout
-  or whose worker died SHALL be tried once more on a later run (a background-priority worker
-  on a busy disk can be starved past the limit, and a worker can be ended from outside), and a file skipped as `too_large` SHALL be queued again when the size
-  limit is raised above its size (VFS-34 R6); WHEN an indexed file's size or modification
+  its size or modification time changes, except that a file that failed by timeout or
+  whose worker died SHALL be tried once more on a later run (a background-priority worker on a
+  busy disk can be starved past the limit, and a worker can be ended from outside), and a file
+  skipped as `too_large` SHALL be queued again when the size limit is raised above its size
+  (VFS-34 R6); WHEN an indexed file's size or modification
   time changes, THE content indexer SHALL extract it again; WHEN neither changed, it SHALL
   not read the file.
 - R4. IF the content indexer is interrupted, THEN the next run SHALL continue from the files

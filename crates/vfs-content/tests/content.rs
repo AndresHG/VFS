@@ -1265,8 +1265,9 @@ fn ac23_worker_runs_at_background_priority() {
     let _ = child.wait();
 }
 
-/// #270: on Windows the worker never shares or opens a visible console: it is started with a
-/// windowless one of its own, so it is absent from the list of processes on this console.
+/// #270: on Windows the worker is started off this process's console, which is what keeps the
+/// app, with no console to share, from getting a window: it is absent from the console's list
+/// of processes.
 #[cfg(windows)]
 #[test]
 fn worker_opens_no_console_window() {
