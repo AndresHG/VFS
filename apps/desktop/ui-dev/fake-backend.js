@@ -398,11 +398,11 @@ function fakeContent(mode, files, calls, meaningSt, still) {
   };
 }
 /** VFS-29: search by meaning: a download, then the passages prepared, then ready. `on` starts
- *  it ready; `nofolders` starts it on with no folder chosen (VFS-63). Content hits from it carry `byMeaning` on every third hit while ready. */
+ *  it ready; `nofolders` starts it on with no folder chosen (VFS-63), `failed` after a failed run (VFS-64). Content hits from it carry `byMeaning` on every third hit while ready. */
 function fakeMeaning(mode, scope) {
   const st = {
-    settings: { enabled: mode === 'on' || mode === 'nofolders', paused: false },
-    phase: { kind: mode === 'on' ? MeaningPhase.FINISHED : mode === 'nofolders' ? MeaningPhase.NO_FOLDERS : MeaningPhase.OFF },
+    settings: { enabled: ['on', 'nofolders', 'failed'].includes(mode), paused: false },
+    phase: { kind: mode === 'on' ? MeaningPhase.FINISHED : mode === 'failed' ? MeaningPhase.FAILED : mode === 'nofolders' ? MeaningPhase.NO_FOLDERS : MeaningPhase.OFF },
     done: 0, total: 0, secondsLeft: null, searchable: mode === 'on',
   };
   const cbs = new Set();
@@ -410,7 +410,7 @@ function fakeMeaning(mode, scope) {
   const total = 3400;
   let downloaded = 0;
   setInterval(async () => {
-    if (!st.settings.enabled || st.settings.paused || st.phase.kind === MeaningPhase.FINISHED) return;
+    if (!st.settings.enabled || st.settings.paused || [MeaningPhase.FINISHED, MeaningPhase.FAILED].includes(st.phase.kind)) return;
     if (!(await scope()).counts.visible) { // VFS-63: nothing chosen, nothing downloaded
       if (st.phase.kind !== MeaningPhase.NO_FOLDERS) { st.phase = { kind: MeaningPhase.NO_FOLDERS }; emit(); }
       return;
@@ -433,7 +433,7 @@ function fakeMeaning(mode, scope) {
   const status = () => {
     if (!st.settings.enabled) st.phase = { kind: MeaningPhase.OFF };
     else if (st.settings.paused) st.phase = { kind: MeaningPhase.PAUSED };
-    else if (st.phase.kind === MeaningPhase.OFF || st.phase.kind === MeaningPhase.PAUSED) st.phase = { kind: MeaningPhase.EMBEDDING };
+    else if ([MeaningPhase.OFF, MeaningPhase.PAUSED, MeaningPhase.FAILED].includes(st.phase.kind)) st.phase = { kind: MeaningPhase.EMBEDDING };
     emit();
     return structuredClone(st);
   };
@@ -448,7 +448,7 @@ function fakeMeaning(mode, scope) {
         return { downloadBytes: downloaded ? 0 : 158e6, foldersChosen: file === ScopeFile.CHOSEN, documents: c.visible, totalDocuments: c.total,
           chunks: c.visible * 10, secondsFast: c.secondsFast, secondsSlow: c.secondsSlow, ramBytes: 100 * 2 ** 20, searchRamBytes: 60 * 2 ** 20, idleMinutes: 5 };
       },
-      async meaningSetEnabled(on) { st.settings.enabled = on; if (on) st.settings.paused = false; return status(); },
+      async meaningSetEnabled(on) { globalThis.vfsFakeMeaningOn = on; st.settings.enabled = on; if (on) st.settings.paused = false; return status(); },
       async meaningSetPaused(p) { st.settings.paused = p; return status(); },
       async meaningWarm() {},
       // VFS-53: two related documents, the first in the same folder as document 1.
@@ -499,6 +499,7 @@ function fakeAi(mode) {
   };
   const textCbs = new Set();
   const folders = fakeScope();
+  let asks = 0;
   const cancelled = new Set();
   // VFS-49: chats in memory, as ai.db keeps them; one saved chat from yesterday to list.
   const chats = new Map();
@@ -585,7 +586,7 @@ function fakeAi(mode) {
       key: k ? { state: KeyState.SAVED, ...k } : { state: KeyState.NONE },
       capNano: st.capNano,
       monthNano: st.records.reduce((n, r) => n + r.costNano, 0),
-      store: true,
+      store: mode !== 'latestore' || ++asks > 3, // VFS-64: `?ai=latestore`, there after a few asks
       foldersChosen: mode !== 'noscope' || folders.chosen(), // VFS-64: `?ai=noscope`, none until saved
     });
   };

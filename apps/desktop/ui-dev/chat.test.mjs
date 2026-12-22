@@ -732,6 +732,7 @@ test('a new chat stops the answer still streaming', async () => {
     await b.until(`!document.getElementById('chat-send').hidden && !document.getElementById('ai-model').disabled`, 'the controls back');
     assert.equal(await b.evaluate(`document.querySelectorAll('.chat-turn').length`), 0);
     assert.equal(await b.evaluate(`document.getElementById('chat-empty').hidden`), false);
+    assert.equal(await b.evaluate(`document.getElementById('chat-input').value`), '', 'the old question stays out'); // VFS-64 R3
   } finally {
     b.close();
   }
@@ -888,6 +889,25 @@ test('an unanswered question is not lost', async () => {
     await b.evaluate(`document.getElementById('confirm-ai-cap').close('')`);
     await b.until(`document.querySelector('.chat-turn .ai-error')`, 'the error');
     assert.equal(await b.evaluate(`document.getElementById('chat-input').value`), '¿Cuánto pagué de fianza?');
+    // Something else typed meanwhile stays.
+    await send(b, '¿Y la otra?');
+    await b.until(`document.getElementById('confirm-ai-cap').open`, 'the prompt again');
+    await b.evaluate(`document.getElementById('chat-input').value = 'otra cosa'; document.getElementById('confirm-ai-cap').close('')`);
+    await b.until(`document.querySelectorAll('.chat-turn .ai-error').length === 2`, 'the second error');
+    assert.equal(await b.evaluate(`document.getElementById('chat-input').value`), 'otra cosa');
+  } finally {
+    b.close();
+  }
+});
+
+/** VFS-64 AC-2 (R2): the store of document search shows up a little after its switch; the Chat
+ *  opens by itself once it is there. */
+test('the Chat opens once the document store exists', async () => {
+  const b = await startBrowser();
+  try {
+    await b.load('&ai=latestore&content=on');
+    await openChat(b);
+    await b.until(`!document.getElementById('chat-body').hidden && document.getElementById('chat-setup').hidden`, 'the Chat, ready');
   } finally {
     b.close();
   }

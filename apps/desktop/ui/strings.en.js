@@ -1,7 +1,7 @@
 // The English catalog (VFS-22 R1): the same keys as `strings.es.js`, same tone: short, plain
 // words, no "index" jargon. Functions take already-formatted values.
 
-import { DateChoice, LanguageChoice, SizeChoice, SourceChoice, TimeUnit } from './choices.js';
+import { DateChoice, LanguageChoice, SettingsTab, SizeChoice, SourceChoice, TimeUnit } from './choices.js';
 import {
   BookmarkRoot, Browser, ErrorCode, FileKind, LinkKind, PatternReason, ReadState, RootStatus, SortOrder, UnreadableReason,
   ContentStop, ContentWait, UnreadReason, Provider, AiErrorCode, FolderState, ScopeType,
@@ -660,9 +660,9 @@ export const en = {
   chatSetupBody: 'The chat answers from what your files say and links each answer to the document it comes from. It never searches the internet. Your files stay on this computer: only your question and the passages needed to answer are sent to the AI.',
   // VFS-64 R2: what the Chat needs, by the tab of Ajustes that does it: [text, button].
   chatSetupSteps: {
-    'stab-ai': ['Turn on the AI with your key, from Anthropic or OpenAI.', 'Set up AI'],
-    'stab-documents': ['Turn on search inside documents.', 'Go to Documents'],
-    'stab-scope': ['Choose which folders the AI can read.', 'Choose folders'],
+    [SettingsTab.AI]: ['Turn on the AI with your key, from Anthropic or OpenAI.', 'Set up AI'],
+    [SettingsTab.DOCUMENTS]: ['Turn on search inside documents.', 'Go to Documents'],
+    [SettingsTab.SCOPE]: ['Choose which folders the AI can read.', 'Choose folders'],
   },
   chatSetupDone: 'Done',
   chatEmptyTitle: 'What do you want to know from your documents?',

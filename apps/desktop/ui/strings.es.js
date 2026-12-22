@@ -2,7 +2,7 @@
 // "índice" or "reindexar" (VFS-1 decision 16). Functions take already-formatted values. Every
 // key exists in `strings.en.js` too (ui-dev/strings.test.mjs).
 
-import { DateChoice, LanguageChoice, SizeChoice, SourceChoice, TimeUnit } from './choices.js';
+import { DateChoice, LanguageChoice, SettingsTab, SizeChoice, SourceChoice, TimeUnit } from './choices.js';
 import {
   BookmarkRoot, Browser, ErrorCode, FileKind, LinkKind, PatternReason, ReadState, RootStatus, SortOrder, UnreadableReason,
   ContentStop, ContentWait, UnreadReason, Provider, AiErrorCode, FolderState, ScopeType,
@@ -667,9 +667,9 @@ export const es = {
   chatSetupBody: 'El chat responde con lo que dicen sus archivos y enlaza cada respuesta al documento del que sale. Nunca busca en internet. Sus archivos se quedan en este ordenador: solo se envían a la IA su pregunta y los fragmentos que hacen falta para responder.',
   // VFS-64 R2: what the Chat needs, by the tab of Ajustes that does it: [text, button].
   chatSetupSteps: {
-    'stab-ai': ['Active la IA con su clave, de Anthropic u OpenAI.', 'Configurar la IA'],
-    'stab-documents': ['Active la búsqueda dentro de los documentos.', 'Ir a Documentos'],
-    'stab-scope': ['Elija qué carpetas puede leer la IA.', 'Elegir carpetas'],
+    [SettingsTab.AI]: ['Active la IA con su clave, de Anthropic u OpenAI.', 'Configurar la IA'],
+    [SettingsTab.DOCUMENTS]: ['Active la búsqueda dentro de los documentos.', 'Ir a Documentos'],
+    [SettingsTab.SCOPE]: ['Elija qué carpetas puede leer la IA.', 'Elegir carpetas'],
   },
   chatSetupDone: 'Hecho',
   chatEmptyTitle: '¿Qué quiere saber de sus documentos?',

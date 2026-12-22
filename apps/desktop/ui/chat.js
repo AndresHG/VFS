@@ -4,6 +4,7 @@
 // subset (VFS-28 R7a, R8, VFS-59): nothing here builds HTML from answer, passage or title text;
 // every string goes through textContent or a text node.
 
+import { SettingsTab } from './choices.js';
 import { relatedBox, relatedToggle } from './related.js';
 import { AiErrorCode, KeyState, Provider } from './contract.js';
 import { aiErrorText, formatUsd, providerName } from './ai.js';
@@ -14,9 +15,9 @@ import { answerSource, parseMarkdown, plainText, renderMarkdown } from './markdo
  *  documents, and the folders the AI may read. */
 export function chatNeeds(status) {
   return [
-    { done: Boolean(status?.settings.enabled && status.key.state === KeyState.SAVED), tab: 'stab-ai' },
-    { done: Boolean(status?.store), tab: 'stab-documents' },
-    { done: Boolean(status?.foldersChosen), tab: 'stab-scope' },
+    { done: Boolean(status?.settings.enabled && status.key.state === KeyState.SAVED), tab: SettingsTab.AI },
+    { done: Boolean(status?.store), tab: SettingsTab.DOCUMENTS },
+    { done: Boolean(status?.foldersChosen), tab: SettingsTab.SCOPE },
   ];
 }
 
@@ -671,11 +672,11 @@ export function setupChat({
       }
     } catch (err) {
       item.body.replaceChildren(el('p', 'ai-error', aiErrorText(S, err, aiStatus()?.settings.provider)));
-      input.value ||= question; // VFS-64 R3: not typed twice
+      if (item.li.isConnected) input.value ||= question; // VFS-64 R3: not typed twice, nor put in another chat
       if (err?.code === AiErrorCode.SCOPE_EMPTY) { // VFS-55 R1: straight to choosing the folders
         const choose = el('button', 'btn', S.chatScopeOpen);
         choose.type = 'button';
-        choose.addEventListener('click', () => openAiSettings('stab-scope')); // VFS-56 R7
+        choose.addEventListener('click', () => openAiSettings(SettingsTab.SCOPE)); // VFS-56 R7
         item.body.append(choose);
       }
       if (err?.code === AiErrorCode.NO_CHAT) { await loadChats(); }
