@@ -470,7 +470,8 @@ fn content_searches_use_the_ranker_when_meaning_is_on() {
     .unwrap();
     std::fs::write(
         dir.join(vfs_semantic::service::SETTINGS_FILE),
-        r#"{"enabled":true}"#,
+        // Paused: a run would drop these vectors, whose document is in no chosen folder.
+        r#"{"enabled":true,"paused":true}"#,
     )
     .unwrap();
 
