@@ -28,6 +28,8 @@ such work.
   and file is in the index, none is pending, and it took fewer than 20 commits.
 - AC-3 (R2) Given four changed folders, when the pass is stopped after the second listing, then
   one commit writes those two, the others stay pending, and the next pass indexes them.
+- AC-4 (R1) Given a group at its limit of folders, entries or time, when a folder is listed, then
+  the group is written before the next listing.
 
 VFS-5 AC-3, AC-5 and AC-6 and VFS-31 AC-2 keep their tests.
 
@@ -54,7 +56,9 @@ folder that passes the limit.
 - Antivirus locking the database: the wait for the lock is the same, on fewer commits.
 - Killed mid-write: a group is written whole or not at all, and what is not written is pending.
 - A folder that changes after its listing and before its commit: its change is a new hint, marked
-  by this same thread after the commit, so it is listed again.
+  by the indexer's own thread after the commit, so it is listed again. A mark set by
+  another connection («mostrar en carpeta») in between is lost, as it already was during a
+  listing; the watcher's own hint covers it.
 - A parent folder added as a root meanwhile (VFS-31 R2a): the group is dropped from the folder
   that moved on, and the pass starts again.
 - Long paths, NFC/NFD, denied folders, cloud files, a million hits: n/a, listings are unchanged.

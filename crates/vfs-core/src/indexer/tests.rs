@@ -643,7 +643,12 @@ fn incremental_work_lists_in_background_and_commits_outside() {
     let last_listing = calls.iter().rposition(|c| c == "bg_end").unwrap();
     let writes = |c: &[String]| c.iter().filter(|c| *c == "commit").count();
     assert_eq!(writes(&calls[..last_listing]), 0, "{calls:?}");
-    assert!(writes(&calls[last_listing..]) >= 1, "{calls:?}");
+    let folders = writes(&calls[last_listing..]);
+    fx.mark(&["A"]);
+    log.lock().unwrap().clear();
+    fx.run_with(&mut s);
+    let one = writes(&log.lock().unwrap());
+    assert_eq!(folders, one, "three folders cost the commits of one");
 
     fx.mark(&["A", "B", "C"]);
     log.lock().unwrap().clear();
@@ -3315,6 +3320,7 @@ fn a_stopped_pass_writes_what_it_listed() {
     }
     fx.mark(&dirs);
     let log: Log = Arc::default();
+    fx.log_commits(&log);
     let mut s = recording_sched(&log, SchedConfig::default(), None);
     let listings = || {
         log.lock()
@@ -3336,7 +3342,45 @@ fn a_stopped_pass_writes_what_it_listed() {
     )
     .unwrap();
     assert_eq!((listings(), pass.summary.files_added), (2, 2));
+    let commits = log
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|c| *c == "commit")
+        .count();
+    assert_eq!(commits, 1);
     let mut s = recording_sched(&Arc::default(), SchedConfig::default(), None);
     let rest = fx.run_with(&mut s);
     assert_eq!((rest.dirs_listed, rest.files_added), (2, 2));
+}
+
+/// VFS-66 AC-4: a group is written at its limit of folders, of entries or of time.
+#[test]
+fn a_group_closes_at_each_limit() {
+    let just_under = GROUP_AGE - Duration::from_millis(1);
+    assert!(!group_full(GROUP_DIRS - 1, GROUP_ENTRIES - 1, just_under));
+    assert!(group_full(GROUP_DIRS, 0, Duration::ZERO));
+    assert!(group_full(1, GROUP_ENTRIES, Duration::ZERO));
+    assert!(group_full(1, 0, GROUP_AGE));
+}
+
+/// VFS-66 AC-4: a folder with as many entries as a group holds is written before the next one
+/// is listed.
+#[test]
+fn a_large_folder_closes_its_group() {
+    let mut fx = fixture(&["A", "B"]);
+    fx.scan();
+    for d in ["A", "B"] {
+        for i in 0..GROUP_ENTRIES {
+            fs::write(fx.tree.path().join(d).join(format!("{i}")), b"").unwrap();
+        }
+    }
+    fx.mark(&["A", "B"]);
+    let log: Log = Arc::default();
+    fx.log_commits(&log);
+    let mut s = recording_sched(&log, SchedConfig::default(), None);
+    fx.run_with(&mut s);
+    let calls = log.lock().unwrap().clone();
+    let first = calls.iter().position(|c| c == "bg_end").unwrap();
+    assert_eq!(calls[first + 1], "commit", "{calls:?}");
 }
