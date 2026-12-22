@@ -364,6 +364,23 @@ fn without_a_choice_the_kept_vectors_do_not_serve() {
     assert!(svc.ranker().is_some(), "chosen again");
 }
 
+/// VFS-63 AC-5 (R5): chosen folders with no read document finish without serving, which the
+/// status line tells apart from being ready.
+#[test]
+fn chosen_folders_with_no_document_do_not_serve() {
+    let app = App {
+        follow_ai_scope: true,
+        ..App::new(0)
+    };
+    index_folder(&app, "otros", 2);
+    let empty = index_folder(&app, "vacia", 0);
+    let svc = app.start("https://h/model");
+    choose(&app, &svc, &[&empty]);
+    svc.set_enabled(true);
+    let s = wait_for(&svc, "finished", |s| s.phase == Phase::Finished);
+    assert!(!s.searchable && svc.ranker().is_none(), "{s:?}");
+}
+
 /// VFS-63 AC-4 (R4): removing the folders ends a download in flight.
 #[test]
 fn removing_the_folders_ends_the_download() {
