@@ -29,7 +29,7 @@ pdf-extract = { version = "=0.12.1", optional = true }
 pdf_oxide = { version = "=0.3.78", default-features = false, optional = true }
 pdfium-render = { version = "=0.9.5", optional = true }
 calamine = { version = "=0.38.0", optional = true }
-zip = { version = "2", default-features = false, features = ["deflate"], optional = true }
+zip = { version = "9.8", default-features = false, features = ["deflate-flate2-zlib-rs"], optional = true }
 quick-xml = { version = "0.37", optional = true }
 
 [profile.release]

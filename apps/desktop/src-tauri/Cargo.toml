@@ -51,7 +51,7 @@ tauri-plugin-log = "2"
 tauri-plugin-updater = "2.10"
 semver = "1"
 # VFS-20: the diagnostic report is one deflated `informe.txt` in a .zip; local time for its name.
-zip = { version = "2", default-features = false, features = ["deflate-flate2", "flate2"] }
+zip = { version = "9.8", default-features = false, features = ["deflate-flate2"] }
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 tauri-plugin-wdio-webdriver = { version = "1.5", optional = true }
