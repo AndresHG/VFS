@@ -952,6 +952,43 @@ fn ac20_five_crashes_in_a_row_stop_the_run() {
     assert_eq!(s.state("d.txt").0, QUEUED);
 }
 
+/// VFS-2 R3, R17 (#270): a document whose worker died is tried once more on a later run: it is
+/// read if the worker was only ended from outside.
+#[test]
+fn a_document_cut_by_a_dead_worker_is_read_on_a_later_run() {
+    let s = setup();
+    s.write("a/cortado.txt", "la cigüeña");
+    s.scan();
+    let mut o = s.opts();
+    o.worker.args = vec!["--test-hook=crash:cortado.txt".into()];
+    assert_eq!(s.run(&o).failed, 1);
+    assert!(vfs_content::indexer::has_retries(&s.db));
+    let retry = s.run(&s.opts());
+    assert_eq!((retry.files_opened, retry.indexed), (1, 1), "{retry:?}");
+    assert_eq!(s.names("cigüeña"), vec!["cortado.txt"]);
+}
+
+/// VFS-2 R3, R17 (#270): retries that crash again in a row do not stop the run, so the
+/// documents after them are read, and their failure is then final.
+#[test]
+fn crashing_retries_do_not_stop_the_run() {
+    let s = setup();
+    let mut o = s.opts();
+    for i in 1..=5 {
+        s.write(&format!("a/c{i}.txt"), "texto");
+        o.worker.args.push(format!("--test-hook=crash:c{i}.txt"));
+    }
+    s.write("a/d.txt", "después");
+    s.scan();
+    assert_eq!(s.run(&o).stopped, Some(StopReason::WorkerUnstable));
+    let retry = s.run(&o);
+    assert_eq!(retry.stopped, None, "{retry:?}");
+    assert_eq!((retry.files_opened, retry.failed), (6, 5), "{retry:?}");
+    assert_eq!(s.state("d.txt").0, INDEXED);
+    assert!(!vfs_content::indexer::has_retries(&s.db));
+    assert_eq!(s.run(&o).files_opened, 0);
+}
+
 /// VFS-2 AC-20: five consecutive timeouts are the documents' own failures and do not stop
 /// the run.
 #[test]

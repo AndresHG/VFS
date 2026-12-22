@@ -819,7 +819,7 @@ fn run_loop(shared: Arc<Shared>, mut probes: Box<dyn Probes>) -> Box<dyn Probes>
         }
         // After a finished run, changed names start a run only once they calm down; a command
         // (switch-on, resume, retry, rebuild) does not wait (VFS-50 R3). With no change
-        // reported, only the folders passed over and the one retry of a timed-out document can
+        // reported, only the folders passed over and the one retry of a failed document can
         // bring work: the documents signature, a scan of every file row, is not computed
         // (VFS-50 R5).
         if let Some((sig, at)) = finished_at
@@ -845,8 +845,7 @@ fn run_loop(shared: Arc<Shared>, mut probes: Box<dyn Probes>) -> Box<dyn Probes>
                 None => {
                     let same_roots = roots_now(&cfg.index_db).as_ref() == Some(&sig.roots);
                     if same_roots
-                        && (at.elapsed() < IDLE_RECHECK
-                            || !indexer::has_timeout_retries(&cfg.index_db))
+                        && (at.elapsed() < IDLE_RECHECK || !indexer::has_retries(&cfg.index_db))
                     {
                         set_phase(&shared, Phase::Finished);
                         if wait(&shared, Some(IDLE_RECHECK)) {
@@ -864,11 +863,11 @@ fn run_loop(shared: Arc<Shared>, mut probes: Box<dyn Probes>) -> Box<dyn Probes>
         }
         // After a finished run, a look with no document added, removed or changed reads
         // nothing: no queue rebuild, no writes, no log records. The periodic look runs only for
-        // the one retry of a timed-out document (VFS-2 R3).
+        // the one retry of a failed document (VFS-2 R3).
         let signature = documents_signature(&cfg.index_db);
         let unchanged = finished_at.as_ref().is_some_and(|(sig, at)| {
             Some(sig) == signature.as_ref()
-                && (at.elapsed() < IDLE_RECHECK || !indexer::has_timeout_retries(&cfg.index_db))
+                && (at.elapsed() < IDLE_RECHECK || !indexer::has_retries(&cfg.index_db))
         });
         if unchanged && !retry {
             set_phase(&shared, Phase::Finished);
