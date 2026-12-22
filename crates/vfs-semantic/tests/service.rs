@@ -364,6 +364,40 @@ fn without_a_choice_the_kept_vectors_do_not_serve() {
     assert!(svc.ranker().is_some(), "chosen again");
 }
 
+/// VFS-68 AC-2 (R3): search by meaning is ready once the chosen folders are read, although
+/// documents of other folders still wait; not while one of the chosen folders waits.
+#[test]
+fn ready_once_the_chosen_folders_are_read() {
+    let app = App {
+        follow_ai_scope: true,
+        ..App::new(0)
+    };
+    let chosen = index_folder(&app, "elegida", 2);
+    index_folder(&app, "otra", 1);
+    let queue = |id: i64| {
+        let conn = vfs_core::db::open_rw(&app.db).unwrap();
+        let (dir, name): (i64, String) = conn
+            .query_row("SELECT dir_id, name FROM files WHERE id = ?1", [id], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .unwrap();
+        vfs_content::testing::set_queued_at(&app.db, id, dir, &name).unwrap();
+    };
+    queue(2);
+    queue(3);
+    let svc = app.start("https://h/model");
+    choose(&app, &svc, &[&chosen]);
+    svc.set_enabled(true);
+    let s = wait_for(&svc, "one waits", |s| s.phase == Phase::NoContent);
+    assert!(!s.searchable, "{s:?}");
+    vfs_content::testing::set_queued(&app.db, 2, false).unwrap();
+    queue(3);
+    svc.notify_content_changed();
+    wait_for(&svc, "ready", |s| {
+        s.phase == Phase::Finished && s.searchable
+    });
+}
+
 /// VFS-63 AC-5 (R5): chosen folders with no read document finish without serving, which the
 /// status line tells apart from being ready.
 #[test]

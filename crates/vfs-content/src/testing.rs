@@ -78,15 +78,19 @@ pub fn remove_doc(index_db: &Path, file_id: i64) -> Result<()> {
 
 /// Puts document `file_id` in the queue (`queued`) or empties the queue.
 pub fn set_queued(index_db: &Path, file_id: i64, queued: bool) -> Result<()> {
-    let conn = store::open_or_create(index_db)?;
     if queued {
-        conn.execute(
-            "INSERT OR REPLACE INTO queue VALUES (?1, 1, ?2, 1, 1)",
-            rusqlite::params![file_id, format!("doc{file_id}.txt")],
-        )?;
-    } else {
-        conn.execute("DELETE FROM queue", [])?;
+        return set_queued_at(index_db, file_id, 1, &format!("doc{file_id}.txt"));
     }
+    store::open_or_create(index_db)?.execute("DELETE FROM queue", [])?;
+    Ok(())
+}
+
+/// Puts file `name` of folder `dir_id` in the queue.
+pub fn set_queued_at(index_db: &Path, file_id: i64, dir_id: i64, name: &str) -> Result<()> {
+    store::open_or_create(index_db)?.execute(
+        "INSERT OR REPLACE INTO queue VALUES (?1, ?2, ?3, 1, 1)",
+        rusqlite::params![file_id, dir_id, name],
+    )?;
     Ok(())
 }
 

@@ -915,6 +915,23 @@ impl Searcher {
         Ok(ids)
     }
 
+    /// Whether a document the AI may read under `ai` waits in the content queue (VFS-68 R3).
+    pub fn ai_waiting(&self, ai: &AiScope) -> Result<bool> {
+        let Some((sql, params)) = filter_clause(&self.conn, &SearchFilters::default(), Some(ai))?
+        else {
+            return Ok(false);
+        };
+        Ok(self.conn.query_row(
+            &format!(
+                "SELECT EXISTS(SELECT 1 FROM c.queue q
+                 CROSS JOIN dirs d ON d.id = q.dir_id CROSS JOIN files f ON f.id = q.file_id
+                 WHERE 1{sql})"
+            ),
+            rusqlite::params_from_iter(params),
+            |r| r.get(0),
+        )?)
+    }
+
     /// `(visible, total)`: read documents the AI may read under `ai`, and all read documents
     /// (VFS-55 R8, R13).
     pub fn ai_counts(&self, ai: &AiScope) -> Result<(u64, u64)> {

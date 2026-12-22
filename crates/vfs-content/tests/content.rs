@@ -1864,6 +1864,77 @@ fn paused_run_resumes_with_the_rest() {
     );
 }
 
+/// A gate that records the folder of each document and the moment the chosen ones are read,
+/// and saves another choice of folders after the first document when `then` gives one.
+struct Order {
+    data: PathBuf,
+    then: Option<PathBuf>,
+    seen: Vec<String>,
+}
+
+fn choose(data: &Path, folder: &Path) {
+    let scope = vfs_content::ai_scope::AiScope {
+        include: vec![folder.to_string_lossy().into_owned()],
+        ..Default::default()
+    };
+    vfs_content::ai_scope::save(data, &scope).unwrap();
+}
+
+impl vfs_content::Gate for Order {
+    fn before_document(&mut self, path: &Path) -> vfs_content::Admit {
+        let folder = path.parent().unwrap().file_name().unwrap();
+        self.seen.push(folder.to_string_lossy().into_owned());
+        vfs_content::Admit::Read
+    }
+    fn after_document(&mut self, _outcome: OutcomeKind, _worker_ms: u64) {
+        if let Some(folder) = self.then.take() {
+            choose(&self.data, &folder);
+        }
+    }
+    fn chosen_read(&mut self) {
+        self.seen.push("chosen read".into());
+    }
+}
+
+/// VFS-68 AC-1 (R1, R2): the folders chosen for the AI are read before the others and the run
+/// says when they are done; a choice changed part way takes effect at the next document; every
+/// document is read once.
+#[test]
+fn the_chosen_folders_are_read_first() {
+    // The first ones in order, then the rest: folders have no fixed order among themselves.
+    for (then, first, rest) in [
+        (
+            None,
+            &["c", "c", "chosen read"][..],
+            ["a", "a", "b", "b"].as_slice(),
+        ),
+        (Some("b"), &["c", "b", "b", "chosen read"], &["a", "a", "c"]),
+    ] {
+        let s = setup();
+        for folder in ["a", "b", "c"] {
+            s.write(&format!("{folder}/1.txt"), format!("uno de {folder}"));
+            s.write(&format!("{folder}/2.txt"), format!("dos de {folder}"));
+        }
+        s.scan();
+        let data = s.db.parent().unwrap().to_path_buf();
+        // As the index names it: the temporary folder may be behind a link.
+        let root = PathBuf::from(&s.vfs.list_roots().unwrap()[0].path);
+        choose(&data, &root.join("c"));
+        let mut gate = Order {
+            data,
+            then: then.map(|f: &str| root.join(f)),
+            seen: Vec::new(),
+        };
+        let sum =
+            vfs_content::index_with(&s.db, &s.opts(), &AtomicBool::new(false), &mut gate).unwrap();
+        let (seen_first, seen_rest) = gate.seen.split_at_mut(first.len());
+        seen_rest.sort();
+        assert_eq!(seen_first, first);
+        assert_eq!(seen_rest, rest);
+        assert_eq!((sum.indexed, sum.remaining), (6, 0), "{sum:?}");
+    }
+}
+
 /// A gate that admits `reads` documents, then answers 1 s waits, as a back-off or a name
 /// walk does; on its fourth wait it counts the documents in the store, then stops the run.
 struct WaitsAfter {

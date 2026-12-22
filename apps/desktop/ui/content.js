@@ -150,7 +150,7 @@ export function meaningOffer({ S, N }, o, { folders = [], content = null, unread
       [S.meaningOfferTime, time, []],
       [S.meaningOfferMemory, S.meaningOfferMemoryText(N.size(o.ramBytes), N.size(o.searchRamBytes), N.count(o.idleMinutes)), []],
     ],
-    note: [stillReading(content) ? S.meaningOfferReading(N.count(content.done), N.count(content.total)) : '', S.meaningOfferPrivate]
+    note: [stillReading(content) ? S.meaningOfferReading : '', S.meaningOfferPrivate]
       .filter(Boolean).join(' '),
     choose: S.meaningOfferChange,
     yes: installed ? S.meaningConfirmYesAgain : S.meaningConfirmYes,
@@ -169,8 +169,7 @@ export function meaningStatusLine({ S, N }, st, { content = null, unreadable = f
       return { text: unreadable ? S.scopeUnreadable : S.meaningNoFolders, action: MeaningAction.CHOOSE };
     case MeaningPhase.NO_CONTENT: {
       if (!stillReading(content) || !content.done) return { text: S.meaningNoContent, action: null };
-      const say = st.searchable ? S.meaningMoreWhenRead : S.meaningUntilRead;
-      const parts = [say(N.count(content.done), N.count(content.total))];
+      const parts = [st.searchable ? S.meaningMoreWhenRead : S.meaningUntilRead];
       if (content.phase.kind === ContentPhase.PAUSED) parts.push(S.meaningReadingPaused);
       return { text: parts.join(' '), action: null };
     }

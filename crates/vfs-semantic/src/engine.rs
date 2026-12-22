@@ -1,9 +1,10 @@
 //! The embedding run (VFS-29 R5–R7, R10, D10): embeds every distinct chunk text of the
 //! documents the AI may read (VFS-55 R5a) that the current vector set lacks, in batches
 //! stored one transaction each, so a run stopped at any point resumes where it was and sends no
-//! text twice. Once the content indexer has nothing queued, texts no chunk has any more are
-//! dropped, the set is complete and it replaces any older one. A run reads the text of the
-//! documents changed since they were last read, not of the archive (VFS-65 R1).
+//! text twice. Once the content indexer has nothing queued that the AI may read (VFS-68 R3),
+//! texts no chunk has any more are dropped, the set is complete and it replaces any older one.
+//! A run reads the text of the documents changed since they were last read, not of the archive
+//! (VFS-65 R1).
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -14,6 +15,7 @@ use serde::Serialize;
 
 use vfs_content::ai_scope::ScopeState;
 use vfs_content::reader::DocStamp;
+use vfs_content::ChunkReader;
 
 use crate::store::{text_hash, Changes, DocRead, Store, TextHash};
 use crate::{ModelId, Result};
@@ -79,7 +81,7 @@ pub struct RunSummary {
     pub dropped: u64,
     /// Document vectors computed again (VFS-53 R2).
     pub docs_written: u64,
-    /// Every chunk text of the whole archive (nothing queued) has a vector in the set.
+    /// Every chunk text the AI may read (none of its documents queued) has a vector in the set.
     pub complete: bool,
     pub stopped: bool,
     /// The worker's failure, when the run ended on one.
@@ -96,6 +98,15 @@ fn stamp_of(s: &DocStamp) -> i64 {
     h.update(s.name.as_bytes());
     let first = h.finalize().as_bytes()[..8].try_into().expect("8 bytes");
     i64::from_le_bytes(first)
+}
+
+/// Whether every document the runs may embed has been read (VFS-68 R3): none of the chosen
+/// folders' waits in the content queue, or none at all without a choice.
+fn all_read(index_db: &Path, ai: &ScopeState, content: &ChunkReader) -> Result<bool> {
+    Ok(match ai {
+        ScopeState::Chosen(s) => !vfs_content::Searcher::open(index_db)?.ai_waiting(s)?,
+        _ => content.queue_empty()?,
+    })
 }
 
 /// Embeds what the vector set of `embedder`'s model lacks among the documents `ai` shows (see
@@ -122,7 +133,10 @@ pub fn run(
             })
         }
     };
-    let content = vfs_content::ChunkReader::open(index_db)?;
+    let content = ChunkReader::open(index_db)?;
+    // Asked before the documents are listed too: one read while the run goes on is not in its
+    // list, and the next run embeds it.
+    let read_before = all_read(index_db, ai, &content)?;
     let mut store = Store::open(index_db)?;
     let set = store.set_id(&embedder.model())?;
     let mut sum = RunSummary::default();
@@ -289,11 +303,11 @@ pub fn run(
         going = false;
     }
 
-    // The set covers the archive only when no document waits to be read and the store holds
-    // text: while the store is rebuilt or still filling, missing texts are just not there yet.
+    // The set covers what the AI may read only when none of it waits to be read and the store
+    // holds text: while the store is rebuilt or still filling, missing texts are just not there yet.
     // Only then are vectors of vanished texts dropped, those of documents the AI scope no
     // longer shows too, and an older set replaced (R6, R10; VFS-55 R5a).
-    let caught_up = going && content.queue_empty()? && !docs.is_empty();
+    let caught_up = going && read_before && !docs.is_empty() && all_read(index_db, ai, &content)?;
     if caught_up {
         let unused = match unused {
             Some(u) => u,

@@ -292,7 +292,7 @@ test('search by meaning asks first, with the folders, the size, the time and the
   assert.equal(view.yes, S.meaningConfirmYes);
   assert.match(view.note, /^Todo se hace en este equipo/);
   const reading = { settings: { enabled: true }, phase: { kind: ContentPhase.READING }, done: 403, total: 1200 };
-  assert.match(meaningOffer(L, offer, { content: reading }).note, /403 de 1\.200/);
+  assert.match(meaningOffer(L, offer, { content: reading }).note, /carpetas elegidas van primero/);
   // Chosen folders not read yet: no made-up time. The model kept from before: nothing to download.
   assert.match(factText(meaningOffer(L, { ...offer, documents: 0, secondsFast: 0, secondsSlow: 0 })), new RegExp(S.meaningOfferTimeUnknown));
   const again = meaningOffer(L, { ...offer, downloadBytes: 0 });
@@ -345,10 +345,10 @@ test('the meaning status line says what is missing', () => {
   assert.deepEqual(meaningStatusLine(L, meaning(MeaningPhase.FINISHED)), { text: S.meaningNothingRead, action: MeaningAction.CHOOSE });
   const waiting = meaning(MeaningPhase.NO_CONTENT);
   assert.equal(meaningStatusLine(L, waiting, reading(ContentPhase.READING, 0)).text, S.meaningNoContent);
-  assert.equal(meaningStatusLine(L, waiting, reading(ContentPhase.READING, 403)).text, S.meaningUntilRead('403', '1.200'));
+  assert.equal(meaningStatusLine(L, waiting, reading(ContentPhase.READING, 403)).text, S.meaningUntilRead);
   assert.match(meaningStatusLine(L, waiting, reading(ContentPhase.PAUSED, 403)).text, /en pausa\.$/);
   const serves = meaning(MeaningPhase.NO_CONTENT, { searchable: true });
-  assert.equal(meaningStatusLine(L, serves, reading(ContentPhase.READING, 403)).text, S.meaningMoreWhenRead('403', '1.200'));
+  assert.equal(meaningStatusLine(L, serves, reading(ContentPhase.READING, 403)).text, S.meaningMoreWhenRead);
 });
 
 /** VFS-29 AC-10 (R12), AC-11 (R13): a hit found by meaning alone says «relacionado por tema»;
