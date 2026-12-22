@@ -575,3 +575,24 @@ fn a_copy_keeps_its_vector_when_the_first_document_changes_meanwhile() {
         }
     }
 }
+
+/// VFS-65 AC-1 (R1): a file that takes the id of a removed one is read even when its size, date
+/// and number of extractions are the same: its name or its folder tells them apart.
+#[test]
+fn a_reused_file_id_is_read_again() {
+    use vfs_content::testing::{remove_doc, write_doc_at};
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("index.db");
+    let places = [
+        (1, "a.txt", "uno"),
+        (1, "b.txt", "dos"),
+        (2, "b.txt", "tres"),
+    ];
+    for (dir_id, name, text) in places {
+        remove_doc(&db, 1).unwrap();
+        write_doc_at(&db, 1, dir_id, name, text).unwrap();
+        let mut e = Fake::new(model("m"));
+        assert_eq!(embed(&db, &mut e).docs_read, 1);
+        assert_eq!(e.sent, [text]);
+    }
+}
