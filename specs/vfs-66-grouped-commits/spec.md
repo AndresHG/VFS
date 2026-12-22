@@ -17,8 +17,8 @@ such work.
 - R1. WHILE a pass is incremental, THE indexer SHALL list up to 64 pending folders, 5,000 entries
   or 1 s of listing, whichever comes first, with no transaction open, and then write them in one
   commit. A folder alone is written at once.
-- R2. No listing SHALL run with that transaction open (VFS-5 R3). Folders listed and not written
-  when the pass stops SHALL stay pending.
+- R2. No listing SHALL run with that transaction open (VFS-5 R3). WHEN the pass is told to stop,
+  IT SHALL write the folders already listed, list no more and leave the rest pending.
 
 ## Acceptance scenarios
 
@@ -26,6 +26,8 @@ such work.
   the last listing, outside background mode.
 - AC-2 (R1) Given a new tree of 192 folders, when it is indexed incrementally, then every folder
   and file is in the index, none is pending, and it took fewer than 20 commits.
+- AC-3 (R2) Given four changed folders, when the pass is stopped after the second listing, then
+  one commit writes those two, the others stay pending, and the next pass indexes them.
 
 VFS-5 AC-3, AC-5 and AC-6 and VFS-31 AC-2 keep their tests.
 
@@ -39,7 +41,8 @@ Release build on the development Mac, index of 60,000 files, 2,000 new folders w
 | CPU | 1 | 0.47 |
 | Time | 0.37 s | 0.16 s |
 
-Memory: at most the listings of one group, 5,000 entries and the folder that passes the limit.
+Memory: at most the listings of one group, 5,000 entries (about 0.5 MB **[estimate]**) and the
+folder that passes the limit.
 
 ## Non-goals
 
@@ -61,7 +64,7 @@ Memory: at most the listings of one group, 5,000 entries and the folder that pas
 
 | # | Question | Choice | Who | Date |
 |---|----------|--------|-----|------|
-| D1 | Group listings, or keep a transaction open across them | Group: the write lock is never held while the disk is read in background mode, as VFS-5 D2 asks | agent | 2026-12-22 |
+| D1 | Group listings, or keep a transaction open across them | Group: the write lock is never held while the disk is read in background mode, as VFS-5 decision 2 asks; this replaces its "committed alone" | agent | 2026-12-22 |
 
 ## Open questions
 

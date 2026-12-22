@@ -67,8 +67,8 @@ impl Default for SchedConfig {
 pub(crate) enum Mode {
     /// First index, full re-walk or a large batch: walk profile, with back-off.
     Walk,
-    /// Small incremental work: each listing in background mode, each directory committed
-    /// alone, outside background mode.
+    /// Small incremental work: each listing in background mode, then a group of them
+    /// committed at once, outside background mode (VFS-66).
     Incremental,
 }
 

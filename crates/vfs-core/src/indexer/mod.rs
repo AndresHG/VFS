@@ -458,7 +458,9 @@ fn scan_root(
     }
     .with_files(Arc::new(patterns::load(conn)?));
     loop {
-        if stop() {
+        // What is listed is written before the pass stops (VFS-66 R2).
+        let stopping = stop();
+        if stopping && group.is_empty() {
             commit(&mut tx, sched)?;
             pass.current = None;
             return Ok(RootOutcome::Yielded);
@@ -480,16 +482,19 @@ fn scan_root(
         // Folders are taken by descending id: those below the last one listed are not in the
         // group yet.
         let below = group.last().map_or(i64::MAX, |l| l.dir_id);
-        let next: Option<(i64, String, i64)> = tx
-            .as_deref()
-            .unwrap_or(conn)
-            .prepare_cached(&format!(
-                "SELECT id, rel_path, scan_state FROM dirs INDEXED BY dirs_pending \
+        let next: Option<(i64, String, i64)> = if stopping {
+            None
+        } else {
+            tx.as_deref()
+                .unwrap_or(conn)
+                .prepare_cached(&format!(
+                    "SELECT id, rel_path, scan_state FROM dirs INDEXED BY dirs_pending \
                  WHERE root_id = ?1 AND {}{not_waiting} AND id < ?2 ORDER BY id DESC LIMIT 1",
-                pending_condition()
-            ))?
-            .query_row([root.id, below], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
-            .optional()?;
+                    pending_condition()
+                ))?
+                .query_row([root.id, below], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+                .optional()?
+        };
         if let Some((dir_id, rel_path, state)) = next {
             pass.finished.remove(&root.id);
             pass.current = Some((root.id, rel_path.clone()));
