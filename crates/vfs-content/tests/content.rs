@@ -1228,6 +1228,35 @@ fn ac23_worker_runs_at_background_priority() {
     let _ = child.wait();
 }
 
+/// #270: on Windows the worker never shares or opens a visible console: it is started with a
+/// windowless one of its own, so it is absent from the list of processes on this console.
+#[cfg(windows)]
+#[test]
+fn worker_opens_no_console_window() {
+    use windows_sys::Win32::System::Console::GetConsoleProcessList;
+    let s = setup();
+    let pidfile = s._tmp.path().join("worker.pid");
+    let mut config = s.opts().worker;
+    config.args = vec![format!("--test-hook=pidfile:{}", pidfile.display())];
+    let mut worker = vfs_content::supervisor::Supervisor::new(config);
+    worker.start(1 << 20).unwrap();
+    let pid: u32 = std::fs::read_to_string(&pidfile)
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    let mut pids = [0u32; 256];
+    // SAFETY: the pointer and the length describe a live local array.
+    let n = unsafe { GetConsoleProcessList(pids.as_mut_ptr(), pids.len() as u32) } as usize;
+    assert!(n <= pids.len(), "{n} processes on this console");
+    let attached = &pids[..n];
+    assert!(
+        attached.contains(&std::process::id()),
+        "the test needs a console of its own to compare with"
+    );
+    assert!(!attached.contains(&pid), "the worker is on this console");
+}
+
 /// VFS-2 AC-23: at most one document is open at a time: the open log never shows a second
 /// `open` before the previous `close`.
 #[test]
