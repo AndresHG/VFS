@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -73,6 +73,8 @@ async function launch() {
       for (const w of waiters.splice(0)) if (w.method === msg.method) w.resolve(); else waiters.push(w);
     }
   };
+  // Chrome gone (killed, crashed): fail what waits for it, or the test run never ends.
+  ws.onclose = () => { for (const { reject } of pending.values()) reject(new Error('Chrome closed')); };
   const send = (method, params = {}) => new Promise((resolve, reject) => {
     pending.set(++id, { resolve, reject });
     ws.send(JSON.stringify({ id, method, params }));
@@ -89,7 +91,7 @@ async function launch() {
 /** A served page in headless Chrome: `base` is the app on the fake backend; `evaluate` runs an
  *  expression in the page and returns its value; `until` waits for an expression to be truthy;
  *  `load` navigates to the app with extra URL options (Spanish unless `locale=` is given) and
- *  waits for the bottom bar. */
+ *  waits for the bottom bar; `shot` saves a picture. */
 export async function startBrowser() {
   assert.ok(CHROME, 'Google Chrome or Chromium is needed for the browser tests (set CHROME_PATH)');
   const server = await serve();
@@ -144,8 +146,14 @@ export async function startBrowser() {
     await evaluate(`document.querySelector('#tabs [data-tab=${JSON.stringify(name)}]').click()`);
   }
 
+  /** Saves what the window shows as the PNG `path`. */
+  async function shot(path) {
+    const { data } = await chrome.send('Page.captureScreenshot', { format: 'png' });
+    writeFileSync(path, Buffer.from(data, 'base64'));
+  }
+
   return {
-    base, send: chrome.send, evaluate, until, load, type, choose, kinds, tab,
+    base, send: chrome.send, evaluate, until, load, type, choose, kinds, tab, shot,
     close() { chrome.close(); server.close(); },
   };
 }

@@ -310,8 +310,9 @@ function byteRanges(text, word) {
 }
 
 /** VFS-27: a content run that reads 1.200 documents, content hits and unread reasons. `calls`
- *  counts the content searches and offers; `meaningSt` is search by meaning's status (VFS-29). */
-function fakeContent(mode, files, calls, meaningSt) {
+ *  counts the content searches and offers; `meaningSt` is search by meaning's status (VFS-29);
+ *  `still` takes one step and stops there, for pictures (VFS-62). */
+function fakeContent(mode, files, calls, meaningSt, still) {
   const docs = files.filter((f) => f.kind === FileKind.DOCUMENT && !f.isDir);
   const total = 1200;
   const st = {
@@ -328,7 +329,7 @@ function fakeContent(mode, files, calls, meaningSt) {
   }
   const reading = () => st.settings.enabled && !st.settings.paused
     && ![ContentPhase.DAMAGED, ContentPhase.STOPPED].includes(st.phase.kind);
-  setInterval(() => {
+  const step = () => {
     if (!reading()) return;
     if (st.done >= total) { if (st.phase.kind !== ContentPhase.FINISHED) { st.phase = { kind: ContentPhase.FINISHED }; emit(); } return; }
     st.done = Math.min(total, st.done + 3);
@@ -336,7 +337,8 @@ function fakeContent(mode, files, calls, meaningSt) {
     st.perHour = 1400;
     st.secondsLeft = Math.round(((total - st.done) * 3600) / 1400);
     emit();
-  }, 700);
+  };
+  if (still) step(); else setInterval(step, 700);
   const set = (f) => { f(); if (!st.settings.enabled) st.phase = { kind: ContentPhase.OFF }; else if (st.settings.paused) st.phase = { kind: ContentPhase.PAUSED }; else st.phase = { kind: ContentPhase.READING }; emit(); return structuredClone(st); };
   const reasons = Object.values(UnreadReason);
   return {
@@ -732,7 +734,7 @@ export function createFakeBackend(params) {
   const updateCbs = new Set();
   const fakeCalls = { searchSources: 0, contentSearch: 0, contentOffer: 0, reveal: 0, openProjectPage: 0, lastProjectPage: null };
   const meaning = fakeMeaning(params.get('meaning'));
-  const content = fakeContent(params.get('content'), corpus.files, fakeCalls, meaning.st);
+  const content = fakeContent(params.get('content'), corpus.files, fakeCalls, meaning.st, params.has('still'));
   const bookmarkCbs = new Set();
   // VFS-44: Firefox holds the sample bookmarks; Chrome is installed and holds none.
   const browsers = [Browser.FIREFOX, Browser.CHROME].map((browser) => ({
@@ -795,7 +797,7 @@ export function createFakeBackend(params) {
 
   setInterval(() => {
     let changed = false;
-    if (!paused) {
+    if (!paused && !params.has('still')) { // `still`: the scan stays where it is, for pictures (VFS-62)
       for (const r of roots) {
         if (r.paused) continue; // VFS-32: a paused folder keeps its place
         if (r.status === RootStatus.PENDING) { r.status = RootStatus.SCANNING; changed = true; }

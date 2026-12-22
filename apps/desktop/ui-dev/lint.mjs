@@ -12,7 +12,14 @@
 //   separator or a field's edge. Fields keep at least 4 px of padding on each side.
 // - `overlap`: two controls cover each other, as far as each is in sight. A panel laid over
 //   the page on purpose carries `data-overlay`; a sticky bar covers what scrolls under it.
-// Not covered: focus rings, colour contrast, and WebKit-only layout (the tests run Chrome).
+// - `room`: text cut by an ellipsis while its row has 24 px or more free beside it (VFS-60: chat
+//   titles made room for buttons nobody could see).
+// - `corner`: a box and the one it fills round a corner differently, so a square corner shows
+//   behind a round shape or sticks out of it.
+// - `ring`: a control's focus ring lies over another control (VFS-60: the search box's ring over
+//   the filters). It focuses each control in turn, then gives the focus back.
+// Not covered: colour contrast, columns that do not line up, and WebKit-only layout (the tests
+// run Chrome): the ui-critic agent looks for those (VFS-62).
 
 /** Runs in the page: `(root) => [{ rule, el, detail }]`, `el` a short CSS-like path. */
 export const LINT = `(root) => {
@@ -149,6 +156,67 @@ export const LINT = `(root) => {
       if (w > SLACK && h > SLACK) report('overlap', a, name(b) + ' ' + px(w) + 'x' + px(h));
     }
   }
+
+  // room: the row is the tallest ancestor still about one line high; what is painted beside the
+  // text in it takes room, what is transparent or hidden does not.
+  const ROOM = 24;
+  const paints = (el) => bg(el) || (parseFloat(css(el).borderTopWidth) > 0 && css(el).borderTopColor !== 'rgba(0, 0, 0, 0)');
+  const inks = (el) => paints(el) || el.matches('svg, img, input, select, textarea, progress') || [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent.trim());
+  for (const el of all) {
+    if (css(el).textOverflow !== 'ellipsis' || css(el).whiteSpace !== 'nowrap' || el.scrollWidth <= el.clientWidth + SLACK) continue;
+    const r = el.getBoundingClientRect();
+    let row = el;
+    while (row.parentElement && row !== root && row.parentElement.getBoundingClientRect().height <= Math.max(3 * r.height, 56)) row = row.parentElement;
+    if (row === el) continue;
+    const s = css(row), b = row.getBoundingClientRect();
+    let end = b.right - parseFloat(s.paddingRight) - parseFloat(s.borderRightWidth);
+    for (const other of row.querySelectorAll('*')) {
+      if (other.contains(el) || el.contains(other) || !shown(other) || !inks(other)) continue;
+      const o = other.getBoundingClientRect();
+      if (o.left >= r.right - SLACK && o.top < r.bottom && o.bottom > r.top) end = Math.min(end, o.left);
+    }
+    if (end - r.right >= ROOM) report('room', el, px(end - r.right) + ' free in ' + name(row));
+  }
+
+  // corner: along the diagonal, a corner of radius r starts 0.29 r inside its box.
+  const CORNERS = [['TopLeft', 'left', 'top'], ['TopRight', 'right', 'top'], ['BottomLeft', 'left', 'bottom'], ['BottomRight', 'right', 'bottom']];
+  for (const el of all) {
+    const p = el.parentElement;
+    if (!p || el === root || !all.includes(p) || !paints(el) || css(el).display === 'inline') continue;
+    const r = el.getBoundingClientRect(), b = p.getBoundingClientRect();
+    // A corner's radius as drawn: never more than half the box.
+    const radius = (e, box, corner) => Math.min(parseFloat(css(e)['border' + corner + 'Radius']) || 0, box.width / 2, box.height / 2);
+    const behind = bg(p) && p.parentElement && bg(p) !== effectiveBg(p.parentElement);
+    for (const [corner, x, y] of CORNERS) {
+      const dx = Math.abs(r[x] - b[x]), dy = Math.abs(r[y] - b[y]);
+      if (dx > SLACK || dy > SLACK) continue;
+      const diff = 0.29 * (radius(el, r, corner) - radius(p, b, corner)) + Math.max(dx, dy);
+      if (behind && diff > SLACK) { report('corner', p, 'square behind ' + name(el)); break; }
+      if (bg(el) && diff < -1 && !clipsX(p)) { report('corner', el, 'sticks out of ' + name(p)); break; }
+    }
+  }
+
+  // ring: last, because focus can change the page.
+  const before = document.activeElement;
+  for (const c of controls) {
+    c.focus({ preventScroll: true, focusVisible: true });
+    if (document.activeElement !== c) continue;
+    let e = c;
+    while (e && e !== root && (css(e).outlineStyle === 'none' || !parseFloat(css(e).outlineWidth))) e = e.parentElement;
+    if (!e || e === root) continue;
+    const reach = parseFloat(css(e).outlineWidth) + parseFloat(css(e).outlineOffset);
+    const r = seen(e);
+    // A field shows its ring on a click too, so it never touches a neighbour.
+    const least = c.matches('input:not([type=checkbox], [type=radio]), textarea') ? 0 : SLACK;
+    for (const other of controls) {
+      if (e.contains(other) || other.contains(e) || layer(e) !== layer(other)) continue;
+      const o = seen(other);
+      const w = Math.min(r.right + reach, o.right) - Math.max(r.left - reach, o.left);
+      const h = Math.min(r.bottom + reach, o.bottom) - Math.max(r.top - reach, o.top);
+      if (w > least && h > least) { report('ring', e, 'over ' + name(other) + ' ' + px(w) + 'x' + px(h)); break; }
+    }
+  }
+  if (before && before !== document.body) before.focus({ preventScroll: true }); else document.activeElement?.blur();
   return issues;
 }`;
 
@@ -169,15 +237,17 @@ export async function lint(page, selector = 'body') {
   return issues.map((i) => `${i.rule}: ${i.el} (${i.detail})`);
 }
 
-/** Makes the page measure the same on every OS and at every moment: no animations (they run
- *  behind `prefers-reduced-motion: no-preference`), classic 15 px scrollbars as on Windows
- *  (headless Chrome on macOS draws overlay ones of 0 px), fonts loaded. Call after each load. */
-export async function steady(page) {
-  await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+/** Makes the page measure and look the same on every OS and at every moment: the given theme, no
+ *  animations (they run behind `prefers-reduced-motion: no-preference`) and no blinking caret,
+ *  classic 15 px scrollbars as on Windows (headless Chrome on macOS draws overlay ones of 0 px),
+ *  fonts loaded. Call after each load. */
+export async function steady(page, theme = 'light') {
+  await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }, { name: 'prefers-color-scheme', value: theme }] });
   await page.evaluate(`(() => {
     const s = document.createElement('style');
-    s.textContent = '::-webkit-scrollbar { width: 15px; height: 15px; } ::-webkit-scrollbar-thumb { background: #888; }';
+    s.textContent = '*, ::before, ::after { caret-color: transparent !important; animation: none !important; transition: none !important; } ::-webkit-scrollbar { width: 15px; height: 15px; } ::-webkit-scrollbar-thumb { background: #888; }';
     document.head.append(s);
-    return document.fonts.ready.then(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    // Every font now: Chrome keeps the width a select got from the fallback font.
+    return Promise.all([...document.fonts].map((f) => f.load())).then(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   })()`);
 }
