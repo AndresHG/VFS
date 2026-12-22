@@ -120,9 +120,11 @@ def check(repo=REPO):
     problems = []
     for path in claude_md_files(repo):
         rel = path.relative_to(repo).as_posix()
-        problems += cap_problems(rel, path.read_text(encoding="utf-8"))
+        # Read as text: a Windows checkout ends its lines in CRLF, and git counts LF.
+        text = path.read_text(encoding="utf-8")
+        problems += cap_problems(rel, text)
         if base:
-            growth = growth_problem(rel, len(path.read_bytes()), size_at(base, rel, repo))
+            growth = growth_problem(rel, len(text.encode("utf-8")), size_at(base, rel, repo))
             if growth:
                 problems.append(growth)
     return problems
