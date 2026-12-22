@@ -26,6 +26,51 @@ pub fn enter_background_priority() {
     }
 }
 
+/// Puts this process below every program in use, but not where the OS starves it: for long
+/// computation that its caller already paces. The macOS background band confines a process to
+/// the efficiency cores, four times slower at the same work (VFS-67), so there it takes the
+/// lowest CPU priority and the throttled disk I/O of that band, and keeps every core.
+pub fn enter_low_priority() {
+    #[cfg(target_os = "macos")]
+    // SAFETY: only changes the CPU priority and the disk policy of this process.
+    unsafe {
+        libc::setpriority(libc::PRIO_PROCESS, 0, LOWEST_NICE);
+        setiopolicy_np(IOPOL_TYPE_DISK, IOPOL_SCOPE_PROCESS, IOPOL_THROTTLE);
+    }
+    #[cfg(not(target_os = "macos"))]
+    enter_background_priority();
+}
+
+/// Whether the OS reports the state `enter_low_priority` sets.
+pub fn has_low_priority() -> bool {
+    #[cfg(target_os = "macos")]
+    // SAFETY: plain queries of this process's own CPU priority and disk policy.
+    unsafe {
+        libc::getpriority(libc::PRIO_PROCESS, 0) == LOWEST_NICE
+            && getiopolicy_np(IOPOL_TYPE_DISK, IOPOL_SCOPE_PROCESS) == IOPOL_THROTTLE
+            && !background_priority().0
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        background_priority().0
+    }
+}
+
+// <sys/resource.h>
+#[cfg(target_os = "macos")]
+const LOWEST_NICE: libc::c_int = 19;
+#[cfg(target_os = "macos")]
+const IOPOL_TYPE_DISK: libc::c_int = 0;
+#[cfg(target_os = "macos")]
+const IOPOL_SCOPE_PROCESS: libc::c_int = 0;
+#[cfg(target_os = "macos")]
+const IOPOL_THROTTLE: libc::c_int = 3;
+#[cfg(target_os = "macos")]
+extern "C" {
+    fn setiopolicy_np(iotype: libc::c_int, scope: libc::c_int, policy: libc::c_int) -> libc::c_int;
+    fn getiopolicy_np(iotype: libc::c_int, scope: libc::c_int) -> libc::c_int;
+}
+
 /// The OS's own report of this process's priority (VFS-2 AC-23): whether it is in the
 /// background band, and the raw value read (macOS `getpriority(PRIO_DARWIN_PROCESS)`, Linux
 /// nice, Windows priority class), for diagnosis. On Windows the band means the idle class

@@ -331,7 +331,7 @@ pub fn worker_main() {
         }
     };
     if !args.foreground {
-        vfs_content::process::enter_background_priority();
+        vfs_content::process::enter_low_priority();
     }
     let mut backend = match load(&args) {
         Ok(b) => b,
@@ -350,7 +350,7 @@ pub fn worker_main() {
     let hello = Hello {
         version: WORKER_VERSION.to_string(),
         dim: backend.dim(),
-        background: vfs_content::process::background_priority().0,
+        background: vfs_content::process::has_low_priority(),
     };
     if writeln!(out, "{}", serde_json::to_string(&hello).expect("hello")).is_err()
         || out.flush().is_err()
