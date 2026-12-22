@@ -37,9 +37,11 @@ effects that were not said, and a privacy line that is untrue once the Chat is u
 - AC-1 (R1) With no folder chosen, a question ends in the no-folders error and the provider
   receives no request.
 - AC-2 (R2) With a key and no folder chosen, the page shows two steps done and «Elegir
-  carpetas»; saving a choice opens the Chat.
-- AC-3 (R3) After the monthly limit is declined, the question is in the box.
-- AC-4 (R4) A notice given over Ajustes is the element on top at its place.
+  carpetas»; saving a choice opens the Chat, and so does the document store once it exists.
+- AC-3 (R3) After the monthly limit is declined, the question is in the box; what was typed
+  meanwhile stays, and a new chat starts empty.
+- AC-4 (R4) A notice given over Ajustes is the element on top at its place. «Reintentar» after a
+  failed run starts it again.
 - AC-5 (R5) With both on, the delete prompt and the notice after switching off name search by
   meaning.
 - AC-6 (R6) A query with no name match has a button that opens «Documentos».

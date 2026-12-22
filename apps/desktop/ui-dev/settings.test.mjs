@@ -308,3 +308,15 @@ test('«Progreso» follows the reading', async () => {
   await until(`${read} !== ${JSON.stringify(first)}`, 'a later count');
   await closeSettings();
 });
+
+/** VFS-64 AC-4 (R4): «Reintentar» starts search by meaning again after a failed run. */
+test('a failed search by meaning is tried again', async () => {
+  await page.load('&content=on&meaning=failed');
+  await openSettings();
+  await evaluate(`document.getElementById('stab-documents').click()`);
+  const action = `document.getElementById('meaning-action')`;
+  await until(`${action}.textContent === ${JSON.stringify(S.contentRetry)}`, '«Reintentar»');
+  await evaluate(`${action}.click()`);
+  await until(`globalThis.vfsFakeMeaningOn === true && ${action}.dataset.action !== 'retry'`, 'started again');
+  await closeSettings();
+});

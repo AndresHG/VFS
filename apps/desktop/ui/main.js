@@ -28,7 +28,7 @@ import {
   ProjectPage, Scope, SortOrder, Source, TruncatedBy, UiErrorCode,
 } from './contract.js';
 import {
-  DateChoice, LanguageChoice, ResultsTab, SearchState, SizeChoice, SourceChoice, TypeChecklist, View, typeChecklistMode,
+  DateChoice, LanguageChoice, ResultsTab, SearchState, SettingsTab, SizeChoice, SourceChoice, TypeChecklist, View, typeChecklistMode,
 } from './choices.js';
 import { PrefKey, readPref, webStorage, writePref } from './prefs.js';
 import {
@@ -1350,7 +1350,7 @@ function main(L) {
     refreshContentStore();
     ai.refresh();
     aiScope.refresh();
-    setSettingsTab('stab-general'); // VFS-45 D5: Ajustes opens on «General» each time
+    setSettingsTab(SettingsTab.GENERAL); // VFS-45 D5: Ajustes opens on «General» each time
     settingsDialog.showModal();
   });
   // VFS-56 R3: Ctrl+, (Cmd+, on macOS) opens Ajustes from either screen.
@@ -1371,7 +1371,7 @@ function main(L) {
       t.tabIndex = on ? 0 : -1;
       $(t.getAttribute('aria-controls')).hidden = !on;
     }
-    if (id === 'stab-about') renderAbout();
+    if (id === SettingsTab.ABOUT) renderAbout();
   }
   settingsTabList.addEventListener('click', (e) => {
     const t = e.target.closest('[role="tab"]');
@@ -1444,7 +1444,7 @@ function main(L) {
     folders: () => state.roots.map((r) => r.path),
     relatedOn: () => relatedAvailable(state.meaning),
     showChat: () => showView(WindowTab.CHAT),
-    openAiSettings: (tab = 'stab-ai') => {
+    openAiSettings: (tab = SettingsTab.AI) => {
       $('language').value = choiceFor(savedLanguage());
       refreshContentStore();
       ai.refresh();
@@ -1458,8 +1458,8 @@ function main(L) {
   });
   // VFS-56 R7: the IA section's one button to «Qué puede leer la IA».
   $('ai-scope-open').addEventListener('click', () => {
-    setSettingsTab('stab-scope');
-    $('stab-scope').focus();
+    setSettingsTab(SettingsTab.SCOPE);
+    $(SettingsTab.SCOPE).focus();
   });
   const ai = setupAiSettings({
     api, S, lang: L.lang, $, el, toast,

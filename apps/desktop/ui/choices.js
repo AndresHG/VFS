@@ -30,6 +30,11 @@ export const SearchState = Object.freeze({ IDLE: 'idle', LOADING: 'loading', DON
 /** Layout of the screen: the box alone in the middle (no search made yet), or above results. */
 export const View = Object.freeze({ START: 'start', LIST: 'list' });
 
+/** The tabs of Ajustes that code opens or names, by element id. */
+export const SettingsTab = Object.freeze({
+  GENERAL: 'stab-general', DOCUMENTS: 'stab-documents', AI: 'stab-ai', SCOPE: 'stab-scope', ABOUT: 'stab-about',
+});
+
 /** How the type checklist is shown: in a popover, or inline where the Popover API is missing
  *  (WKWebView before Safari 17, i.e. macOS 11 and 12). */
 export const TypeChecklist = Object.freeze({ POPOVER: 'popover', INLINE: 'inline' });
