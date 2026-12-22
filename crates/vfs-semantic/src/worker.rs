@@ -122,6 +122,9 @@ mod onnx {
     use crate::pieces::{self, PieceTokenizer};
     use crate::{ModelId, LOCAL_MODEL};
 
+    /// Extension of a conversion under way.
+    const PART: &str = "part";
+
     /// The loaded model.
     pub struct Model {
         pub id: ModelId,
@@ -137,14 +140,14 @@ mod onnx {
             let tokenizer = pieces::load(&dir.join(id.tokenizer_file), id.max_tokens)?;
             let env = ort::init().build().map_err(|e| e.to_string())?;
             let mapped = dir.join(id.mapped_file);
+            let onnx = dir.join(id.model_file);
+            clean_up(dir);
             if !mapped.exists() {
-                convert(&env, &dir.join(id.model_file), &mapped)?;
+                convert(&env, &onnx, &mapped)?;
             }
-            let session = map(&env, &mapped, threads).inspect_err(|_| {
-                // Not a model this runtime reads: without it the install is incomplete, and
-                // the app downloads the model again.
-                let _ = std::fs::remove_file(&mapped);
-            })?;
+            // Again on every start, in case another program held the file open the first time.
+            let _ = std::fs::remove_file(&onnx);
+            let session = map(&env, &mapped, threads)?;
             Ok(Model {
                 id,
                 tokenizer,
@@ -219,10 +222,23 @@ mod onnx {
             .map_err(e)
     }
 
+    /// Deletes what conversions killed half way left in `dir`: a file older than a worker's
+    /// time to start is no running worker's.
+    fn clean_up(dir: &Path) {
+        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let old = || e.metadata().ok()?.modified().ok()?.elapsed().ok();
+            if e.path().extension().is_some_and(|x| x == PART)
+                && old().is_some_and(|age| age > crate::client::HELLO_TIMEOUT)
+            {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+    }
+
     /// Writes the downloaded `onnx` in ONNX Runtime's own format, the only one it can use in
-    /// place from a mapped file, and deletes `onnx`: the two are the same size.
+    /// place from a mapped file. The two are the same size, so only `mapped` is kept.
     fn convert(env: &Environment, onnx: &Path, mapped: &Path) -> Result<(), String> {
-        let part = mapped.with_extension(format!("{}.part", std::process::id()));
+        let part = mapped.with_extension(format!("{}.{PART}", std::process::id()));
         let written = builder(env, 1)?
             .with_config_entry("session.save_model_format", "ORT")
             .map_err(|e| e.to_string())?
@@ -241,7 +257,6 @@ mod onnx {
             // Another worker may have finished the same conversion first.
             return if mapped.exists() { Ok(()) } else { Err(e) };
         }
-        let _ = std::fs::remove_file(onnx);
         Ok(())
     }
 
@@ -259,8 +274,10 @@ mod onnx {
         builder(env, threads)?
             .commit_from_memory_directly(unsafe { &*bytes })
             .map_err(|e| {
-                // Windows does not delete a file that is still mapped.
+                // Not a model this runtime reads: without it the install is incomplete, and
+                // the app downloads the model again. Windows does not delete a mapped file.
                 drop(unsafe { Box::from_raw(bytes) });
+                let _ = std::fs::remove_file(path);
                 e.to_string()
             })
     }
@@ -420,9 +437,16 @@ mod tests {
             names.sort();
             names
         };
+        // What a conversion killed half way left, and one that may still be running.
+        let aged = std::fs::File::create(dir.path().join("model.1.part")).unwrap();
+        aged.set_modified(std::time::SystemTime::now() - 2 * crate::client::HELLO_TIMEOUT)
+            .unwrap();
+        drop(aged);
+        std::fs::write(dir.path().join("model.2.part"), b"").unwrap();
         std::fs::write(dir.path().join("model.ort"), b"not a model").unwrap();
         assert!(onnx::Model::load(dir.path(), 1).is_err());
-        assert_eq!(files(), ["tokenizer.json"]);
+        assert_eq!(files(), ["model.2.part", "tokenizer.json"]);
+        std::fs::remove_file(dir.path().join("model.2.part")).unwrap();
 
         std::fs::write(dir.path().join("model.onnx"), b"not a model").unwrap();
         assert!(onnx::Model::load(dir.path(), 1).is_err());

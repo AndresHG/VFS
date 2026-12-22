@@ -30,7 +30,7 @@ model into memory and optimizes the copy, 285–295 MB.
   model, without downloading or converting it again.
 - R6. IF the converted model cannot be loaded, THEN THE worker SHALL delete it, which leaves
   the install incomplete, and the app downloads the model again. A conversion cut short
-  SHALL leave the download in place.
+  SHALL leave the download in place, and a later start SHALL delete its partial file.
 
 ## Acceptance scenarios
 
@@ -47,7 +47,8 @@ model into memory and optimizes the copy, 285–295 MB.
 - AC-4 (R3) Given an archive, when the confirmation is asked for, then the memory while
   searching is below the memory while preparing. Test in `meaning.rs`.
 - AC-5 (R6) Given a damaged converted model, when the worker starts, then it fails and the file
-  is gone; given a damaged download, it fails and the folder is as it was. Test in `worker.rs`.
+  is gone, with any partial file old enough to be nobody's; given a damaged download, it fails
+  and the folder is as it was. Test in `worker.rs`.
 
 ## Measurements
 
@@ -62,7 +63,7 @@ out clean pages of mapped files. Resident memory, which counts them, is in paren
 | CPU for 32 long texts, two threads | 3.81–3.84 s | 3.55–3.58 s |
 | CPU to load | not measured | 0.18 s |
 | First start only, converting | – | peak 496 MB, given back with the first batch |
-| Lowest cosine against the previous worker, 469 vectors | – | 0.999999 |
+| Lowest cosine against the previous worker, those texts and one query | – | 0.999999 |
 
 Disk is unchanged: the converted model replaces the download, at the same 118 MB; during the
 conversion both exist. The worker binary goes from 22.4 to 22.3 MB. The one new dependency,
@@ -84,7 +85,8 @@ the figures come from the Mac.
 - Antivirus: a locked file fails the rename, the partial file is removed and the download
   stays; the next start tries again.
 - Killed mid-write: the converted model is written under another name, synced and renamed
-  (R6). Two workers may convert at once: each writes its own file and either result serves.
+  (R6); a killed one's partial file goes at a later start. A new worker gets 300 s to
+  start, not 120, for a first start on a busy HDD. Two workers may convert at once: each writes its own file and either result serves.
 - A million hits: n/a, no query path changes.
 - Denied folders, links, cloud files: n/a, no user file is read here.
 - User files: none is touched.
