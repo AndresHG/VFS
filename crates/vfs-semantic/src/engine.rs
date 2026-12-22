@@ -122,21 +122,21 @@ pub fn run(
     progress: &mut dyn FnMut(Progress) -> bool,
 ) -> Result<RunSummary> {
     let started = Instant::now();
-    let visible: Option<HashSet<i64>> = match ai {
-        ScopeState::All => None,
-        ScopeState::Chosen(s) => Some(vfs_content::Searcher::open(index_db)?.ai_doc_ids(s)?),
-        ScopeState::Empty => Some(HashSet::new()),
-        ScopeState::Unreadable => {
-            return Ok(RunSummary {
-                elapsed_ms: started.elapsed().as_millis() as u64,
-                ..RunSummary::default()
-            })
-        }
-    };
+    if matches!(ai, ScopeState::Unreadable) {
+        return Ok(RunSummary {
+            elapsed_ms: started.elapsed().as_millis() as u64,
+            ..RunSummary::default()
+        });
+    }
     let content = ChunkReader::open(index_db)?;
     // Asked before the documents are listed too: one read while the run goes on is not in its
     // list, and the next run embeds it.
     let read_before = all_read(index_db, ai, &content)?;
+    let visible: Option<HashSet<i64>> = match ai {
+        ScopeState::All => None,
+        ScopeState::Chosen(s) => Some(vfs_content::Searcher::open(index_db)?.ai_doc_ids(s)?),
+        ScopeState::Empty | ScopeState::Unreadable => Some(HashSet::new()),
+    };
     let mut store = Store::open(index_db)?;
     let set = store.set_id(&embedder.model())?;
     let mut sum = RunSummary::default();

@@ -418,7 +418,7 @@ export const es = {
   meaningConfirmYesAgain: 'Activar',
   meaningDownloading: (done, total) => `Descargando el modelo: ${done} de ${total}`,
   meaningNoContent: 'Esperando a que se lea el texto de los documentos.',
-  // VFS-63 R3, R5: no folder chosen; and what waits for the reading of the whole archive.
+  // VFS-63 R3, R5: no folder chosen; and, VFS-68 R4, what waits for the chosen folders to be read.
   meaningNoFolders: 'Falta elegir qué carpetas preparar; hasta entonces se busca solo por palabras.',
   meaningNothingRead: 'Las carpetas elegidas no tienen documentos con texto que preparar.',
   meaningUntilRead: 'Preparado lo leído hasta ahora. Podrá usarla en cuanto se lean las carpetas elegidas, que van primero.',

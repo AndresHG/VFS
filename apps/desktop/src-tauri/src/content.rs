@@ -113,7 +113,7 @@ impl<R: Runtime> Events for AppEvents<R> {
         // A finished content run may have read new text: search by meaning embeds it once
         // content indexing is quiet (VFS-29 R4).
         if crate::meaning::content_status_reports_text(status) {
-            self.chosen_read();
+            self.new_text();
         }
     }
 
@@ -123,6 +123,13 @@ impl<R: Runtime> Events for AppEvents<R> {
 
     /// Search by meaning embeds the text just read and can then serve (VFS-68 R2).
     fn chosen_read(&self) {
+        self.new_text();
+    }
+}
+
+impl<R: Runtime> AppEvents<R> {
+    /// Tells search by meaning there may be new text to embed.
+    fn new_text(&self) {
         if let Some(m) = self.app.try_state::<crate::meaning::MeaningRuns>() {
             m.notify_content_changed();
         }

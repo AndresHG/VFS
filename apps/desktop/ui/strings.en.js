@@ -411,7 +411,7 @@ export const en = {
   meaningConfirmYesAgain: 'Turn on',
   meaningDownloading: (done, total) => `Downloading the model: ${done} of ${total}`,
   meaningNoContent: 'Waiting for the text of the documents to be read.',
-  // VFS-63 R3, R5: no folder chosen; and what waits for the reading of the whole archive.
+  // VFS-63 R3, R5: no folder chosen; and, VFS-68 R4, what waits for the chosen folders to be read.
   meaningNoFolders: 'Choose which folders to prepare; until then, search uses words only.',
   meaningNothingRead: 'The chosen folders have no documents with text to prepare.',
   meaningUntilRead: 'What has been read so far is prepared. You can use it as soon as the chosen folders are read; they go first.',

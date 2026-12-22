@@ -278,7 +278,7 @@ const offer = {
 };
 const factText = (view) => view.facts.map(([label, text]) => `${label}: ${text}`).join('\n');
 
-/** VFS-29 R1a, R15, VFS-63 AC-1 (R1): the confirmation names the folders and documents it will
+/** VFS-29 R1a, R15, VFS-63 AC-1 (R1), VFS-68 R4: the confirmation names the folders and documents it will
  *  prepare, the download size, the time for them, the memory needed while preparing and while
  *  searching, and when the search memory is released, before anything is downloaded. */
 test('search by meaning asks first, with the folders, the size, the time and the memory', () => {
@@ -335,8 +335,9 @@ test('the meaning status line follows the service', () => {
   }
 });
 
-/** VFS-63 AC-3 (R3), AC-5 (R5): no folder chosen says so and offers the choice; while the
- *  archive is still being read the line says what the wait is for and whether it serves already. */
+/** VFS-63 AC-3 (R3), AC-5 (R5), VFS-68 AC-3 (R4): no folder chosen says so and offers the
+ *  choice; while documents are still being read the line names the chosen folders as what the
+ *  wait is for and says whether it serves already. */
 test('the meaning status line says what is missing', () => {
   const none = meaning(MeaningPhase.NO_FOLDERS);
   assert.deepEqual(meaningStatusLine(L, none), { text: S.meaningNoFolders, action: MeaningAction.CHOOSE });
@@ -346,6 +347,7 @@ test('the meaning status line says what is missing', () => {
   const waiting = meaning(MeaningPhase.NO_CONTENT);
   assert.equal(meaningStatusLine(L, waiting, reading(ContentPhase.READING, 0)).text, S.meaningNoContent);
   assert.equal(meaningStatusLine(L, waiting, reading(ContentPhase.READING, 403)).text, S.meaningUntilRead);
+  for (const s of [S.meaningUntilRead, S.meaningMoreWhenRead]) assert.match(s, /carpetas elegidas/);
   assert.match(meaningStatusLine(L, waiting, reading(ContentPhase.PAUSED, 403)).text, /en pausa\.$/);
   const serves = meaning(MeaningPhase.NO_CONTENT, { searchable: true });
   assert.equal(meaningStatusLine(L, serves, reading(ContentPhase.READING, 403)).text, S.meaningMoreWhenRead);
