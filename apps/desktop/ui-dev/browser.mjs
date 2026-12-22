@@ -99,8 +99,10 @@ export async function startBrowser() {
   const chrome = await launch();
   await chrome.send('Page.enable');
   await chrome.send('Runtime.enable');
-  // Headless Chrome may hide the scrollbars.
+  // Scrollbars that take 15 px, as on Windows: headless Chrome may hide them, and on a Mac with a
+  // trackpad they overlay the page.
   await chrome.send('Emulation.setScrollbarsHidden', { hidden: false });
+  const bars = '* { scrollbar-color: auto !important; scrollbar-width: auto !important; } ::-webkit-scrollbar { width: 15px; height: 15px; } ::-webkit-scrollbar-thumb { background: #888; } ::-webkit-scrollbar-corner { background: transparent; }';
 
   async function evaluate(expression) {
     const { result, exceptionDetails } = await chrome.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
@@ -122,6 +124,7 @@ export async function startBrowser() {
     const loaded = chrome.once('Page.loadEventFired');
     await chrome.send('Page.navigate', { url: `${base}${options}${locale}` });
     await loaded;
+    await evaluate(`document.head.append(Object.assign(document.createElement('style'), { textContent: ${JSON.stringify(bars)} }))`);
     await until(`document.getElementById('open-folders').textContent.trim() !== ''`, 'the bottom bar');
   }
 

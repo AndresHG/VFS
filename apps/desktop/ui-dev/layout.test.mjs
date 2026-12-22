@@ -371,6 +371,16 @@ for (const [viewport, text] of [[VIEWPORTS[6], TEXT[0]], [VIEWPORTS[6], TEXT[1]]
   });
 }
 
+/** VFS-35 R2: in a short window the filters scroll sideways when they do not fit; the scrollbar
+ *  takes its own room below them (as on Windows), and nothing scrolls up and down. */
+test('a filter line wider than the minimum window is not cut by its scrollbar', async () => {
+  await openFilterLine(VIEWPORTS[6], TEXT[1], Lang.ES);
+  await evaluate(`document.getElementById('f-type').style.paddingInline = '8rem'`);
+  const line = await evaluate(`(() => { const f = document.getElementById('filters'); return { bar: f.offsetHeight - f.clientHeight, hidden: f.scrollHeight - f.clientHeight }; })()`);
+  assert.deepEqual(line, { bar: 15, hidden: 0 });
+  await assertVisible(FILTER, 'a wide button');
+});
+
 /* ---------------------------------------------------------------- VFS-42 AC-7 */
 
 /** How the results header sits: the tabs' boxes, whether each tab shows its whole word, and
