@@ -410,6 +410,7 @@ export const en = {
   meaningNoContent: 'Waiting for the text of the documents to be read.',
   // VFS-63 R3, R5: no folder chosen; and what waits for the reading of the whole archive.
   meaningNoFolders: 'Choose which folders to prepare; until then, search uses words only.',
+  meaningNothingRead: 'The chosen folders have no documents with text to prepare.',
   meaningUntilRead: (done, total) => `What has been read so far is prepared. You can use it once the documents have been read (${done} of ${total}).`,
   meaningMoreWhenRead: (done, total) => `You can use it now. It will be complete once the documents have been read (${done} of ${total}).`,
   meaningReadingPaused: 'Reading is paused.',

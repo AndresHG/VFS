@@ -327,7 +327,7 @@ test('the meaning status line follows the service', () => {
   const wait = meaningStatusLine(L, meaning(MeaningPhase.WAITING, { done: 10, total: 30, phase: { reason: ContentWait.DISK_BUSY } }));
   assert.match(wait.text, /el disco está ocupado/);
   assert.deepEqual(meaningStatusLine(L, meaning(MeaningPhase.PAUSED)), { text: S.meaningPaused, action: MeaningAction.RESUME });
-  assert.deepEqual(meaningStatusLine(L, meaning(MeaningPhase.FINISHED)), { text: S.meaningFinished, action: null });
+  assert.deepEqual(meaningStatusLine(L, meaning(MeaningPhase.FINISHED, { searchable: true })), { text: S.meaningFinished, action: null });
   assert.equal(meaningStatusLine(L, meaning(MeaningPhase.FAILED, { phase: { detail: 'x' } })).text, S.meaningFailed);
   for (const kind of Object.values(MeaningPhase).filter((k) => k !== MeaningPhase.OFF)) {
     assert.ok(meaningStatusLine(L, meaning(kind))?.text, `a line for ${kind}`);
@@ -341,6 +341,7 @@ test('the meaning status line says what is missing', () => {
   assert.deepEqual(meaningStatusLine(L, none), { text: S.meaningNoFolders, action: MeaningAction.CHOOSE });
   assert.equal(meaningStatusLine(L, none, { unreadable: true }).text, S.scopeUnreadable);
   const reading = (kind, done) => ({ content: { settings: { enabled: true }, phase: { kind }, done, total: 1200 } });
+  assert.deepEqual(meaningStatusLine(L, meaning(MeaningPhase.FINISHED)), { text: S.meaningNothingRead, action: MeaningAction.CHOOSE });
   const waiting = meaning(MeaningPhase.NO_CONTENT);
   assert.equal(meaningStatusLine(L, waiting, reading(ContentPhase.READING, 0)).text, S.meaningNoContent);
   assert.equal(meaningStatusLine(L, waiting, reading(ContentPhase.READING, 403)).text, S.meaningUntilRead('403', '1.200'));

@@ -127,7 +127,7 @@ const SCREENS = {
     await confirmation('folders chosen');
     await save([]);
     await evaluate(`document.getElementById('confirm-meaning').close('enable')`);
-    await until(`!document.getElementById('meaning-action').hidden && document.getElementById('meaning-on').checked`, 'the card asking for folders');
+    await until(`document.getElementById('meaning-action').dataset.action === 'choose'`, 'the card asking for folders');
     await evaluate(`document.getElementById('meaning-action').scrollIntoView({ block: 'end' })`);
     await check('card with no folders');
   },

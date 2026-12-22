@@ -320,6 +320,11 @@ fn with_no_folder_chosen_it_waits_for_one() {
     wait_for(&svc, "no folders again", |s| {
         s.phase == Phase::NoFolders && !s.searchable
     });
+    let t = Instant::now();
+    while stored(&app) > 0 {
+        assert!(t.elapsed() < Duration::from_secs(60), "the vectors stay");
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }
 
 /// VFS-63 AC-3 (R3): a choice that cannot be read, and one emptied while documents wait to be
@@ -386,7 +391,7 @@ fn another_choice_ends_the_run_in_flight() {
         busy_after: Some(1),
         ..App::new(0)
     };
-    let many = index_folder(&app, "muchos", 400);
+    let many = index_folder(&app, "muchos", 100);
     let few = index_folder(&app, "pocos", 3);
     let svc = app.start("https://h/model");
     choose(&app, &svc, &[&many]);
@@ -399,7 +404,7 @@ fn another_choice_ends_the_run_in_flight() {
     wait_for(&svc, "finished", |s| s.phase == Phase::Finished);
     assert_eq!(stored(&app), 3);
     let log = app.log.lock().unwrap();
-    assert!(log.iter().all(|s| s.done < 400), "the old run went on");
+    assert!(log.iter().all(|s| s.done < 100), "the old run went on");
 }
 
 /// VFS-29 AC-4 (R4): with the switch on, a document content indexing reads later is
