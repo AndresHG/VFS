@@ -33,8 +33,8 @@ pub struct WorkerConfig {
     pub timeout: Duration,
 }
 
-/// Resident memory measured for e5-small int8 at two threads on 512-token chunks is about
-/// 0.7 GB (29c); the cap leaves room above it.
+/// The worker's first start, which converts the model, peaks at 0.5 GB; after that it takes
+/// about 0.1 GB (VFS-61). The cap leaves room above both.
 pub const DEFAULT_MEM_CAP: u64 = 1 << 30;
 
 /// How long a new worker may take to load its model and say hello.

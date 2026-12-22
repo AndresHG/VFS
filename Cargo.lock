@@ -7826,6 +7826,7 @@ dependencies = [
  "blake3",
  "libc",
  "log",
+ "memmap2",
  "minisign-verify",
  "ort",
  "rusqlite",

@@ -142,7 +142,8 @@ enum Cmd {
     EmbedIndex {
         #[arg(long)]
         db: PathBuf,
-        /// Folder holding the model's `model.onnx` and `tokenizer.json`.
+        /// Folder holding the model's `model.onnx` and `tokenizer.json`. The first run replaces
+        /// `model.onnx` with `model.ort` (VFS-61).
         #[arg(long)]
         model_dir: PathBuf,
         /// The `vfs-embed` worker (default: next to this executable).

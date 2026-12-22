@@ -123,6 +123,7 @@ impl App {
                 check: Check::Sha256(MODEL_SHA),
                 bytes: Some(5),
                 executable: false,
+                becomes: None,
             }],
             worker,
             query,

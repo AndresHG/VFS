@@ -112,49 +112,39 @@ pub fn mean_pool(hidden: &[f32], len: usize, dim: usize) -> Vec<f32> {
 mod onnx {
     use std::path::Path;
 
-    use ort::session::builder::{AutoDevicePolicy, GraphOptimizationLevel};
-    use ort::session::Session;
+    use memmap2::Mmap;
+    use ort::environment::Environment;
+    use ort::memory::{AllocationDevice, AllocatorType, MemoryInfo, MemoryType};
+    use ort::session::builder::{AutoDevicePolicy, GraphOptimizationLevel, SessionBuilder};
+    use ort::session::InMemorySession;
     use ort::value::Tensor;
-    use tokenizers::Tokenizer;
 
+    use crate::pieces::{self, PieceTokenizer};
     use crate::{ModelId, LOCAL_MODEL};
 
     /// The loaded model.
     pub struct Model {
         pub id: ModelId,
-        tokenizer: Tokenizer,
-        session: Session,
+        tokenizer: PieceTokenizer,
+        session: InMemorySession<'static>,
     }
 
     impl Model {
-        /// Loads the model and tokenizer files from `dir`, on the CPU only: ONNX Runtime's
-        /// automatic device choice hands the graph to Core ML on macOS, which was twice as
-        /// slow and took twice the memory here (measured in 29c).
+        /// Loads the model and tokenizer files from `dir`. The weights stay in the file, read
+        /// through the system's file cache, instead of being copied into memory (VFS-61 R2).
         pub fn load(dir: &Path, threads: usize) -> Result<Model, String> {
             let id = LOCAL_MODEL;
-            let mut tokenizer =
-                Tokenizer::from_file(dir.join(id.tokenizer_file)).map_err(|e| e.to_string())?;
-            tokenizer
-                .with_truncation(Some(tokenizers::TruncationParams {
-                    max_length: id.max_tokens,
-                    ..Default::default()
-                }))
-                .map_err(|e| e.to_string())?;
-            tokenizer.with_padding(None);
+            let tokenizer = pieces::load(&dir.join(id.tokenizer_file), id.max_tokens)?;
             let env = ort::init().build().map_err(|e| e.to_string())?;
-            let e = |e: ort::Error<_>| e.to_string();
-            let session = Session::builder(&env)
-                .map_err(|e| e.to_string())?
-                .with_auto_device(AutoDevicePolicy::PreferCPU)
-                .map_err(e)?
-                .with_optimization_level(GraphOptimizationLevel::Level3)
-                .map_err(e)?
-                .with_intra_threads(threads)
-                .map_err(e)?
-                .with_inter_threads(1)
-                .map_err(e)?
-                .commit_from_file(dir.join(id.model_file))
-                .map_err(|e| e.to_string())?;
+            let mapped = dir.join(id.mapped_file);
+            if !mapped.exists() {
+                convert(&env, &dir.join(id.model_file), &mapped)?;
+            }
+            let session = map(&env, &mapped, threads).inspect_err(|_| {
+                // Not a model this runtime reads: without it the install is incomplete, and
+                // the app downloads the model again.
+                let _ = std::fs::remove_file(&mapped);
+            })?;
             Ok(Model {
                 id,
                 tokenizer,
@@ -197,6 +187,82 @@ mod onnx {
             }
             Ok(out)
         }
+    }
+
+    /// Session options on the CPU only: ONNX Runtime's automatic device choice hands the graph
+    /// to Core ML on macOS, which was twice as slow and took twice the memory here (measured in
+    /// 29c).
+    fn builder(env: &Environment, threads: usize) -> Result<SessionBuilder, String> {
+        let e = |e: ort::Error<_>| e.to_string();
+        // Without the arena, memory used by one long text is returned after it.
+        let plain = MemoryInfo::new(
+            AllocationDevice::CPU,
+            0,
+            AllocatorType::Device,
+            MemoryType::Default,
+        )
+        .map_err(|e| e.to_string())?;
+        SessionBuilder::new(env)
+            .map_err(|e| e.to_string())?
+            .with_auto_device(AutoDevicePolicy::PreferCPU)
+            .map_err(e)?
+            // Level 3 adds only layouts tied to this CPU, which a stored model must not hold.
+            .with_optimization_level(GraphOptimizationLevel::Level2)
+            .map_err(e)?
+            .with_intra_threads(threads)
+            .map_err(e)?
+            .with_inter_threads(1)
+            .map_err(e)?
+            .with_allocator(plain)
+            .map_err(e)?
+            .with_memory_pattern(false)
+            .map_err(e)
+    }
+
+    /// Writes the downloaded `onnx` in ONNX Runtime's own format, the only one it can use in
+    /// place from a mapped file, and deletes `onnx`: the two are the same size.
+    fn convert(env: &Environment, onnx: &Path, mapped: &Path) -> Result<(), String> {
+        let part = mapped.with_extension(format!("{}.part", std::process::id()));
+        let written = builder(env, 1)?
+            .with_config_entry("session.save_model_format", "ORT")
+            .map_err(|e| e.to_string())?
+            .with_optimized_model_path(&part)
+            .map_err(|e| e.to_string())?
+            .commit_from_file(onnx)
+            .map_err(|e| e.to_string())
+            .and_then(|_| {
+                // Windows only flushes a file open for writing.
+                let f = std::fs::File::options().write(true).open(&part);
+                f.and_then(|f| f.sync_all()).map_err(|e| e.to_string())?;
+                std::fs::rename(&part, mapped).map_err(|e| e.to_string())
+            });
+        if let Err(e) = written {
+            let _ = std::fs::remove_file(&part);
+            // Another worker may have finished the same conversion first.
+            return if mapped.exists() { Ok(()) } else { Err(e) };
+        }
+        let _ = std::fs::remove_file(onnx);
+        Ok(())
+    }
+
+    fn map(
+        env: &Environment,
+        path: &Path,
+        threads: usize,
+    ) -> Result<InMemorySession<'static>, String> {
+        let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+        // SAFETY: VFS writes the file once, under another name, and never changes it in place.
+        let bytes = unsafe { Mmap::map(&file) }.map_err(|e| e.to_string())?;
+        // The one model lives as long as the worker process.
+        let bytes: *mut Mmap = Box::into_raw(Box::new(bytes));
+        // SAFETY: a valid pointer, freed below only when no session was made from it.
+        builder(env, threads)?
+            .commit_from_memory_directly(unsafe { &*bytes })
+            .map_err(|e| {
+                // Windows does not delete a file that is still mapped.
+                drop(unsafe { Box::from_raw(bytes) });
+                e.to_string()
+            })
     }
 }
 
