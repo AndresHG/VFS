@@ -2169,6 +2169,7 @@ function main(L) {
   /** VFS-63 R1, R2: the confirmation's text and buttons, asked again when the folders change. */
   async function drawMeaningOffer() {
     const mine = ++offering;
+    $('meaning-offer-yes').disabled = true; // until the figures shown are of the folders chosen
     const offer = await api.meaningOffer();
     if (mine !== offering) return;
     const view = meaningOffer(L, offer, { folders: aiScope.folders(), content: state.content, unreadable: aiScope.unreadable() });
@@ -2185,6 +2186,7 @@ function main(L) {
     $('meaning-offer-choose').classList.toggle('btn-primary', !view.yes);
     $('meaning-offer-yes').textContent = view.yes;
     $('meaning-offer-yes').hidden = !view.yes;
+    $('meaning-offer-yes').disabled = false;
   }
   meaningToggle.addEventListener('change', async () => {
     if (!meaningToggle.checked) { meaningCall(() => api.meaningSetEnabled(false)); return; }

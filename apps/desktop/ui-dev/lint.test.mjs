@@ -95,6 +95,27 @@ const SCREENS = {
       await check(tab);
     }
   },
+  /** VFS-63 R1–R3: the confirmation without and with folders chosen, and the card with none. */
+  async 'search by meaning'(check) {
+    const save = (include) => evaluate(`import('/ui/api.js').then(({ api }) => api.aiScopeSave({ include: ${JSON.stringify(include)}, exclude: [], names: [], types: [] })).then(() => true)`);
+    const confirmation = async (view) => {
+      await evaluate(`document.getElementById('open-settings').click()`);
+      await evaluate(`document.getElementById('stab-documents').click()`);
+      await until(`!document.getElementById('meaning-on').disabled`, 'the switch');
+      await evaluate(`document.getElementById('meaning-on').click()`);
+      await until(`document.getElementById('confirm-meaning').open`, 'the confirmation');
+      await check(view);
+    };
+    await confirmation('no folders');
+    await evaluate(`document.getElementById('confirm-meaning').close(); document.getElementById('settings').close()`);
+    await save(['Facturas', 'Trabajo', '2023', '2024/Facturas'].map((d) => `/Users/ana/Documentos/${d}`));
+    await confirmation('folders chosen');
+    await save([]);
+    await evaluate(`document.getElementById('confirm-meaning').close('enable')`);
+    await until(`!document.getElementById('meaning-action').hidden && document.getElementById('meaning-on').checked`, 'the card asking for folders');
+    await evaluate(`document.getElementById('meaning-action').scrollIntoView({ block: 'end' })`);
+    await check('card with no folders');
+  },
 };
 
 const VIEWPORTS = [

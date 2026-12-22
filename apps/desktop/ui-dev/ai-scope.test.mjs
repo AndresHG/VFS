@@ -4,7 +4,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { startBrowser } from './browser.mjs';
-import { LINT } from './lint.mjs';
 import { countLines, crumbsShown, shortPath, typesText } from '../ui/ai-scope.js';
 import { FolderState, ScopeType } from '../ui/contract.js';
 import { Lang, localeFor } from '../ui/strings.js';
@@ -206,8 +205,6 @@ test('search by meaning asks for folders first and its numbers follow them', asy
     const text = (id) => `document.getElementById('${id}').textContent`;
     assert.equal(await b.evaluate(text('confirm-meaning-title')), S.meaningOfferNoneTitle);
     assert.equal(await b.evaluate(`document.getElementById('meaning-offer-yes').hidden`), true);
-    const issues = async () => (await b.evaluate(`(${LINT})(document.getElementById('confirm-meaning'))`));
-    assert.deepEqual(await issues(), []);
     const pick = async (name) => {
       await b.evaluate(`document.getElementById('meaning-offer-choose').click()`);
       await b.until(`document.getElementById('ai-scope-picker').open`, 'the window');
@@ -223,7 +220,6 @@ test('search by meaning asks for folders first and its numbers follow them', asy
     assert.equal(await b.evaluate(text('confirm-meaning-title')), S.meaningConfirmTitle);
     await pick('Trabajo');
     await b.until(`${text('meaning-offer-facts')}.includes(${JSON.stringify(S.meaningOfferDocsText(S.scopeDocs('192'), '318'))})`, 'the new number');
-    assert.deepEqual(await issues(), []);
     await b.evaluate(`document.getElementById('meaning-offer-yes').click()`);
     await b.until(`document.getElementById('meaning-on').checked`, 'the switch on');
   } finally {

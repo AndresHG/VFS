@@ -23,10 +23,10 @@ empty set counts as searchable, so each search then loads the model for nothing.
 - R2. THE confirmation SHALL open the folder choice, and WHEN a choice is saved its figures
   SHALL follow. WHILE no folder is chosen, it SHALL offer only the choice, not turning on.
 - R3. WHILE search by meaning is on and no folder is chosen, or the choice cannot be read, THE
-  service SHALL download nothing and load no model, and its status SHALL say so and offer the
-  choice.
-- R4. WHEN the folder choice changes, THE service SHALL act on it at once, without the wait for
-  content indexing to settle.
+  service SHALL download nothing, serve no search and load no model, and its status SHALL say
+  so and offer the choice. Vectors kept on disk serve again once there is a choice.
+- R4. WHEN the folder choice changes, THE service SHALL act on it at once: it ends the download
+  or run in flight, keeping what is stored, and does not wait for content indexing to settle.
 - R5. WHILE documents are still being read, THE status SHALL say how many are left and whether
   search by meaning can be used already.
 - R6. THE folder choice SHALL say that it also decides what search by meaning prepares, and
@@ -39,16 +39,19 @@ empty set counts as searchable, so each search then loads the model for nothing.
 - AC-2 (R2) With no folder chosen the confirmation has no button to turn it on; choosing one
   from it shows its documents and the button, and choosing another changes the number.
 - AC-3 (R3) On with no folder chosen: no model file, no worker, not searchable, and a status
-  whose button opens the choice.
+  whose button opens the choice. The same for a choice that cannot be read, or emptied while
+  documents wait to be read, after vectors were stored and after a restart.
 - AC-4 (R4) Choosing a folder starts the download and the run even with a long settling time;
-  removing every folder drops the vectors.
+  removing every folder drops the vectors and ends a download in flight; another choice part
+  way through a run embeds nothing more of the old one.
 - AC-5 (R5) With 403 of 1,200 documents read, the status line gives both numbers, and says
   when the reading is paused.
 
 ## Cost
 
 Less than before: no download, worker or query model with no folder chosen. The confirmation
-runs the counting query of «Qué puede leer la IA» once each time it is drawn. While content
+runs the counting query of «Qué puede leer la IA» once each time it is drawn (15 ms on
+the 238,000-file development index, VFS-55 D12). While content
 changes settle, the service thread now sleeps; before, it spun on one core for up to two
 minutes after each reported change.
 
