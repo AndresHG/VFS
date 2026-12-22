@@ -304,6 +304,8 @@ fn rank_rows(rows: &Rows, q: &[f32], n: usize) -> Result<Vec<MeaningHit>, String
         by_distance.select_nth_unstable(take);
         by_distance.truncate(take);
     }
+    // Read in the order they are stored, which a spinning disk answers with shorter seeks.
+    by_distance.sort_unstable_by_key(|&(_, i)| i);
     let mut scored: Vec<(f32, usize)> = Vec::with_capacity(take);
     for (_, i) in by_distance {
         if let Some((q8, scale)) = rows

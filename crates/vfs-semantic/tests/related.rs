@@ -1,6 +1,8 @@
 //! Document vectors and «Relacionados» (VFS-53) against a real `content.db` and `vectors.db`,
 //! with a fake embedder whose vectors follow the subject of each text.
 
+mod old_store;
+
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::time::Instant;
@@ -168,7 +170,7 @@ fn a_version_2_store_gains_document_vectors_without_embedding() {
     embed(&a.db);
     let vectors_before;
     {
-        let c = rusqlite::Connection::open(store::store_path(&a.db)).unwrap();
+        let c = old_store::as_version_3(&a.db);
         c.execute_batch("DROP TABLE docs; PRAGMA user_version = 2;")
             .unwrap();
         vectors_before = c
@@ -315,34 +317,39 @@ fn building_document_vectors_cost() {
     let db = dir.path().join("index.db");
     let mut s = Store::open(&db).unwrap();
     let set = s.set_id(&model()).unwrap();
-    let mut locations = Vec::new();
+    let mut reads = Vec::new();
     let mut batch = Vec::new();
     // 6,000 documents in release for the PR's figure; 600 in a debug build to keep CI fast.
     let n_docs: i64 = if cfg!(debug_assertions) { 600 } else { 6_000 };
     for doc in 0..n_docs {
+        let mut chunks = Vec::new();
         for ord in 0..9u32 {
             let t = format!("d{doc} c{ord}");
             let h = store::text_hash(&t);
-            locations.push((h, doc, ord));
+            chunks.push((ord, h));
             batch.push((h, fake_vector(&t, LOCAL_MODEL.dim)));
             if batch.len() == 4_096 {
                 s.insert(set, &batch).unwrap();
                 batch.clear();
             }
         }
+        reads.push(store::DocRead {
+            file_id: doc,
+            stamp: Some(1),
+            chunks,
+        });
     }
     s.insert(set, &batch).unwrap();
-    locations.sort_unstable();
-    s.set_locations(&locations).unwrap();
+    s.put_reads(&reads, &mut Default::default()).unwrap();
     let t = Instant::now();
-    let u = related::update_docs(&mut s, set, &AtomicBool::new(false)).unwrap();
+    let u = related::update_docs(&mut s, set, None, &AtomicBool::new(false)).unwrap();
     eprintln!(
         "document vectors for {n_docs} documents: {} ms",
         t.elapsed().as_millis()
     );
     assert_eq!(u.written, n_docs as u64);
     let t = Instant::now();
-    let u = related::update_docs(&mut s, set, &AtomicBool::new(false)).unwrap();
+    let u = related::update_docs(&mut s, set, None, &AtomicBool::new(false)).unwrap();
     eprintln!("unchanged update: {} ms", t.elapsed().as_millis());
     assert_eq!(u.written, 0);
 }

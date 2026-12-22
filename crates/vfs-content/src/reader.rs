@@ -10,6 +10,10 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use crate::store::{decompress, store_path};
 use crate::Result;
 
+use vfs_core::content::ContentState;
+
+const DOC_STAMPS_SQL: &str = "SELECT file_id, size, mtime, attempts FROM docs WHERE state = ?1";
+
 /// A read-only view of the documents and chunks of the content store.
 pub struct ChunkReader {
     conn: Connection,
@@ -30,15 +34,22 @@ impl ChunkReader {
         Ok(ChunkReader { conn })
     }
 
-    /// Ids of the documents whose text is stored, ascending.
-    pub fn doc_ids(&self) -> Result<Vec<i64>> {
-        let mut st = self
+    /// The documents whose text is stored, ascending by id, each with values that change
+    /// whenever its text may have: every extraction counts one more attempt, and a rebuilt
+    /// store has another identity (VFS-62 R1). Read from the `docs_meta` index, never from the
+    /// rows that hold the text.
+    pub fn doc_stamps(&self) -> Result<Vec<(i64, [i64; 4])>> {
+        let store: i64 = self
             .conn
-            .prepare("SELECT file_id FROM docs WHERE text IS NOT NULL ORDER BY file_id")?;
-        let ids = st
-            .query_map([], |r| r.get(0))?
-            .collect::<rusqlite::Result<_>>()?;
-        Ok(ids)
+            .pragma_query_value(None, "application_id", |r| r.get(0))?;
+        let mut st = self.conn.prepare(DOC_STAMPS_SQL)?;
+        let mut docs = st
+            .query_map([ContentState::Indexed as i64], |r| {
+                Ok((r.get(0)?, [store, r.get(1)?, r.get(2)?, r.get(3)?]))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        docs.sort_unstable();
+        Ok(docs)
     }
 
     /// The chunks of one document with their text, `(ordinal, text)` in order (VFS-2 R11);
@@ -90,5 +101,41 @@ impl ChunkReader {
             .conn
             .query_row("SELECT count(*) FROM queue", [], |r| r.get(0))?;
         Ok(n == 0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// VFS-62 AC-4 (R1): the stamps come from the `docs_meta` index alone, never from the
+    /// rows that hold the text; a store made again gives other stamps for the same files.
+    #[test]
+    fn stamps_are_read_without_the_text() {
+        let dir = tempfile::tempdir().unwrap();
+        let index = dir.path().join("index.db");
+        let stamps = || {
+            crate::store::open_or_create(&index)
+                .unwrap()
+                .execute(
+                    "INSERT INTO docs(file_id, dir_id, name, size, mtime, state, bytes_read,
+                         extract_ms) VALUES (5, 1, 'carta.txt', 10, 20, 2, 10, 1)",
+                    [],
+                )
+                .unwrap();
+            let r = ChunkReader::open(&index).unwrap();
+            let plan: String = r
+                .conn
+                .query_row(&format!("EXPLAIN QUERY PLAN {DOC_STAMPS_SQL}"), [2], |r| {
+                    r.get(3)
+                })
+                .unwrap();
+            assert!(plan.contains("COVERING INDEX docs_meta"), "{plan}");
+            r.doc_stamps().unwrap()
+        };
+        let first = stamps();
+        assert_eq!(first[0].1[1..], [10, 20, 1]);
+        crate::store::delete(&index).unwrap();
+        assert_ne!(stamps(), first);
     }
 }

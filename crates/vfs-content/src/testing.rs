@@ -22,7 +22,8 @@ pub fn write_doc_at(
     let conn = store::open_or_create(index_db)?;
     conn.execute(
         "INSERT OR REPLACE INTO docs(file_id, dir_id, name, size, mtime, state, bytes_read,
-            extract_ms, text) VALUES (?1, ?2, ?3, 1, 1, 2, 1, 1, ?4)",
+            extract_ms, text, attempts) VALUES (?1, ?2, ?3, 1, 1, 2, 1, 1, ?4,
+            COALESCE((SELECT attempts FROM docs WHERE file_id = ?1), 0) + 1)",
         rusqlite::params![file_id, dir_id, name, store::compress(text)],
     )?;
     conn.execute("DELETE FROM chunks WHERE file_id = ?1", [file_id])?;

@@ -130,6 +130,7 @@ pub fn open_or_create(index_db: &Path) -> Result<Connection> {
         }
         if v == 0 {
             conn.execute_batch(SCHEMA)?;
+            conn.pragma_update(None, "application_id", new_store_id())?;
             conn.pragma_update(None, "user_version", STORE_VERSION)?;
         } else if v != STORE_VERSION {
             return Err(crate::Error::StoreVersion(v));
@@ -147,6 +148,15 @@ pub fn open_or_create(index_db: &Path) -> Result<Connection> {
         }
         other => other,
     }
+}
+
+/// Tells a rebuilt store from the one before it (`PRAGMA application_id`): the same file, read
+/// again by another extractor, may give another text (VFS-62 R1).
+fn new_store_id() -> i32 {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default();
+    (now.as_nanos() / 1000) as i32
 }
 
 fn needs_rebuild(e: &crate::Error) -> bool {

@@ -346,8 +346,8 @@ pub fn embed_index(
     } else {
         let secs = sum.elapsed_ms as f64 / 1000.0;
         println!(
-            "{} distinct texts, {} to embed: {} embedded, {} dropped in {secs:.1} s ({:.0} ms/text); complete: {}",
-            sum.texts,
+            "{} documents read, {} texts to embed: {} embedded, {} dropped in {secs:.1} s ({:.0} ms/text); complete: {}",
+            sum.docs_read,
             sum.pending,
             sum.embedded,
             sum.dropped,
