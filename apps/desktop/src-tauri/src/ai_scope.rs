@@ -151,20 +151,28 @@ fn folder_docs(index_db: &Path, paths: &[String]) -> Result<Vec<u64>, ApiError> 
         .collect()
 }
 
+/// Read documents `scope` shows, none when it chooses no folder, and all read documents.
+pub(crate) fn shown_docs(index_db: &Path, scope: &AiScope) -> Result<(u64, u64), ApiError> {
+    let (visible, total) = doc_counts(index_db, scope)?;
+    Ok((if scope.chooses_any() { visible } else { 0 }, total))
+}
+
+/// The chunks of `visible` documents out of `total`, at the archive's average per document.
+pub(crate) fn shown_chunks(index_db: &Path, visible: u64, total: u64) -> u64 {
+    if visible == 0 {
+        return 0;
+    }
+    let chunks = vfs_content::ChunkReader::open(index_db)
+        .and_then(|r| r.chunk_count())
+        .unwrap_or(0);
+    (chunks * visible).checked_div(total).unwrap_or(0)
+}
+
 fn counts(index_db: &Path, scope: &AiScope, meaning_on: bool) -> Result<ScopeCounts, ApiError> {
-    let (visible, total) = if scope.chooses_any() {
-        doc_counts(index_db, scope)?
-    } else {
-        (0, doc_counts(index_db, scope)?.1)
-    };
+    let (visible, total) = shown_docs(index_db, scope)?;
     let (mut fast, mut slow) = (None, None);
     if meaning_on {
-        // The chunks of the shown documents, at the archive's average per document.
-        let chunks = vfs_content::ChunkReader::open(index_db)
-            .and_then(|r| r.chunk_count())
-            .unwrap_or(0);
-        let shown = (chunks * visible).checked_div(total).unwrap_or(0);
-        let offer = crate::meaning::offer_for(shown, 0);
+        let offer = crate::meaning::offer_for(shown_chunks(index_db, visible, total), 0);
         (fast, slow) = (Some(offer.seconds_fast), Some(offer.seconds_slow));
     }
     Ok(ScopeCounts {
@@ -484,5 +492,58 @@ mod tests {
         let v = view(&db, dir.path(), true).unwrap();
         assert_eq!(v.file, ScopeFile::Empty);
         assert_eq!(v.counts.seconds_fast, Some(0));
+    }
+
+    /// VFS-63 AC-1 (R1): the confirmation counts and times the documents of the chosen folders
+    /// only, the same figures as «Qué puede leer la IA», and says when none is chosen.
+    #[test]
+    fn the_meaning_offer_follows_the_chosen_folders() {
+        let (dir, db_path, root) = index();
+        let mut conn = db::open_rw(&db_path).unwrap();
+        let tx = conn.transaction().unwrap();
+        let mut docs = Vec::new();
+        for (folder, name) in [
+            ("Privado", "1"),
+            ("Privado", "2"),
+            ("Privado", "3"),
+            ("a", "4"),
+        ] {
+            let sql = "SELECT id FROM dirs WHERE rel_path = ?1";
+            let dir_id: i64 = tx.query_row(sql, [folder], |r| r.get(0)).unwrap();
+            let name = format!("{name}.txt");
+            let f = ingest::NewFile {
+                name: &name,
+                size: 1,
+                mtime: 1,
+                lossy: false,
+            };
+            ingest::insert_file(&tx, dir_id, &f).unwrap();
+            docs.push((tx.last_insert_rowid(), dir_id, name));
+        }
+        tx.commit().unwrap();
+        for (id, dir_id, name) in docs {
+            let text = "Un texto del documento. ".repeat(200);
+            vfs_content::testing::write_doc_at(&db_path, id, dir_id, &name, &text).unwrap();
+        }
+        let none = crate::meaning::offer(&db_path, 9).unwrap();
+        assert!(!none.folders_chosen);
+        assert_eq!(
+            (none.documents, none.total_documents, none.chunks),
+            (0, 4, 0)
+        );
+        let only_a = AiScope::default().toggle(&root.join("a").to_string_lossy());
+        ai_scope::save(dir.path(), &only_a).unwrap();
+        let o = crate::meaning::offer(&db_path, 9).unwrap();
+        assert!(o.folders_chosen && o.chunks > 0);
+        assert_eq!((o.documents, o.total_documents), (1, 4));
+        let shown = counts(&db_path, &only_a, true).unwrap();
+        assert_eq!(shown.seconds_slow, Some(o.seconds_slow));
+        ai_scope::save(
+            dir.path(),
+            &AiScope::default().toggle(&root.to_string_lossy()),
+        )
+        .unwrap();
+        let all = crate::meaning::offer(&db_path, 9).unwrap();
+        assert_eq!((all.documents, all.chunks), (4, 4 * o.chunks));
     }
 }

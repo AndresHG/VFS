@@ -61,6 +61,8 @@ export function setupAiScope({ api, S, N, $, el, toast, onError }) {
   let saved = emptyScope();
   let groups = []; // [type, extensions] from the shell (VFS-56 R8)
   let rendered = 0; // drops a count line meant for an older render
+  let shown = null; // the last view drawn
+  const listeners = [];
 
   /* ------------------------------------------------------------------ the panel (R7, R8) */
 
@@ -84,6 +86,7 @@ export function setupAiScope({ api, S, N, $, el, toast, onError }) {
 
   function render(view) {
     saved = view.scope;
+    shown = view;
     $('ai-scope-section').hidden = false;
     const lines = countLines({ S, N }, view.counts);
     const chosen = view.items.length > 0;
@@ -108,6 +111,7 @@ export function setupAiScope({ api, S, N, $, el, toast, onError }) {
       ? S.scopeSummary(S.scopeFolders(N.count(view.items.length)), N.count(view.counts.visible),
         N.count(view.counts.total), typesText(S, saved.types))
       : $('ai-scope-none').textContent;
+    for (const cb of listeners) cb();
   }
 
   /** VFS-56 R8: with some types only, the count names them, out of the folders' documents. */
@@ -379,7 +383,8 @@ export function setupAiScope({ api, S, N, $, el, toast, onError }) {
     }
   }
 
-  $('ai-scope-add').addEventListener('click', () => {
+  /** Opens the window over whatever shows; `onChange` tells when a choice was saved. */
+  function choose() {
     draft = structuredClone(saved);
     level = null;
     docsOf.clear();
@@ -390,7 +395,8 @@ export function setupAiScope({ api, S, N, $, el, toast, onError }) {
     showPane(true);
     fillTry();
     changed();
-  });
+  }
+  $('ai-scope-add').addEventListener('click', choose);
   $('scope-cancel').addEventListener('click', () => picker.close());
   $('scope-save').addEventListener('click', async () => {
     if (await save(draft)) {
@@ -411,5 +417,12 @@ export function setupAiScope({ api, S, N, $, el, toast, onError }) {
       // A build without AI has no scope commands (VFS-28).
     }
   }
-  return { refresh };
+  return {
+    refresh,
+    choose,
+    onChange(cb) { listeners.push(cb); },
+    /** VFS-63 R1: the chosen folders, named as the list names them. */
+    folders: () => (shown?.items ?? []).map((i) => (i.path ? shortPath(S, i.path) : S.scopeNamed(i.label || i.name))),
+    unreadable: () => shown?.file === ScopeFile.UNREADABLE,
+  };
 }

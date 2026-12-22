@@ -273,6 +273,7 @@ fn meaning_phase_kinds() -> Vec<String> {
         M::Off,
         M::Downloading { done: 0, total: 0 },
         M::NoContent,
+        M::NoFolders,
         M::Embedding,
         M::Waiting {
             reason: WaitKind::InUse,
@@ -288,6 +289,7 @@ fn meaning_phase_kinds() -> Vec<String> {
             M::Off
             | M::Downloading { .. }
             | M::NoContent
+            | M::NoFolders
             | M::Embedding
             | M::Waiting { .. }
             | M::Paused

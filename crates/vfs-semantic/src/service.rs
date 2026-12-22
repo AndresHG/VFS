@@ -14,6 +14,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
+use vfs_content::ai_scope::ScopeState;
 use vfs_content::pace::{Decision, Pace, PaceConfig, Readings};
 use vfs_content::service::{Probes, WaitKind};
 
@@ -64,6 +65,9 @@ pub enum Phase {
     },
     /// Content search is off or has stored no text yet: nothing to embed.
     NoContent,
+    /// No folder is chosen in «Qué puede leer la IA», or the choice cannot be read: nothing to
+    /// embed until the user chooses (VFS-63 R3).
+    NoFolders,
     Embedding,
     /// Waiting between batches, with the reason (VFS-27 R7).
     Waiting {
@@ -139,6 +143,8 @@ struct State {
     status: Status,
     poked: bool,
     changed_at: Option<Instant>,
+    /// The user changed what the AI may read: the next run starts at once.
+    scope_changed: bool,
     shutdown: bool,
 }
 
@@ -188,6 +194,7 @@ impl MeaningService {
                     },
                     poked: true,
                     changed_at: None,
+                    scope_changed: false,
                     shutdown: false,
                 }),
                 wake: Condvar::new(),
@@ -267,9 +274,14 @@ impl MeaningService {
     }
 
     /// What the AI may read changed (VFS-55 R5a): a run embeds what the scope now shows and
-    /// drops what it no longer shows, as after new text.
+    /// drops what it no longer shows. The user is waiting for it, so it does not wait for
+    /// content indexing to settle (VFS-63 R4).
     pub fn notify_scope_changed(&self) {
-        self.notify_content_changed();
+        let mut st = self.shared.lock();
+        st.scope_changed = true;
+        st.poked = true;
+        drop(st);
+        self.shared.wake.notify_all();
     }
 
     /// After an update that failed to install: undoes [`MeaningService::shutdown`] and starts
@@ -388,14 +400,16 @@ impl Shared {
     }
 }
 
+/// A complete vector set with something in it: an empty one would load the query model for
+/// nothing (VFS-63 R3).
 fn searchable(index_db: &Path) -> bool {
-    matches!(
-        Store::open_ro(index_db)
-            .ok()
-            .flatten()
-            .map(|s| s.search_set()),
-        Some(Ok(Some(_)))
-    )
+    let Ok(Some(store)) = Store::open_ro(index_db) else {
+        return false;
+    };
+    match store.search_set() {
+        Ok(Some((set, _))) => store.has_vectors(set).unwrap_or(false),
+        _ => false,
+    }
 }
 
 /// The service thread: download, then embed, then wait for new text; until switched off.
@@ -405,6 +419,7 @@ fn run_loop(shared: &Shared, mut probes: Box<dyn Probes>) -> Box<dyn Probes> {
         {
             let mut st = shared.lock();
             st.poked = false;
+            st.scope_changed = false;
             if st.shutdown || !st.status.settings.enabled {
                 return probes;
             }
@@ -422,15 +437,28 @@ fn run_loop(shared: &Shared, mut probes: Box<dyn Probes>) -> Box<dyn Probes> {
                 // Nothing runs until content indexing reports new text or the user acts; a
                 // report that came while the run went on (its pace waits clear the poke) is
                 // acted on now, since the run read the archive before it.
-                let reported_meanwhile = shared.lock().changed_at.is_some_and(|t| t >= started);
+                let reported_meanwhile = {
+                    let st = shared.lock();
+                    st.scope_changed || st.changed_at.is_some_and(|t| t >= started)
+                };
                 if !reported_meanwhile {
                     wait_poke(shared, None);
                 }
-                // New text reported: let content indexing settle first (VFS-50).
+                // New text reported: let content indexing settle first (VFS-50). The poke is
+                // cleared before each sleep, which it would otherwise end at once, over and
+                // over.
                 loop {
-                    let quiet_for = shared.lock().changed_at.map(|t| t.elapsed());
+                    let (quiet_for, scope_changed) = {
+                        let mut st = shared.lock();
+                        st.poked = false;
+                        (st.changed_at.map(|t| t.elapsed()), st.scope_changed)
+                    };
                     match quiet_for {
-                        Some(e) if e < shared.cfg.change_quiet && !shared.holding() => {
+                        Some(e)
+                            if e < shared.cfg.change_quiet
+                                && !scope_changed
+                                && !shared.holding() =>
+                        {
                             if !shared.sleep(shared.cfg.change_quiet - e) {
                                 break;
                             }
@@ -478,11 +506,32 @@ enum Step {
     Failed(String),
 }
 
+/// What the runs may embed now (VFS-55 R5a).
+fn ai_scope(cfg: &ServiceConfig) -> ScopeState {
+    if cfg.follow_ai_scope {
+        ScopeState::load(&cfg.data_dir)
+    } else {
+        ScopeState::All
+    }
+}
+
+fn nothing_chosen(ai: &ScopeState) -> bool {
+    matches!(ai, ScopeState::Empty | ScopeState::Unreadable)
+}
+
 /// One pass: the download if needed, then an embedding run.
 fn step(shared: &Shared, probes: &mut dyn Probes) -> Step {
     let cfg = &shared.cfg;
     let dir = &cfg.worker.model_dir;
-    if !install::installed(dir, &cfg.downloads) {
+    // VFS-63 R3: with nothing to embed the model is not downloaded; a run only drops the
+    // vectors an earlier choice left.
+    let unchosen = nothing_chosen(&ai_scope(cfg));
+    if unchosen {
+        shared.set(|s| s.phase = Phase::NoFolders);
+        if !crate::store::exists(&cfg.index_db) {
+            return Step::Done;
+        }
+    } else if !install::installed(dir, &cfg.downloads) {
         let total = install::download_bytes(&cfg.downloads);
         shared.set(|s| s.phase = Phase::Downloading { done: 0, total });
         let mut last = Instant::now();
@@ -505,7 +554,9 @@ fn step(shared: &Shared, probes: &mut dyn Probes) -> Step {
         }
     }
     if vfs_content::ChunkReader::open(&cfg.index_db).is_err() {
-        shared.set(|s| s.phase = Phase::NoContent);
+        if !unchosen {
+            shared.set(|s| s.phase = Phase::NoContent);
+        }
         return Step::Done;
     }
     let worker = std::rc::Rc::new(std::cell::RefCell::new(WorkerEmbedder::new(
@@ -528,11 +579,7 @@ fn step(shared: &Shared, probes: &mut dyn Probes) -> Step {
         s.seconds_left = None;
     });
     // VFS-55 R5a: read on each run, so a scope change applies to the next one.
-    let ai = if cfg.follow_ai_scope {
-        vfs_content::ai_scope::ScopeState::load(&cfg.data_dir)
-    } else {
-        vfs_content::ai_scope::ScopeState::All
-    };
+    let ai = ai_scope(cfg);
     let result = crate::run(
         &cfg.index_db,
         &ai,
@@ -584,7 +631,9 @@ fn step(shared: &Shared, probes: &mut dyn Probes) -> Step {
                 shared.index.reload();
             }
             shared.set(|s| {
-                s.phase = if sum.complete {
+                s.phase = if nothing_chosen(&ai) {
+                    Phase::NoFolders
+                } else if sum.complete {
                     Phase::Finished
                 } else {
                     Phase::NoContent

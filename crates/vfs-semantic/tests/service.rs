@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use vfs_content::ai_scope::AiScope;
 use vfs_content::pace::PaceConfig;
 use vfs_content::service::{Probes, WaitKind};
 use vfs_core::probes::CpuSample;
@@ -72,6 +73,7 @@ struct App {
     busy_after: Option<u64>,
     /// Embed only what the AI may read, as the app does (VFS-55 R5a).
     follow_ai_scope: bool,
+    change_quiet: Duration,
 }
 
 impl App {
@@ -92,6 +94,7 @@ impl App {
             fail_first: 0,
             busy_after: None,
             follow_ai_scope: false,
+            change_quiet: Duration::from_millis(100),
         }
     }
 
@@ -131,7 +134,7 @@ impl App {
                 name_wait: Duration::from_millis(50),
                 ..PaceConfig::default()
             },
-            change_quiet: Duration::from_millis(100),
+            change_quiet: self.change_quiet,
             retry_first: Duration::from_millis(100),
             follow_ai_scope: self.follow_ai_scope,
         };
@@ -225,31 +228,59 @@ fn switched_on_it_downloads_embeds_and_serves() {
     );
 }
 
-/// VFS-55 AC-11 (R5a): following the AI scope, as the app does, with no folder chosen the
-/// run embeds nothing.
+/// An index of the folder `root` with one read document in it.
+fn index_one_document(db: &Path, root: &str) {
+    use vfs_core::db::{self, ingest};
+    vfs_core::Vfs::open(db).unwrap().shutdown();
+    let mut conn = db::open_rw(db).unwrap();
+    let tx = conn.transaction().unwrap();
+    let root_id = ingest::insert_root(&tx, "test", root).unwrap();
+    let sql = "SELECT id FROM dirs WHERE root_id = ?1";
+    let top: i64 = tx.query_row(sql, [root_id], |r| r.get(0)).unwrap();
+    let f = ingest::NewFile {
+        name: "a.txt",
+        size: 1,
+        mtime: 1,
+        lossy: false,
+    };
+    ingest::insert_file(&tx, top, &f).unwrap();
+    let id = tx.last_insert_rowid();
+    tx.commit().unwrap();
+    vfs_content::testing::write_doc_at(db, id, top, "a.txt", "Un texto.").unwrap();
+}
+
+/// VFS-55 AC-11 (R5a), VFS-63 AC-3 (R3), AC-4 (R4): following the AI scope, as the app does,
+/// with no folder chosen nothing is downloaded, embedded or served and the status says why;
+/// choosing one starts a run at once, without the wait for content indexing to settle.
 #[test]
-fn it_embeds_only_what_the_ai_may_read() {
+fn with_no_folder_chosen_it_waits_for_one() {
     let app = App {
         follow_ai_scope: true,
-        ..App::new(3)
+        change_quiet: Duration::from_secs(600),
+        ..App::new(0)
     };
+    let root = app.data.join("datos").to_string_lossy().into_owned();
+    index_one_document(&app.db, &root);
     let svc = app.start("https://h/model");
     svc.set_enabled(true);
-    let s = wait_for(&svc, "finished", |s| s.phase == Phase::Finished);
-    assert_eq!((s.done, s.total), (0, 0), "{s:?}");
-    let store = vfs_semantic::store::Store::open(&app.db).unwrap();
-    assert!(store.locations().unwrap().is_empty());
-    // A scope change starts a run (R5a).
-    let before = app.log.lock().unwrap().len();
+    let s = wait_for(&svc, "no folders", |s| s.phase == Phase::NoFolders);
+    assert_eq!((s.done, s.total, s.searchable), (0, 0, false), "{s:?}");
+    assert!(svc.ranker().is_none());
+    assert!(!service::model_dir(&app.data).exists(), "no download");
+    let scope = AiScope {
+        include: vec![root],
+        ..AiScope::default()
+    };
+    vfs_content::ai_scope::save(&app.data, &scope).unwrap();
+    svc.notify_content_changed(); // new text reported too: it does not delay the choice
     svc.notify_scope_changed();
-    let t = Instant::now();
-    while app.log.lock().unwrap().len() == before {
-        assert!(
-            t.elapsed() < Duration::from_secs(30),
-            "no run after the scope changed"
-        );
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    wait_for(&svc, "finished", |s| s.phase == Phase::Finished);
+    assert!(service::model_dir(&app.data).join("model.onnx").is_file());
+    vfs_content::ai_scope::save(&app.data, &AiScope::default()).unwrap();
+    svc.notify_scope_changed();
+    wait_for(&svc, "no folders again", |s| {
+        s.phase == Phase::NoFolders && !s.searchable
+    });
 }
 
 /// VFS-29 AC-4 (R4): with the switch on, a document content indexing reads later is

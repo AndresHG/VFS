@@ -21,7 +21,7 @@ import { takenInBy, newestOnly } from './folders.js';
 import { addPattern, patternErrorText, parseLimit, showContentLimit } from './filefilter.js';
 import {
   ContentAction, contentOn, contentQueryDue, contentStatusLine, createContentSearch, hitPage, offerDue, offerText, sectionNotes, snippetRuns,
-  unreadCandidates, unreadLabel, MeaningAction, meaningOfferText, meaningOn, meaningStatusLine,
+  unreadCandidates, unreadLabel, MeaningAction, meaningOffer, meaningOn, meaningStatusLine,
 } from './content.js';
 import {
   ContentPhase, DriveKind, ErrorCode, FileKind, IndexerState, LinkKind, MatchKind, ReadState, RevealOutcome, RootStatus,
@@ -2141,12 +2141,13 @@ function main(L) {
     // Turning it on needs content search; turning it off is always possible.
     meaningToggle.disabled = !st || (!on && !contentOn(state.content));
     $('meaning-needs-content').hidden = on || contentOn(state.content);
-    const line = meaningStatusLine(L, st);
+    const line = meaningStatusLine(L, st, { content: state.content, unreadable: aiScope.unreadable() });
     $('meaning-status').hidden = !line;
     $('meaning-status').textContent = line?.text ?? '';
     const action = $('meaning-action');
     action.hidden = !line?.action;
-    action.textContent = line?.action === MeaningAction.RESUME ? S.meaningResume : S.meaningPause;
+    action.textContent = line?.action === MeaningAction.CHOOSE ? S.meaningChoose
+      : line?.action === MeaningAction.RESUME ? S.meaningResume : S.meaningPause;
     action.dataset.action = line?.action ?? '';
   }
   function setMeaning(st) {
@@ -2164,19 +2165,44 @@ function main(L) {
     try { setMeaning(await call()); } catch (err) { showError(errorText(err)); }
   }
   const meaningDialog = $('confirm-meaning');
+  let offering = 0; // drops an offer older than the last one asked
+  /** VFS-63 R1, R2: the confirmation's text and buttons, asked again when the folders change. */
+  async function drawMeaningOffer() {
+    const mine = ++offering;
+    const offer = await api.meaningOffer();
+    if (mine !== offering) return;
+    const view = meaningOffer(L, offer, { folders: aiScope.folders(), content: state.content, unreadable: aiScope.unreadable() });
+    $('confirm-meaning-title').textContent = view.title;
+    $('meaning-offer-lead').textContent = view.lead;
+    $('meaning-offer-facts').hidden = !view.facts.length;
+    $('meaning-offer-facts').replaceChildren(...view.facts.flatMap(([label, text, lines]) => {
+      const dd = el('dd', null, text);
+      dd.append(...lines.map((l) => el('span', null, l)));
+      return [el('dt', null, label), dd];
+    }));
+    $('meaning-offer-note').textContent = view.note;
+    $('meaning-offer-choose').textContent = view.choose;
+    $('meaning-offer-choose').classList.toggle('btn-primary', !view.yes);
+    $('meaning-offer-yes').textContent = view.yes;
+    $('meaning-offer-yes').hidden = !view.yes;
+  }
   meaningToggle.addEventListener('change', async () => {
     if (!meaningToggle.checked) { meaningCall(() => api.meaningSetEnabled(false)); return; }
     meaningToggle.checked = false; // on only once confirmed
-    let offer;
-    try { offer = await api.meaningOffer(); } catch (err) { showError(errorText(err)); return; }
-    $('confirm-meaning-desc').textContent = meaningOfferText(L, offer);
+    try { await drawMeaningOffer(); } catch (err) { showError(errorText(err)); return; }
     meaningDialog.returnValue = '';
     meaningDialog.showModal();
+  });
+  $('meaning-offer-choose').addEventListener('click', () => aiScope.choose());
+  aiScope.onChange(() => {
+    renderMeaning();
+    if (meaningDialog.open) drawMeaningOffer().catch((err) => showError(errorText(err)));
   });
   meaningDialog.addEventListener('close', () => {
     if (meaningDialog.returnValue === 'enable') meaningCall(() => api.meaningSetEnabled(true));
   });
   $('meaning-action').addEventListener('click', (e) => {
+    if (e.currentTarget.dataset.action === MeaningAction.CHOOSE) { aiScope.choose(); return; }
     const paused = e.currentTarget.dataset.action === MeaningAction.PAUSE;
     meaningCall(() => api.meaningSetPaused(paused));
   });
