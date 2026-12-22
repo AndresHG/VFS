@@ -175,10 +175,13 @@ impl Store {
         } else if v < VECTORS_VERSION {
             // Version 2 gains the document vectors (VFS-53 R3), 3 the tables of VFS-62.
             let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            tx.execute_batch(DOCS_SCHEMA)?;
-            tx.execute_batch(V4_SCHEMA)?;
-            tx.execute_batch(TO_V4)?;
-            tx.pragma_update(None, "user_version", VECTORS_VERSION)?;
+            // Another process may have brought it up to date while this one waited.
+            if tx.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))? == v {
+                tx.execute_batch(DOCS_SCHEMA)?;
+                tx.execute_batch(V4_SCHEMA)?;
+                tx.execute_batch(TO_V4)?;
+                tx.pragma_update(None, "user_version", VECTORS_VERSION)?;
+            }
             tx.commit()?;
         } else if v != VECTORS_VERSION {
             return Err(crate::Error::StoreVersion(v));
@@ -321,9 +324,9 @@ impl Store {
     }
 
     /// Records the chunk texts of documents just read, in one transaction, and adds to
-    /// `changes` the documents whose texts are others than before. No set is current until its next run ends,
-    /// so a run cut short is taken up whole. A document read again with the same texts only
-    /// gets its new stamp.
+    /// `changes` the documents whose texts are others than before. No set is current until
+    /// its next run ends, so a run cut short is taken up whole. A document read again with the
+    /// same texts only gets its new stamp.
     pub fn put_reads(&mut self, reads: &[DocRead], changes: &mut Changes) -> Result<()> {
         let tx = self
             .conn

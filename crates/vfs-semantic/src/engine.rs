@@ -241,7 +241,8 @@ pub fn run(
         }
     };
     let mut going = true;
-    // Then a vector may belong to no recorded chunk: the next run compares the whole set.
+    // A document no longer as pass 1 read it: another may hold the text it lost, still without
+    // a vector, so the next run compares the whole set.
     let mut edited_meanwhile = false;
     let mut i = 0;
     while going && i < pending.len() {
@@ -252,12 +253,12 @@ pub fn run(
             i += 1;
         }
         for (ordinal, text) in content.chunk_texts(file_id)? {
-            let Some(expected) = wanted.get(&ordinal) else {
+            let Some(expected) = wanted.remove(&ordinal) else {
                 continue;
             };
             // The document may have changed since pass 1: key on the text as it is now.
             let h = text_hash(&text);
-            if h != *expected {
+            if h != expected {
                 edited_meanwhile = true;
                 if store.contains(set, &h)? {
                     continue;
@@ -277,6 +278,7 @@ pub fn run(
                 }
             }
         }
+        edited_meanwhile |= !wanted.is_empty();
     }
     if going && !stop.load(Ordering::Relaxed) {
         going = flush(&mut batch, &mut store, &mut sum)?;

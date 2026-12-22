@@ -528,3 +528,46 @@ fn reading_yields_between_groups() {
     let sum = embed(&a.db, &mut e);
     assert_eq!((sum.docs_read, sum.embedded, sum.complete), (8, 520, true));
 }
+
+/// VFS-62 AC-6 (R2): a document removed, shortened or edited between being read and embedded
+/// does not leave its text without a vector for the copy that still holds it.
+#[test]
+fn a_copy_keeps_its_vector_when_the_first_document_changes_meanwhile() {
+    let shared = long_text("Compartido", 2);
+    let fill: Vec<String> = (0..store::MEAN_SAMPLE)
+        .map(|i| format!("Nota {i}."))
+        .collect();
+    let removed = |db: &Path| vfs_content::testing::remove_doc(db, 1000).unwrap();
+    let shortened = |db: &Path| write_content(db, &[(1000, "Breve.")]);
+    let edited = |db: &Path| write_content(db, &[(1000, &long_text("Otro", 2))]);
+    let changes: [&dyn Fn(&Path); 3] = [&removed, &shortened, &edited];
+    for change in changes {
+        let a = Archive::new(&[(1000, &shared), (1001, &shared)]);
+        let refs: Vec<(i64, &str)> = (1..).zip(fill.iter().map(|t| t.as_str())).collect();
+        write_content(&a.db, &refs);
+        // The first batch holds only the notes; the change lands right after it.
+        let mut e = Fake::new(model("m"));
+        let mut done = false;
+        run(
+            &a.db,
+            &ScopeState::All,
+            &mut e,
+            &RunOptions { batch: 1 },
+            &AtomicBool::new(false),
+            &mut |p| {
+                if p.done > 0 && !std::mem::replace(&mut done, true) {
+                    change(&a.db);
+                }
+                true
+            },
+        )
+        .unwrap();
+        assert!(done);
+        embed(&a.db, &mut e);
+        let s = Store::open(&a.db).unwrap();
+        let have = s.hashes(s.set_id(&model("m")).unwrap()).unwrap();
+        for (h, _, _) in s.locations().unwrap() {
+            assert!(have.contains(&h), "a text has no vector");
+        }
+    }
+}

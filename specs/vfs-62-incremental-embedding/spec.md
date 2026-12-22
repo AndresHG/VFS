@@ -24,6 +24,7 @@ lie between int8 rows seven times their size.
   current, a run SHALL look for missing vectors, vectors to drop and document vectors to
   compute only among the documents just read. Reading a document SHALL take the mark off, so
   a run cut short is taken up by comparing the whole set, still without reading text again.
+  A run that finds a document changed since it read it SHALL NOT mark the set current.
 - R3. THE store SHALL keep the 1-bit rows in a table of their own. WHEN a version-2 or
   version-3 store is opened for writing, ITS vectors SHALL be kept: no text is embedded again.
 - R4. WHILE a run reads changed documents, IT SHALL yield to the pace (VFS-27 R7) and to a
@@ -43,6 +44,9 @@ lie between int8 rows seven times their size.
   and a store made again gives other stamps for the same files.
 - AC-5 (R4) Given more changed documents than a group, when the pace says to stop after the
   first, then the run stops there and the next one reads only the rest.
+- AC-6 (R2) Given two documents with the same text, when the first is removed, shortened or
+  edited after the run read it and before it embedded it, then the next run embeds the text for
+  the other.
 
 ## Measurements
 
