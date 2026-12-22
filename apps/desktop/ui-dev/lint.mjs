@@ -245,7 +245,7 @@ export async function steady(page, theme = 'light') {
   await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }, { name: 'prefers-color-scheme', value: theme }] });
   await page.evaluate(`(() => {
     const s = document.createElement('style');
-    s.textContent = '*, ::before, ::after { caret-color: transparent !important; animation: none !important; transition: none !important; } ::-webkit-scrollbar { width: 15px; height: 15px; } ::-webkit-scrollbar-thumb { background: #888; }';
+    s.textContent = '*, ::before, ::after { caret-color: transparent !important; animation: none !important; transition: none !important; } * { scrollbar-color: auto !important; scrollbar-width: auto !important; } ::-webkit-scrollbar { width: 15px; height: 15px; } ::-webkit-scrollbar-thumb { background: #888; }';
     document.head.append(s);
     // Every font now: Chrome keeps the width a select got from the fallback font.
     return Promise.all([...document.fonts].map((f) => f.load())).then(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));

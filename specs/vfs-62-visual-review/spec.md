@@ -29,7 +29,7 @@ Chrome, while the macOS app draws with WebKit.
 
 - AC-1 (R1) Each rule fires on a fixture with the defect and stays quiet on its sound twin; with
   the style sheet from before VFS-60 the check fails on the chat names and on the search ring.
-- AC-2 (R2) The check runs at the default window, 1366×688 and the minimum window, light and dark.
+- AC-2 (R2) The check runs at the default window, 1920×1040 and the minimum window, light and dark.
 - AC-3 (R3) A UI change with only the pr-critic's pass is refused; with both it opens; a change
   outside the UI needs only the pr-critic.
 - AC-4 (R5) The ui-critic's pass survives a commit outside the UI and not one that changes it.
