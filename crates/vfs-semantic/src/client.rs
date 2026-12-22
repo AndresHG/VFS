@@ -25,7 +25,7 @@ pub struct WorkerConfig {
     pub model_dir: PathBuf,
     pub model: ModelId,
     pub threads: usize,
-    /// Normal priority (the query worker) instead of the background band.
+    /// Normal priority (the query worker) instead of the lowest one.
     pub foreground: bool,
     /// Resident memory the worker may reach; beyond it, it is killed.
     pub mem_cap: u64,
@@ -38,7 +38,7 @@ pub struct WorkerConfig {
 pub const DEFAULT_MEM_CAP: u64 = 1 << 30;
 
 /// How long a new worker may take to load its model and say hello: the first start also reads
-/// and writes the whole model, in the background band of a busy spinning disk (VFS-61 R2).
+/// and writes the whole model, with the disk I/O throttled, on a busy spinning disk (VFS-61 R2).
 pub(crate) const HELLO_TIMEOUT: Duration = Duration::from_secs(300);
 /// How often a wait looks at the stop flag and the worker's memory.
 const POLL: Duration = Duration::from_millis(50);
