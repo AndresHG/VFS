@@ -400,4 +400,32 @@ mod tests {
         assert!((f.iter().map(|x| x * x).sum::<f32>() - 1.0).abs() < 1e-5);
         assert_ne!(f, fake_vector("gastos médicos", 16));
     }
+
+    /// VFS-61 AC-5: a converted model that does not load is deleted, so the app downloads the
+    /// model again; a download that does not convert is left as it was, with no partial file.
+    #[cfg(feature = "embedder")]
+    #[test]
+    fn a_damaged_model_leaves_the_folder_ready_for_a_retry() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("tokenizer.json"),
+            r#"{"added_tokens": [], "model": {"type": "Unigram", "unk_id": 0, "vocab": [["<unk>", 0.0]]}}"#,
+        )
+        .unwrap();
+        let files = || {
+            let mut names: Vec<_> = std::fs::read_dir(dir.path())
+                .unwrap()
+                .map(|e| e.unwrap().file_name().into_string().unwrap())
+                .collect();
+            names.sort();
+            names
+        };
+        std::fs::write(dir.path().join("model.ort"), b"not a model").unwrap();
+        assert!(onnx::Model::load(dir.path(), 1).is_err());
+        assert_eq!(files(), ["tokenizer.json"]);
+
+        std::fs::write(dir.path().join("model.onnx"), b"not a model").unwrap();
+        assert!(onnx::Model::load(dir.path(), 1).is_err());
+        assert_eq!(files(), ["model.onnx", "tokenizer.json"]);
+    }
 }

@@ -68,6 +68,8 @@ pub enum InstallError {
 }
 
 /// Hugging Face revision of multilingual-e5-small the digests below belong to.
+/// Another model file needs another `LOCAL_MODEL.mapped_file` too: a converted model is kept
+/// without knowing which download it came from.
 const E5_REVISION: &str = "614241f622f53c4eeff9890bdc4f31cfecc418b3";
 const E5_MODEL_SHA256: &str = "dd476dd0c2514e9b9be83aeb3853fac0763e0bdf4a71645407587d77c48a2d88";
 const E5_MODEL_BYTES: u64 = 118_346_824;

@@ -83,7 +83,7 @@ jobs:
         run: |
           cargo clippy -p vfs-semantic --all-targets --features embedder --locked -- -D warnings
           cargo build -p vfs-semantic --features embedder --bin vfs-embed --locked
-          cargo test -p vfs-semantic --features embedder --lib --locked pieces
+          cargo test -p vfs-semantic --features embedder --lib --locked
       - name: Test content-search engine (VFS-2, feature off by default)
         run: |
           cargo clippy -p vfs-cli --all-targets --features content -- -D warnings

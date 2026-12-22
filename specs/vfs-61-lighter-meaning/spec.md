@@ -46,6 +46,8 @@ model into memory and optimizes the copy, 285–295 MB.
   is not. Test in `tests/install.rs`.
 - AC-4 (R3) Given an archive, when the confirmation is asked for, then the memory while
   searching is below the memory while preparing. Test in `meaning.rs`.
+- AC-5 (R6) Given a damaged converted model, when the worker starts, then it fails and the file
+  is gone; given a damaged download, it fails and the folder is as it was. Test in `worker.rs`.
 
 ## Measurements
 
@@ -57,6 +59,7 @@ out clean pages of mapped files. Resident memory, which counts them, is in paren
 | Vocabulary | 336 MB | part of the 53 MB below |
 | After loading, and after a query | 634 MB | 53–59 MB (89–98 MB) |
 | Embedding 468 texts, two threads | 649 MB | 87–94 MB (129–156 MB) |
+| CPU for 32 long texts, two threads | 3.81–3.84 s | 3.55–3.58 s |
 | CPU to load | not measured | 0.18 s |
 | First start only, converting | – | peak 496 MB, given back with the first batch |
 | Lowest cosine against the previous worker, 469 vectors | – | 0.999999 |
