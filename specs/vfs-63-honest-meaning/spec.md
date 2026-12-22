@@ -46,7 +46,8 @@ empty set counts as searchable, so each search then loads the model for nothing.
   removing every folder drops the vectors and ends a download in flight; another choice part
   way through a run embeds nothing more of the old one.
 - AC-5 (R5) With 403 of 1,200 documents read, the status line gives both numbers, and says
-  when the reading is paused.
+  when the reading is paused. With only an empty folder chosen, a run ends without serving and
+  the line says there is nothing to prepare.
 
 ## Cost
 
