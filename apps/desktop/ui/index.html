@@ -255,8 +255,7 @@
       <div id="chat-setup" class="chat-setup" hidden>
         <h2 data-s="chatSetupTitle"></h2>
         <p data-s="chatSetupBody"></p>
-        <p id="chat-setup-store" class="chat-setup-note" data-s="chatSetupStore" hidden></p>
-        <button id="chat-setup-open" class="btn btn-primary" type="button" data-s="chatSetupButton"></button>
+        <ol id="chat-setup-steps" class="chat-setup-steps"></ol>
       </div>
       <div id="chat-body" class="chat-body">
         <div class="chat-scroll" id="chat-scroll">
@@ -287,7 +286,7 @@
   </section>
 
   <p id="announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></p>
-  <div id="toast" class="toast" role="status" hidden></div>
+  <div id="toast" class="toast" role="status" popover="manual" hidden></div>
 
   <dialog id="folders" class="drawer" aria-labelledby="folders-title" closedby="closerequest" data-light-dismiss>
     <div class="drawer-head">

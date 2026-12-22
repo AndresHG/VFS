@@ -14,6 +14,7 @@ use vfs_ai::{
     chat_model, AiDb, AiError, ApiKey, CallKind, CancelToken, Endpoint, Fallback, KeyError,
     KeyLocation, Keys, Provider,
 };
+use vfs_content::ai_scope::ScopeState;
 use vfs_core::api::ApiError;
 
 /// The AI settings, apart from the index; never the key (R2).
@@ -252,6 +253,8 @@ pub struct AiStatus {
     pub month_nano: i64,
     /// Content search has a store to ask over (R5).
     pub store: bool,
+    /// Folders are chosen in «Qué puede leer la IA» (VFS-64 R2).
+    pub folders_chosen: bool,
 }
 
 /// One passage of the record, exactly as sent (R11).
@@ -391,6 +394,10 @@ impl AiState {
             cap_nano: cap.cap_nano,
             month_nano: cap.spent_nano,
             store: vfs_content::Searcher::open(&self.index_db).is_ok(),
+            folders_chosen: matches!(
+                ScopeState::load(self.index_db.parent().unwrap_or(Path::new(""))),
+                ScopeState::Chosen(_)
+            ),
         })
     }
 }

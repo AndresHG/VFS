@@ -18,6 +18,9 @@ pub const MAX_PASSAGES: usize = 10;
 /// What the ask flow needs from the archive: content retrieval (VFS-2 R15) and the folders of
 /// the name index. [`super::LocalCorpus`] is the app's; tests use fakes.
 pub trait Corpus {
+    /// An error when the AI may read nothing: asked before any call is paid for (VFS-64 R1).
+    fn readable(&self) -> vfs_content::Result<()>;
+
     /// Ranked documents for `query` under `filters`, at most `k`.
     fn retrieve(
         &self,

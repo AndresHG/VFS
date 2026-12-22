@@ -21,13 +21,15 @@ const contrato = { fileId: 1, name: 'Contrato.pdf', pages: [4], text: 'La fianza
 const recibo = { fileId: 2, name: 'Recibo.docx', pages: [], text: 'Recibí 1.200 euros.' };
 const largo = { fileId: 3, name: 'Acta.pdf', pages: [2, 3], text: '…' };
 
-/** VFS-49 R12: the chat answers only with AI on, a saved key and a content store. */
+/** VFS-49 R12, VFS-64 AC-2 (R2): the chat answers only with AI on, a saved key, a content store
+ *  and folders chosen. */
 test('the chat answers only when it can', () => {
-  const ok = { settings: { enabled: true }, key: { state: KeyState.SAVED, last4: 'a1b2', place: KeyPlace.CREDENTIAL_STORE }, store: true };
+  const ok = { settings: { enabled: true }, key: { state: KeyState.SAVED, last4: 'a1b2', place: KeyPlace.CREDENTIAL_STORE }, store: true, foldersChosen: true };
   assert.equal(chatReady(ok), true);
   assert.equal(chatReady({ ...ok, settings: { enabled: false } }), false);
   assert.equal(chatReady({ ...ok, key: { state: KeyState.NONE } }), false);
   assert.equal(chatReady({ ...ok, store: false }), false);
+  assert.equal(chatReady({ ...ok, foldersChosen: false }), false);
   assert.equal(chatReady(null), false);
 });
 
@@ -109,8 +111,8 @@ test('chats are grouped by day and filtered by title', () => {
 test('the sources selector', () => {
   const doc = { kind: ScopeKind.DOCUMENT, fileId: 7, name: 'Acta.pdf' };
   assert.deepEqual(scopeChoices(S, ['C:\\Archivo\\Casa'], { kind: ScopeKind.ALL }).map((c) => c.label),
-    ['Todos sus documentos', 'Carpeta: Casa']);
-  assert.deepEqual(scopeChoices(S, [], doc).map((c) => c.label), ['Todos sus documentos', 'Solo: Acta.pdf']);
+    ['Todas las carpetas elegidas', 'Carpeta: Casa']);
+  assert.deepEqual(scopeChoices(S, [], doc).map((c) => c.label), ['Todas las carpetas elegidas', 'Solo: Acta.pdf']);
   assert.equal(scopeLabel(S, { kind: ScopeKind.FOLDER, path: '/Users/ana/Documentos/' }), 'Carpeta: Documentos');
 });
 
@@ -575,7 +577,7 @@ test('without a key the Chat tab explains and sets up', async () => {
     await openChat(b);
     await b.until(`!document.getElementById('chat-setup').hidden`, 'the setup page');
     assert.equal(await b.evaluate(`document.getElementById('chat-body').hidden`), true);
-    await b.evaluate(`document.getElementById('chat-setup-open').click()`);
+    await b.evaluate(`document.querySelector('.chat-setup-step .btn-primary').click()`);
     await b.until(`document.getElementById('settings').open`, 'Ajustes');
     assert.equal(await b.evaluate(`document.getElementById('stab-ai').getAttribute('aria-selected')`), 'true');
     assert.notEqual(await b.evaluate(`getComputedStyle(document.getElementById('ai-section')).display`), 'none');
@@ -837,6 +839,23 @@ test('asking from the search', async () => {
     await b.until(`document.querySelector('.chat-question')?.textContent === 'factura'`, 'the query asked');
     await b.until(`globalThis.vfsFakeLastScope`, 'the scope sent');
     assert.deepEqual(await b.evaluate(`globalThis.vfsFakeLastScope`), { kind: ScopeKind.ALL });
+  } finally {
+    b.close();
+  }
+});
+
+/** VFS-64 AC-3 (R3): a question that got no answer goes back to the box. */
+test('an unanswered question is not lost', async () => {
+  const b = await startBrowser();
+  try {
+    await b.load('&ai=cap');
+    await openChat(b);
+    await send(b, '¿Cuánto pagué de fianza?');
+    await acceptNotice(b);
+    await b.until(`document.getElementById('confirm-ai-cap').open`, 'the cap prompt');
+    await b.evaluate(`document.getElementById('confirm-ai-cap').close('')`);
+    await b.until(`document.querySelector('.chat-turn .ai-error')`, 'the error');
+    assert.equal(await b.evaluate(`document.getElementById('chat-input').value`), '¿Cuánto pagué de fianza?');
   } finally {
     b.close();
   }

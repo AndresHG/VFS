@@ -102,7 +102,7 @@ export function contentStatusLine({ S, N }, st) {
 }
 
 /** What the meaning part of the Ajustes section offers (VFS-29 R7, VFS-63 R3). */
-export const MeaningAction = Object.freeze({ PAUSE: 'pause', RESUME: 'resume', CHOOSE: 'choose' });
+export const MeaningAction = Object.freeze({ PAUSE: 'pause', RESUME: 'resume', CHOOSE: 'choose', RETRY: 'retry' });
 
 /** Search by meaning is switched on in status `st` (a `meaning_status` answer, or null). */
 export function meaningOn(st) {
@@ -180,7 +180,7 @@ export function meaningStatusLine({ S, N }, st, { content = null, unreadable = f
       return st.searchable ? { text: S.meaningFinished, action: null }
         : { text: S.meaningNothingRead, action: MeaningAction.CHOOSE };
     case MeaningPhase.FAILED:
-      return { text: S.meaningFailed, action: null };
+      return { text: S.meaningFailed, action: MeaningAction.RETRY };
     case MeaningPhase.EMBEDDING:
     case MeaningPhase.WAITING: {
       const parts = [st.total ? S.meaningEmbedding(N.count(st.done), N.count(st.total)) : S.meaningPreparing];

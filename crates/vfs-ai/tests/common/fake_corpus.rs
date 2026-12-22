@@ -80,6 +80,8 @@ pub struct FakeCorpus {
     pub calls: RefCell<Vec<RetrieveCall>>,
     /// The document of each `retrieve_in_file` call, in order.
     pub file_calls: RefCell<Vec<i64>>,
+    /// The AI may read nothing: no folder chosen (VFS-64 R1).
+    pub no_folders: bool,
 }
 
 impl FakeCorpus {
@@ -90,6 +92,7 @@ impl FakeCorpus {
             folders: Vec::new(),
             calls: RefCell::new(Vec::new()),
             file_calls: RefCell::new(Vec::new()),
+            no_folders: false,
         }
     }
 
@@ -121,6 +124,13 @@ pub fn inside(dir: &str, folder: &str) -> bool {
 }
 
 impl Corpus for FakeCorpus {
+    fn readable(&self) -> vfs_content::Result<()> {
+        if self.no_folders {
+            return Err(vfs_content::Error::ScopeEmpty);
+        }
+        Ok(())
+    }
+
     fn retrieve(
         &self,
         query: &Query,

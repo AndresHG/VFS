@@ -329,6 +329,7 @@ test('the meaning status line follows the service', () => {
   assert.deepEqual(meaningStatusLine(L, meaning(MeaningPhase.PAUSED)), { text: S.meaningPaused, action: MeaningAction.RESUME });
   assert.deepEqual(meaningStatusLine(L, meaning(MeaningPhase.FINISHED, { searchable: true })), { text: S.meaningFinished, action: null });
   assert.equal(meaningStatusLine(L, meaning(MeaningPhase.FAILED, { phase: { detail: 'x' } })).text, S.meaningFailed);
+  assert.equal(meaningStatusLine(L, meaning(MeaningPhase.FAILED)).action, MeaningAction.RETRY); // VFS-64 R4
   for (const kind of Object.values(MeaningPhase).filter((k) => k !== MeaningPhase.OFF)) {
     assert.ok(meaningStatusLine(L, meaning(kind))?.text, `a line for ${kind}`);
   }
