@@ -59,8 +59,11 @@ impl Setup {
     }
 
     fn opts(&self) -> IndexOptions {
-        // Default limits (30 s per file): debug builds on slow CI runners stay well inside.
-        IndexOptions::new(env!("CARGO_BIN_EXE_vfs-extract"), Vec::new())
+        // Default limits, but for the time: the worker runs at background priority, and a busy CI
+        // machine can starve a healthy document past the 30 s. Tests about time set their own.
+        let mut o = IndexOptions::new(env!("CARGO_BIN_EXE_vfs-extract"), Vec::new());
+        o.worker.timeout = Duration::from_secs(300);
+        o
     }
 
     fn run(&self, opts: &IndexOptions) -> vfs_content::RunSummary {
@@ -962,7 +965,8 @@ fn ac20_five_timeouts_do_not_stop_the_run() {
     s.write("a/u.txt", "la cigüeña");
     s.scan();
     let mut o = s.opts();
-    o.worker.timeout = Duration::from_secs(2);
+    // Long enough for the healthy document on a busy CI machine, five times over for the others.
+    o.worker.timeout = Duration::from_secs(4);
     o.worker.args = args;
     let sum = s.run(&o);
     assert_eq!(sum.stopped, None, "{sum:?}");
