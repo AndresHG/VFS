@@ -650,10 +650,17 @@
 
   <dialog id="confirm-meaning" class="confirm" aria-labelledby="confirm-meaning-title" aria-describedby="confirm-meaning-desc">
     <h2 id="confirm-meaning-title" data-s="meaningConfirmTitle"></h2>
-    <p id="confirm-meaning-desc"></p>
+    <!-- VFS-63 R1, R2: what it will prepare and what that takes; the folder choice opens over
+         it and its numbers follow. With no folder chosen there is nothing to turn on yet. -->
+    <div id="confirm-meaning-desc">
+      <p id="meaning-offer-lead"></p>
+      <dl id="meaning-offer-facts" class="offer-facts"></dl>
+      <p id="meaning-offer-note" class="offer-note"></p>
+    </div>
     <form method="dialog" class="confirm-actions">
+      <button id="meaning-offer-choose" class="btn" type="button"></button>
       <button class="btn" value="cancel" autofocus data-s="cancel"></button>
-      <button class="btn btn-primary" value="enable" data-s="meaningConfirmYes"></button>
+      <button id="meaning-offer-yes" class="btn btn-primary" value="enable"></button>
     </form>
   </dialog>
 

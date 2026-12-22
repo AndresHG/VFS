@@ -120,6 +120,7 @@ export const MeaningPhase = Object.freeze({
   OFF: 'off',
   DOWNLOADING: 'downloading',
   NO_CONTENT: 'noContent',
+  NO_FOLDERS: 'noFolders',
   EMBEDDING: 'embedding',
   WAITING: 'waiting',
   PAUSED: 'paused',

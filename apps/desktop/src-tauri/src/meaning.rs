@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
+use vfs_content::ai_scope::{AiScope, ScopeState};
 use vfs_core::api::ApiError;
 use vfs_core::Vfs;
 use vfs_semantic::client::{WorkerConfig, DEFAULT_MEM_CAP};
@@ -230,8 +231,14 @@ fn unavailable() -> ApiError {
 #[derive(Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct MeaningOffer {
+    /// 0 when the model is already on this PC (VFS-63 R1).
     pub download_bytes: u64,
-    /// Chunks of this archive's read documents.
+    /// Whether folders are chosen in «Qué puede leer la IA» (VFS-63 R1).
+    pub folders_chosen: bool,
+    /// Read documents it would prepare, those the AI may read, and all read documents.
+    pub documents: u64,
+    pub total_documents: u64,
+    /// Chunks of the documents it would prepare.
     pub chunks: u64,
     /// Time to embed them, on a fast PC and on a slow one.
     pub seconds_fast: u64,
@@ -246,6 +253,9 @@ pub struct MeaningOffer {
 pub fn offer_for(chunks: u64, download_bytes: u64) -> MeaningOffer {
     MeaningOffer {
         download_bytes,
+        folders_chosen: false,
+        documents: 0,
+        total_documents: 0,
         chunks,
         seconds_fast: chunks * MS_PER_CHUNK_FAST / 1000,
         seconds_slow: chunks * MS_PER_CHUNK_SLOW / 1000,
@@ -253,6 +263,23 @@ pub fn offer_for(chunks: u64, download_bytes: u64) -> MeaningOffer {
         search_ram_bytes: SEARCH_RAM_BYTES,
         idle_minutes: IDLE_RELEASE.as_secs() / 60,
     }
+}
+
+/// The offer for the documents the AI may read, which are the ones the service embeds
+/// (VFS-55 R5a, VFS-63 R1).
+pub fn offer(index_db: &Path, download_bytes: u64) -> Result<MeaningOffer, ApiError> {
+    let scope = match ScopeState::load(index_db.parent().unwrap_or(Path::new(""))) {
+        ScopeState::Chosen(s) => s,
+        _ => AiScope::default(),
+    };
+    let (documents, total_documents) = crate::ai_scope::shown_docs(index_db, &scope)?;
+    let chunks = crate::ai_scope::shown_chunks(index_db, documents, total_documents);
+    Ok(MeaningOffer {
+        folders_chosen: scope.chooses_any(),
+        documents,
+        total_documents,
+        ..offer_for(chunks, download_bytes)
+    })
 }
 
 #[tauri::command(async)]
@@ -267,12 +294,15 @@ pub fn meaning_offer<R: Runtime>(
     runs: State<'_, MeaningRuns>,
 ) -> Result<MeaningOffer, ApiError> {
     let db = runs.index_db().ok_or_else(unavailable)?;
-    let chunks = vfs_content::ChunkReader::open(&db)
-        .and_then(|r| r.chunk_count())
-        .unwrap_or(0);
     let version = app.package_info().version.to_string();
     let downloads = install::local_model(&format!("{RELEASES}/v{version}/"), "");
-    Ok(offer_for(chunks, install::download_bytes(&downloads)))
+    let model_dir = service::model_dir(db.parent().unwrap_or(Path::new("")));
+    let left = if install::installed(&model_dir, &downloads) {
+        0
+    } else {
+        install::download_bytes(&downloads)
+    };
+    offer(&db, left)
 }
 
 /// «Búsqueda por significado» (R1): on, after the confirmation, downloads and embeds; off,

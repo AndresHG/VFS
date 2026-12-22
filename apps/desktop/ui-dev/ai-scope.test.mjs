@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { startBrowser } from './browser.mjs';
+import { LINT } from './lint.mjs';
 import { countLines, crumbsShown, shortPath, typesText } from '../ui/ai-scope.js';
 import { FolderState, ScopeType } from '../ui/contract.js';
 import { Lang, localeFor } from '../ui/strings.js';
@@ -185,6 +186,61 @@ test('unchecking a type saves the others; the last one is refused', async () => 
     }
     assert.deepEqual(await b.evaluate(savedTypes), [], 'all checked is saved as every type');
     await b.until(`${count} === ${JSON.stringify(countLines(L, all).count)}`, 'the plain count line');
+  } finally {
+    b.close();
+  }
+});
+
+/** VFS-63 AC-1, AC-2 (R1, R2): turning on search by meaning with no folder chosen offers only
+ *  the choice; saving one brings the confirmation back with its folders and documents, changing
+ *  it changes the numbers, and only then can it be turned on. */
+test('search by meaning asks for folders first and its numbers follow them', async () => {
+  const b = await startBrowser();
+  try {
+    await b.load('&ai=ok&content=on');
+    await b.evaluate(`document.getElementById('open-settings').click()`);
+    await b.evaluate(`document.getElementById('stab-documents').click()`);
+    await b.until(`!document.getElementById('meaning-on').disabled`, 'the switch');
+    await b.evaluate(`document.getElementById('meaning-on').click()`);
+    await b.until(`document.getElementById('confirm-meaning').open`, 'the confirmation');
+    const text = (id) => `document.getElementById('${id}').textContent`;
+    assert.equal(await b.evaluate(text('confirm-meaning-title')), S.meaningOfferNoneTitle);
+    assert.equal(await b.evaluate(`document.getElementById('meaning-offer-yes').hidden`), true);
+    const issues = async () => (await b.evaluate(`(${LINT})(document.getElementById('confirm-meaning'))`));
+    assert.deepEqual(await issues(), []);
+    const pick = async (name) => {
+      await b.evaluate(`document.getElementById('meaning-offer-choose').click()`);
+      await b.until(`document.getElementById('ai-scope-picker').open`, 'the window');
+      await b.evaluate(`(() => { const q = document.getElementById('scope-q'); q.value = '${name}'; q.dispatchEvent(new Event('input')); })()`);
+      const row = `[...document.querySelectorAll('#scope-results li')].find((li) => li.innerText.startsWith('${name}'))`;
+      await b.until(`Boolean(${row})`, name);
+      await b.evaluate(`${row}.querySelector('button:last-child').click()`);
+      await b.until(`document.querySelector('#scope-results li[data-state="included"]')`, 'added');
+      await b.evaluate(`document.getElementById('scope-save').click()`);
+    };
+    await pick('Fotos');
+    await b.until(`${text('meaning-offer-facts')}.includes(${JSON.stringify(S.meaningOfferDocsText(S.scopeDocs('3'), '318'))})`, 'its documents');
+    assert.equal(await b.evaluate(text('confirm-meaning-title')), S.meaningConfirmTitle);
+    await pick('Trabajo');
+    await b.until(`${text('meaning-offer-facts')}.includes(${JSON.stringify(S.meaningOfferDocsText(S.scopeDocs('192'), '318'))})`, 'the new number');
+    assert.deepEqual(await issues(), []);
+    await b.evaluate(`document.getElementById('meaning-offer-yes').click()`);
+    await b.until(`document.getElementById('meaning-on').checked`, 'the switch on');
+  } finally {
+    b.close();
+  }
+});
+
+/** VFS-63 AC-3 (R3): on with no folder chosen, the card says so and its button opens the choice. */
+test('search by meaning on with no folders offers the choice', async () => {
+  const b = await startBrowser();
+  try {
+    await b.load('&ai=ok&content=on&meaning=nofolders');
+    await b.evaluate(`document.getElementById('open-settings').click()`);
+    await b.evaluate(`document.getElementById('stab-documents').click()`);
+    await b.until(`document.getElementById('meaning-status').textContent === ${JSON.stringify(S.meaningNoFolders)}`, 'the line');
+    await b.evaluate(`document.getElementById('meaning-action').click()`);
+    await b.until(`document.getElementById('ai-scope-picker').open`, 'the window');
   } finally {
     b.close();
   }
