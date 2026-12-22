@@ -316,9 +316,10 @@ priority (Windows `THREAD_PRIORITY_LOWEST` + `MEMORY_PRIORITY_LOW`; macOS utilit
 Walks and large batches run in that profile and pause while the roots' disk is busy
 (`indexer/sched.rs`: PDH average queue length on Windows, a forced 20 % duty floor). Small
 incremental work lists each directory in background mode (Windows
-`THREAD_MODE_BACKGROUND_BEGIN`, macOS throttled disk I/O) and commits it alone after leaving
-it, so the write lock is never held at very-low I/O priority. The start-up catch-up waits
-until the system has been up 10 minutes. The thread:
+`THREAD_MODE_BACKGROUND_BEGIN`, macOS throttled disk I/O) with no transaction open, and writes
+up to 64 of them, 5,000 entries or 1 s of listing in one commit outside it (VFS-66), so the
+write lock is never held at very-low I/O priority. The start-up catch-up waits until the
+system has been up 10 minutes. The thread:
 
 - takes commands from a channel: roots changed, rescan, pause, watcher events;
 - runs the scan loop one transaction batch at a time, yielding to any new command;

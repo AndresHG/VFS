@@ -3302,3 +3302,41 @@ fn a_new_tree_is_written_in_groups() {
         .unwrap();
     assert_eq!(pending, 0);
 }
+
+/// VFS-66 AC-3: a pass told to stop writes the folders it has listed, in one commit, and leaves
+/// the others pending for the next one.
+#[test]
+fn a_stopped_pass_writes_what_it_listed() {
+    let dirs = ["A", "B", "C", "D"];
+    let mut fx = fixture(&dirs);
+    fx.scan();
+    for d in dirs {
+        fs::write(fx.tree.path().join(d).join("nuevo.txt"), b"x").unwrap();
+    }
+    fx.mark(&dirs);
+    let log: Log = Arc::default();
+    let mut s = recording_sched(&log, SchedConfig::default(), None);
+    let listings = || {
+        log.lock()
+            .unwrap()
+            .iter()
+            .filter(|c| *c == "bg_end")
+            .count()
+    };
+    let mut pass = Pass::default();
+    run(
+        &mut fx.conn,
+        &OsHistory,
+        &mut pass,
+        &mut Retries::new(),
+        &|| listings() >= 2,
+        false,
+        &mut s,
+        &mut |_: &Connection, _: &Pass, _: bool| {},
+    )
+    .unwrap();
+    assert_eq!((listings(), pass.summary.files_added), (2, 2));
+    let mut s = recording_sched(&Arc::default(), SchedConfig::default(), None);
+    let rest = fx.run_with(&mut s);
+    assert_eq!((rest.dirs_listed, rest.files_added), (2, 2));
+}
