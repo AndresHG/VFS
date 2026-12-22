@@ -53,7 +53,7 @@ beside each candidate and took 162–218 ms.
 | granite-97m-r2 int8 | 176 ms | 1.1× | 81 MB | 118 MiB | BPE | Apache-2.0 |
 | bekko-a8m | 107 ms | 0.6× | 63 MB | 157 MiB | BPE | MIT |
 
-The int8-arithmetic row was measured for cost only: its quality was not checked.
+The int8-arithmetic build finds the same as q4: see the next section.
 
 What a move to EmbeddingGemma 2 would need:
 
@@ -63,6 +63,29 @@ What a move to EmbeddingGemma 2 would need:
   dimensions would be smaller than today's and keep most of the gain.
 - **Its use policy.** The licence is Apache-2.0, and the model card also asks deployments to
   follow Google's Gemma Prohibited Use Policy.
+
+## EmbeddingGemma 2 on the graphics card
+
+Studied as an opt-in "more precise" model for fast computers; nothing is built. The
+int8-arithmetic build on ONNX Runtime's WebGPU provider (`onnxruntime-webgpu` 1.27.0, Python),
+on the same M1 Pro, one text at a time.
+
+| | Graphics card | Processor, 2 threads |
+|---|---|---|
+| Quality, top 5 (es / en / keyword) | 65 / 27 / 45, same as q4 | cosine with q4 ≥ 0.9998 on 12 texts |
+| Quality at 256 dimensions | 60 / 27 / 45 | not run |
+| Time per text | 85 ms over the 3,640-text corpus (mean 1,000 characters); 175 ms on full chunks with the Mac busy | 1,270 ms CPU on full chunks |
+| CPU per text | 8–18 ms | 1,270 ms |
+| Memory, without tokenizer | about 430 MB, 34 MB of it Python | 230 MB |
+| First pass, 334,000 chunks | 13–16 h **[estimate]** | 2–4 days **[estimate]** |
+
+- **The processor alone is not a fair fallback**: 6× the work of e5-small.
+- **The graphics card frees the processor, not the memory**: about 6× e5-small's 69 MB.
+- **`ort` 2.0.0-rc.15 lists prebuilt WebGPU runtimes for Apple Silicon and for Windows and
+  Linux on x64** (`ort-sys`, `dist.tsv`), none for Intel Macs or Windows on ARM. The Python
+  provider's library is 38.8 MB against 35.3 MB for the plain one (different versions).
+- **Not known:** any figure on Windows, on integrated graphics or through the Rust crate; the
+  effect on the screen's smoothness and on battery while it runs.
 
 ## Not run
 
@@ -77,5 +100,6 @@ What a move to EmbeddingGemma 2 would need:
 ## What remains
 
 - No figure comes from Windows or the slow target PC.
-- Whether EmbeddingGemma 2 is worth offering as an option on fast computers is a product
-  decision; its first step would be checking the quality of the int8-arithmetic build.
+- Before building the option: a trial on a Windows PC with ordinary graphics, through the Rust
+  crate, and a compact BPE vocabulary, about 10–15 MB **[estimate]**. Whether to go on is a
+  product decision.
