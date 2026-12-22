@@ -19,6 +19,9 @@ as in the owner's archive, are 30 hours of work and not the 8 it says.
   background band. On Windows and Linux its priority is unchanged.
 - R2. The pace of the run (VFS-27 R7: pauses while the disk or other programs are busy, half
   time while the PC is in use) SHALL be unchanged.
+- R3. THE worker that answers searches SHALL NOT ask the OS for its background state: on Windows
+  the only way to ask, `PROCESS_MODE_BACKGROUND_BEGIN`, turns that state on in a process that
+  lacks it, and searches would run with throttled disk and memory.
 
 The worker that reads documents keeps the background band: it is not held back by computation.
 
@@ -28,7 +31,8 @@ The worker that reads documents keeps the background band: it is not held back b
   read back from the OS, the lowest CPU priority and throttled disk I/O, outside the macOS band;
   one started for the foreground does not.
 
-R2 keeps the tests of VFS-27.
+R2 keeps the tests of VFS-27. R3 has no test: Windows does not document a way to read that state
+of another process, and the worker's own report is what must not be asked.
 
 ## Measurements
 
@@ -63,7 +67,7 @@ Four threads take 54 ms per text, but a third more processor time for each: two 
 
 | # | Question | Choice | Who | Date |
 |---|----------|--------|-----|------|
-| D1 | Which priority | `nice` 19 with the throttled disk policy. The «utility» class is as fast, but a process can only give it to itself thread by thread, and the threads of the model runtime are not ours | agent | 2026-12-22 |
+| D1 | Which priority | `nice` 20 with the throttled disk policy. The «utility» class is as fast, but a process can only give it to itself thread by thread, and the threads of the model runtime are not ours | agent | 2026-12-22 |
 
 ## Open questions
 

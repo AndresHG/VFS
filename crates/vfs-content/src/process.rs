@@ -40,7 +40,8 @@ pub fn enter_low_priority() {
     enter_background_priority();
 }
 
-/// Whether the OS reports the state `enter_low_priority` sets.
+/// Whether the OS reports the state `enter_low_priority` sets. Only for a process that called
+/// it: on Windows, asking turns background mode on (see `background_priority`).
 pub fn has_low_priority() -> bool {
     #[cfg(target_os = "macos")]
     // SAFETY: plain queries of this process's own CPU priority and disk policy.
@@ -57,7 +58,7 @@ pub fn has_low_priority() -> bool {
 
 // <sys/resource.h>
 #[cfg(target_os = "macos")]
-const LOWEST_NICE: libc::c_int = 19;
+const LOWEST_NICE: libc::c_int = 20; // PRIO_MAX
 #[cfg(target_os = "macos")]
 const IOPOL_TYPE_DISK: libc::c_int = 0;
 #[cfg(target_os = "macos")]
