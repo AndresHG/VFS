@@ -14,9 +14,9 @@
 //! into pending directories instead (VFS-9, `cursor.rs`).
 //!
 //! Priority and pacing follow `sched` (VFS-5): walks run in the walk profile and back off
-//! while the disk is busy; small incremental work lists each directory in background mode
-//! and commits it alone, outside background mode, so the write lock is never held at
-//! very-low I/O priority.
+//! while the disk is busy; small incremental work lists a few directories in background mode
+//! and then writes them in one commit, outside background mode, so the write lock is never
+//! held at very-low I/O priority (VFS-66).
 
 mod apply;
 pub(crate) mod compact;
@@ -71,6 +71,10 @@ use sched::{Mode, Sched, SchedConfig, Step};
 const BATCH_ROWS: u64 = 20_000;
 /// ...or when the transaction is this old.
 const BATCH_AGE: Duration = Duration::from_secs(5);
+/// Directories, entries and time an incremental pass lists before it writes them (VFS-66 R1).
+const GROUP_DIRS: usize = 64;
+const GROUP_ENTRIES: usize = 5_000;
+const GROUP_AGE: Duration = Duration::from_secs(1);
 const PROGRESS_EVERY: Duration = Duration::from_millis(500);
 const CHANGED_EVERY: Duration = Duration::from_secs(2);
 /// Watcher hints are coalesced this long before their directories are marked.
@@ -413,9 +417,20 @@ fn discard_recovered_copy(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
+/// A directory listed and not yet written.
+struct Listed {
+    dir_id: i64,
+    rel_path: String,
+    deep: bool,
+    abs: PathBuf,
+    at: Instant,
+    first_cursor: Option<Option<String>>,
+    listing: std::io::Result<(Vec<walk::Entry>, bool)>,
+}
+
 /// Lists the pending directories of one root. In walk mode the transaction spans a batch
-/// of directories; in incremental mode each directory is listed with no transaction open
-/// and committed alone (VFS-5 R3). A back-off pause always commits first.
+/// of directories; in incremental mode a group of directories is listed with no transaction
+/// open, then written in one (VFS-5 R3, VFS-66 R1). A back-off pause always commits first.
 #[allow(clippy::too_many_arguments)]
 fn scan_root(
     conn: &Connection,
@@ -429,6 +444,8 @@ fn scan_root(
     sched: &mut Sched,
     tick: Tick,
 ) -> Result<RootOutcome> {
+    let mut group: Vec<Listed> = Vec::new();
+    let (mut group_started, mut group_entries) = (Instant::now(), 0);
     let mut tx: Option<Transaction<'_>> = None;
     let mut rows = 0u64;
     let mut started = Instant::now();
@@ -447,7 +464,8 @@ fn scan_root(
             return Ok(RootOutcome::Yielded);
         }
         while let Step::Wait(d) = sched.step() {
-            // Never hold the write lock while the disk is left to others (VFS-5 R4).
+            // Never hold the write lock while the disk is left to others (VFS-5 R4). Only
+            // walks pause, and they write each folder as it is listed: no group waits here.
             commit(&mut tx, sched)?;
             let paused = Instant::now();
             let stopped = pause(d, stop);
@@ -459,134 +477,173 @@ fn scan_root(
         }
         let now = Instant::now();
         let not_waiting = not_waiting(retries, now);
+        // Folders are taken by descending id: those below the last one listed are not in the
+        // group yet.
+        let below = group.last().map_or(i64::MAX, |l| l.dir_id);
         let next: Option<(i64, String, i64)> = tx
             .as_deref()
             .unwrap_or(conn)
             .prepare_cached(&format!(
                 "SELECT id, rel_path, scan_state FROM dirs INDEXED BY dirs_pending \
-                 WHERE root_id = ?1 AND {}{not_waiting} ORDER BY id DESC LIMIT 1",
+                 WHERE root_id = ?1 AND {}{not_waiting} AND id < ?2 ORDER BY id DESC LIMIT 1",
                 pending_condition()
             ))?
-            .query_row([root.id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .query_row([root.id, below], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
             .optional()?;
-        let Some((dir_id, rel_path, state)) = next else {
+        if let Some((dir_id, rel_path, state)) = next {
+            pass.finished.remove(&root.id);
+            pass.current = Some((root.id, rel_path.clone()));
+            let abs = db::join_rel(&root.path, &rel_path);
+            // A first scan's cursor is taken before its first listing: every change from then
+            // on is either listed by it or replayed from this cursor (VFS-9 R1).
+            let first_cursor = (root.status == RootStatus::Pending)
+                .then(|| history.current(Path::new(&root.path)));
+            let listing = sched.listing(|| {
+                if walk::behind_link(Path::new(&root.path), &rel_path) {
+                    Err(std::io::Error::from(std::io::ErrorKind::NotFound))
+                } else {
+                    walk::list_dir(&abs, skip, &excl.children_of(&abs)).map(|entries| {
+                        let unpopulated = entries.is_empty() && walk::unpopulated(&abs);
+                        (entries, unpopulated)
+                    })
+                }
+            });
+            let first = first_cursor.is_some();
+            if group.is_empty() {
+                (group_started, group_entries) = (now, 0);
+            }
+            group_entries += listing.as_ref().map_or(0, |(entries, _)| entries.len());
+            group.push(Listed {
+                dir_id,
+                rel_path,
+                deep: state == ingest::ScanState::PendingDeep as i64,
+                abs,
+                at: now,
+                first_cursor,
+                listing,
+            });
+            if sched.mode == Mode::Incremental
+                && !first
+                && group.len() < GROUP_DIRS
+                && group_entries < GROUP_ENTRIES
+                && group_started.elapsed() < GROUP_AGE
+            {
+                continue;
+            }
+        } else if group.is_empty() {
             commit(&mut tx, sched)?;
             pass.current = None;
             return Ok(RootOutcome::Finished);
-        };
-        pass.finished.remove(&root.id);
-        pass.current = Some((root.id, rel_path.clone()));
-        let (added, removed) = (pass.summary.files_added, pass.summary.files_removed);
-        let abs = db::join_rel(&root.path, &rel_path);
-        let deep = state == ingest::ScanState::PendingDeep as i64;
-        // A first scan's cursor is taken before its first listing: every change from then on
-        // is either listed by it or replayed from this cursor (VFS-9 R1).
-        let first_cursor =
-            (root.status == RootStatus::Pending).then(|| history.current(Path::new(&root.path)));
-        let listing = sched.listing(|| {
-            if walk::behind_link(Path::new(&root.path), &rel_path) {
-                Err(std::io::Error::from(std::io::ErrorKind::NotFound))
-            } else {
-                walk::list_dir(&abs, skip, &excl.children_of(&abs)).map(|entries| {
-                    let unpopulated = entries.is_empty() && walk::unpopulated(&abs);
-                    (entries, unpopulated)
-                })
-            }
-        });
+        }
         let open = match tx.take() {
             Some(open) => open,
             None => begin(conn)?,
         };
         let t: &Transaction<'_> = tx.insert(open);
-        // The folder was read before the listing, outside this transaction: if a parent
-        // folder added meanwhile took its root in (VFS-31 R2), it now belongs to another
-        // root under another path, and this listing must not be applied under the old one.
-        let moved = t
-            .prepare_cached("SELECT 1 FROM dirs WHERE id = ?1 AND root_id = ?2 AND rel_path = ?3")?
-            .query_row(params![dir_id, root.id, rel_path], |_| Ok(()))
-            .optional()?
-            .is_none();
-        if moved {
-            commit(&mut tx, sched)?;
-            pass.current = None;
-            return Ok(RootOutcome::Yielded);
-        }
-        if let Some(now) = first_cursor {
-            cursor::store(t, root.id, now.as_deref())?;
-            exclude::begin_walk(t, root.id)?;
-            set_root_status(t, root.id, RootStatus::Scanning)?;
-            root.status = RootStatus::Scanning;
-        }
-        if !matches!(&listing, Err(e) if e.kind() != std::io::ErrorKind::NotFound) {
-            retries.remove(&dir_id);
-        }
-        match listing {
-            Ok((entries, unpopulated)) => {
-                rows += apply::apply_listing(
-                    t,
-                    root.id,
-                    dir_id,
-                    &rel_path,
-                    deep,
-                    &entries,
-                    &mut pass.summary,
-                )?;
-                if unpopulated {
-                    ingest::mark_unpopulated(t, dir_id)?;
-                }
-                if rel_path.is_empty() {
-                    let mtime = walk::unix_secs(std::fs::metadata(&abs).and_then(|m| m.modified()));
-                    ingest::set_dir_mtime(t, dir_id, mtime)?;
-                }
+        for Listed {
+            dir_id,
+            rel_path,
+            deep,
+            abs,
+            at,
+            first_cursor,
+            listing,
+        } in group.drain(..)
+        {
+            let (added, removed) = (pass.summary.files_added, pass.summary.files_removed);
+            // The folder was read before the listing, outside this transaction: if a parent
+            // folder added meanwhile took its root in (VFS-31 R2), it now belongs to another
+            // root under another path, and this listing must not be applied under the old one.
+            let moved = t
+                .prepare_cached(
+                    "SELECT 1 FROM dirs WHERE id = ?1 AND root_id = ?2 AND rel_path = ?3",
+                )?
+                .query_row(params![dir_id, root.id, rel_path], |_| Ok(()))
+                .optional()?
+                .is_none();
+            if moved {
+                commit(&mut tx, sched)?;
+                pass.current = None;
+                return Ok(RootOutcome::Yielded);
             }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                if rel_path.is_empty() || !reachable(&root.path) {
-                    commit(&mut tx, sched)?;
-                    pass.current = None;
-                    return Ok(RootOutcome::Unavailable);
-                }
-                // Gone since its parent was listed: drop it and everything below.
-                let gone = ingest::delete_dir_subtree(t, dir_id)?;
-                pass.summary.files_removed += gone;
-                rows += 1 + gone;
+            if let Some(cursor) = first_cursor {
+                cursor::store(t, root.id, cursor.as_deref())?;
+                exclude::begin_walk(t, root.id)?;
+                set_root_status(t, root.id, RootStatus::Scanning)?;
+                root.status = RootStatus::Scanning;
             }
-            Err(e) => {
-                // Permission or I/O error (a busy or syncing disk): keep what is indexed,
-                // count it, and leave the directory pending for a retry after a growing
-                // delay; after its last attempt it waits for the next full walk.
-                log::warn!("cannot list {}: {e}", abs.display());
-                pass.summary.errors += 1;
-                let retry = retries.entry(dir_id).or_insert(Retry {
-                    attempts: 0,
-                    next_at: now,
-                });
-                retry.attempts += 1;
-                // Its reason is recorded when it should show (VFS-10 R1): "no permission" at
-                // once, any other once the retries are exhausted. "No permission" rarely heals
-                // by waiting: it gets one retry, then waits for a full walk (VFS-33 R1).
-                let reason = walk::unreadable_reason(&e, cfg!(windows));
-                let denied = reason == UnreadableReason::NoPermission;
-                let limit = if denied {
-                    DENIED_ATTEMPTS
-                } else {
-                    RETRY_ATTEMPTS
-                };
-                if retry.attempts >= limit {
-                    retries.remove(&dir_id);
-                    ingest::record_unreadable(t, dir_id, reason, true)?;
-                } else {
-                    retry.next_at = now + RETRY_FIRST * 2u32.pow(retry.attempts - 1);
-                    if denied {
-                        ingest::record_unreadable(t, dir_id, reason, false)?;
+            if !matches!(&listing, Err(e) if e.kind() != std::io::ErrorKind::NotFound) {
+                retries.remove(&dir_id);
+            }
+            match listing {
+                Ok((entries, unpopulated)) => {
+                    rows += apply::apply_listing(
+                        t,
+                        root.id,
+                        dir_id,
+                        &rel_path,
+                        deep,
+                        &entries,
+                        &mut pass.summary,
+                    )?;
+                    if unpopulated {
+                        ingest::mark_unpopulated(t, dir_id)?;
+                    }
+                    if rel_path.is_empty() {
+                        let mtime =
+                            walk::unix_secs(std::fs::metadata(&abs).and_then(|m| m.modified()));
+                        ingest::set_dir_mtime(t, dir_id, mtime)?;
                     }
                 }
-                rows += 1;
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    if rel_path.is_empty() || !reachable(&root.path) {
+                        commit(&mut tx, sched)?;
+                        pass.current = None;
+                        return Ok(RootOutcome::Unavailable);
+                    }
+                    // Gone since its parent was listed: drop it and everything below.
+                    let gone = ingest::delete_dir_subtree(t, dir_id)?;
+                    pass.summary.files_removed += gone;
+                    rows += 1 + gone;
+                }
+                Err(e) => {
+                    // Permission or I/O error (a busy or syncing disk): keep what is indexed,
+                    // count it, and leave the directory pending for a retry after a growing
+                    // delay; after its last attempt it waits for the next full walk.
+                    log::warn!("cannot list {}: {e}", abs.display());
+                    pass.summary.errors += 1;
+                    let retry = retries.entry(dir_id).or_insert(Retry {
+                        attempts: 0,
+                        next_at: at,
+                    });
+                    retry.attempts += 1;
+                    // Its reason is recorded when it should show (VFS-10 R1): "no permission" at
+                    // once, any other once the retries are exhausted. "No permission" rarely heals
+                    // by waiting: it gets one retry, then waits for a full walk (VFS-33 R1).
+                    let reason = walk::unreadable_reason(&e, cfg!(windows));
+                    let denied = reason == UnreadableReason::NoPermission;
+                    let limit = if denied {
+                        DENIED_ATTEMPTS
+                    } else {
+                        RETRY_ATTEMPTS
+                    };
+                    if retry.attempts >= limit {
+                        retries.remove(&dir_id);
+                        ingest::record_unreadable(t, dir_id, reason, true)?;
+                    } else {
+                        retry.next_at = at + RETRY_FIRST * 2u32.pow(retry.attempts - 1);
+                        if denied {
+                            ingest::record_unreadable(t, dir_id, reason, false)?;
+                        }
+                    }
+                    rows += 1;
+                }
             }
+            let tally = pass.tally.entry(root.id).or_default();
+            tally.dirs_done += 1;
+            tally.files_delta += (pass.summary.files_added - added) as i64;
+            tally.files_delta -= (pass.summary.files_removed - removed) as i64;
         }
-        let tally = pass.tally.entry(root.id).or_default();
-        tally.dirs_done += 1;
-        tally.files_delta += (pass.summary.files_added - added) as i64;
-        tally.files_delta -= (pass.summary.files_removed - removed) as i64;
 
         let incremental = sched.mode == Mode::Incremental;
         if incremental {
