@@ -27,7 +27,9 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+    # GitHub had no free macos-latest (macOS 26) machine for hours on 2026-12-22, so the macOS job runs
+    # on macOS 15, also Apple silicon. Its name stays: the ruleset of main requires it.
+    runs-on: ${{ matrix.os == 'macos-latest' && 'macos-15' || matrix.os }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
