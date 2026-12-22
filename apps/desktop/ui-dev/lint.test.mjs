@@ -102,6 +102,14 @@ const SCREENS = {
       await check('chat list open');
     }
   },
+  /** VFS-64 R2: what the Chat still needs. */
+  async 'Chat setup'(check) {
+    await evaluate(`import('/ui/api.js').then(({ api }) => api.aiDeleteKey('anthropic')).then(() => true)`);
+    await evaluate(`document.getElementById('open-settings').click()`); // reads the status again
+    await until(`document.querySelector('.chat-setup-step .btn-primary')`, 'the steps');
+    await evaluate(`document.getElementById('settings').close(); document.getElementById('view-chat').click()`);
+    await check();
+  },
   async Ajustes(check) {
     await evaluate(`document.getElementById('open-settings').click()`);
     await until(`document.getElementById('settings').open`, 'Ajustes');

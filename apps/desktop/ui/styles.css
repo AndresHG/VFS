@@ -904,9 +904,9 @@ progress:not([value])::-webkit-progress-bar { background: transparent; }
 
 .toast {
   position: fixed;
-  inset-inline: 0;
-  bottom: 5rem;
-  margin-inline: auto;
+  inset: auto 0 5rem;
+  margin: 0 auto;
+  border: 0;
   width: fit-content;
   max-width: min(40rem, calc(100% - 2rem));
   padding: var(--s3) var(--s4);
@@ -1581,11 +1581,14 @@ dialog h2 { margin: 0; font-size: var(--t-title); }
 .chat-meta { margin: var(--s1) auto 0; max-inline-size: 48rem; color: var(--ink-2); font-size: var(--t-small); font-weight: 400; text-align: center; }
 .chat-meta:empty { display: none; }
 
-.chat-setup { margin: auto; max-inline-size: 36rem; padding: var(--s5) var(--gutter); display: grid; gap: var(--s3); }
+.chat-setup { margin: auto; min-block-size: 0; overflow-y: auto; max-inline-size: 36rem; padding: var(--s5) var(--gutter); display: grid; gap: var(--s3); }
 .chat-setup h2 { margin: 0; font-size: var(--t-title); }
 .chat-setup p { margin: 0; color: var(--ink-2); text-wrap: pretty; }
-.chat-setup .btn { justify-self: start; }
-.chat-setup-note[hidden] { display: none; }
+.chat-setup-steps { margin: 0; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: var(--radius); }
+.chat-setup-step { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2) var(--s4); padding: var(--s3) var(--s4); }
+.chat-setup-step + .chat-setup-step { border-block-start: 1px solid var(--line); }
+.chat-setup-step > span:first-child { flex: 1 1 14rem; }
+.chat-setup-done { color: var(--ink-2); font-weight: 700; }
 
 /* Narrow windows: the chat list folds behind «Chats» (VFS-49 R2). */
 @container chat (width < 44rem) {

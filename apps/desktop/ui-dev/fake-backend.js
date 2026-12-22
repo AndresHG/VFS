@@ -81,7 +81,7 @@ function fakeScope() {
     counts: counts(saved),
   });
   const parentOf = (d) => dirs.find((p) => p.rel === d.rel.split('/').slice(0, -1).join('/') && p !== d);
-  return {
+  const api = {
     async aiScopeGet() { await sleep(20); return view(); },
     async aiScopePreview(scope) { return counts(scope); },
     async aiScopeSave(scope) { saved = clone(scope); return view(); },
@@ -133,6 +133,7 @@ function fakeScope() {
     },
     async aiScopeFolderDocs(paths) { return paths.map(under); },
   };
+  return { api, chosen: () => view().file === ScopeFile.CHOSEN };
 }
 
 /** `?scenario=` values (see the header). */
@@ -497,6 +498,7 @@ function fakeAi(mode) {
     }],
   };
   const textCbs = new Set();
+  const folders = fakeScope();
   const cancelled = new Set();
   // VFS-49: chats in memory, as ai.db keeps them; one saved chat from yesterday to list.
   const chats = new Map();
@@ -584,6 +586,7 @@ function fakeAi(mode) {
       capNano: st.capNano,
       monthNano: st.records.reduce((n, r) => n + r.costNano, 0),
       store: true,
+      foldersChosen: mode !== 'noscope' || folders.chosen(), // VFS-64: `?ai=noscope`, none until saved
     });
   };
   const save = (provider, key, place) => {
@@ -613,7 +616,7 @@ function fakeAi(mode) {
     async aiSetCap(capNano) { st.capNano = capNano; return status(); },
     async aiRecords() { await sleep(30); return clone(st.records); },
     async aiClearRecords() { st.records = []; },
-    ...fakeScope(),
+    ...folders.api,
     async onAnswerText(cb) { textCbs.add(cb); return () => textCbs.delete(cb); },
     async aiChatSend(askId, chatId, scope, question, confirmed) {
       // VFS-47 AC-2: the answer model the shell would pick from the saved settings, for tests.
@@ -624,7 +627,7 @@ function fakeAi(mode) {
       globalThis.vfsFakeLastScope = scope;
       if (chatId != null && !chats.has(chatId)) throw { code: AiErrorCode.NO_CHAT, message: 'chat not found' };
       if (mode === 'cap' && !confirmed) throw { code: AiErrorCode.CAP_REACHED, message: 'spent 5000000000 of 5000000000' };
-      if (mode === 'noscope') throw { code: AiErrorCode.SCOPE_EMPTY, message: 'no folders chosen' };
+      if (mode === 'noscope' && !folders.chosen()) throw { code: AiErrorCode.SCOPE_EMPTY, message: 'no folders chosen' };
       const a = answers[mode] || answers.ok;
       const follow = chatId != null && chats.get(chatId).turns.length > 0;
       const shown = follow

@@ -1152,6 +1152,10 @@ function main(L) {
         } else {
           parts.push(el('p', null, S.emptyNoHitsBody));
         }
+        // VFS-64 R6: the words may be inside a document.
+        if (contentOn(state.content) && contentQueryDue(state.text)) {
+          actions.push(button(S.searchDocuments, 'btn', () => { setTab(ResultsTab.DOCUMENTS); q.focus(); }));
+        }
         // VFS-13: the suggestion goes first, as the one primary action.
         if (sg) actions.unshift(button(suggestionLabel(S, N, sg), 'btn btn-primary', () => applySuggestion(sg)));
       }
@@ -1260,6 +1264,8 @@ function main(L) {
   function showError(text) {
     // While a modal is open the page is inert, so the message goes inside the folder panel.
     if ($('folders').open) { folderMessage(text); return; }
+    // Over Ajustes the banner would be behind it (VFS-64 R4).
+    if (document.querySelector('dialog[open]')) { toast(text); return; }
     $('banner-error-text').textContent = text;
     $('banner-error').hidden = false;
   }
@@ -1284,10 +1290,15 @@ function main(L) {
   let toastTimer = 0;
   function toast(text) {
     const t = $('toast');
+    // In the top layer and inside the open dialog, which makes the rest of the page inert: seen
+    // over it and read aloud (VFS-64 R4). Without the Popover API the dialog alone does it.
+    t.hidePopover?.();
+    ([...document.querySelectorAll('dialog[open]')].at(-1) ?? document.body).append(t);
     t.textContent = text;
     t.hidden = false;
+    t.showPopover?.();
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { t.hidden = true; }, 6000);
+    toastTimer = setTimeout(() => { t.hidden = true; t.hidePopover?.(); }, 6000);
   }
 
   /* ---------------------------------------------------------------- status bar */
@@ -1987,9 +1998,14 @@ function main(L) {
     renderContentStatus();
     $('banner-content-damaged').hidden = st?.phase.kind !== ContentPhase.DAMAGED;
     $('content-on').checked = contentOn(st);
+    // VFS-64 R2: the Chat needs the store, which shows up a little after the switch.
+    if (contentOn(st) !== contentOn(before) || (contentOn(st) && aiNow && !aiNow.store)) ai.refresh();
     renderMeaning(); // VFS-29 R1: available only while content search is on
     showContentLimit($('content-max-row'), contentOn(st)); // VFS-34 R6
-    if (settingsDialog.open && before?.phase.kind !== st?.phase.kind) refreshContentStore();
+    if (settingsDialog.open) {
+      if (before?.phase.kind !== st?.phase.kind) refreshContentStore();
+      else renderContentRead();
+    }
     maybeOffer();
   }
 
@@ -2065,8 +2081,10 @@ function main(L) {
   /* Ajustes (R5, R14): the switch, the store's size, the unread counts and the delete. */
   const contentToggle = $('content-on');
   contentToggle.addEventListener('change', async () => {
+    const meaningToo = !contentToggle.checked && meaningOn(state.meaning);
     try {
       setContent(await api.contentSetEnabled(contentToggle.checked));
+      if (meaningToo) toast(S.meaningOffToo); // VFS-64 R5
       refreshContentStore();
     } catch (err) {
       contentToggle.checked = contentOn(state.content);
@@ -2083,20 +2101,29 @@ function main(L) {
     return li;
   }
 
+  /** Documents whose text could not be read, as last counted. */
+  let unreadCount = 0;
+
+  /** «Leídos»: the documents processed minus those whose text could not be read. It follows each
+   *  status, as the bottom bar does (VFS-64 R7). */
+  function renderContentRead() {
+    const total = state.content?.total ?? 0;
+    const read = Math.max(0, (state.content?.done ?? 0) - unreadCount);
+    $('content-read').textContent = S.contentReadOf(N.count(read), N.count(total));
+    $('content-bar').style.inlineSize = `${total ? Math.min(100, (100 * read) / total) : 0}%`;
+  }
+
   async function refreshContentStore() {
     fillContentTypes();
     let counts = null;
     try { counts = await api.contentUnreadCounts(); } catch { /* no store */ }
     $('content-foot').hidden = !counts;
     $('content-store').textContent = counts ? S.contentStore(N.size(counts.storeBytes)) : '';
-    // «Leídos»: the documents processed minus those whose text could not be read.
     const reasons = (counts?.byReason || []).filter(([, n]) => n > 0);
-    const total = state.content?.total ?? 0;
-    const read = Math.max(0, (state.content?.done ?? 0) - reasons.reduce((a, [, n]) => a + n, 0));
+    unreadCount = reasons.reduce((a, [, n]) => a + n, 0);
     $('content-unread').hidden = !counts;
     $('content-progress-none').hidden = Boolean(counts);
-    $('content-read').textContent = S.contentReadOf(N.count(read), N.count(total));
-    $('content-bar').style.inlineSize = `${total ? Math.min(100, (100 * read) / total) : 0}%`;
+    renderContentRead();
     const rows = counts?.pending ? [progressRow('dot-accent', S.contentPending, counts.pending)] : [];
     for (const [reason, n] of reasons) rows.push(progressRow('', S.contentUnread[reason] || reason, n));
     $('content-unread-list').replaceChildren(...rows);
@@ -2120,6 +2147,8 @@ function main(L) {
   const contentDeleteDialog = $('confirm-content-delete');
   $('content-delete').addEventListener('click', () => {
     contentDeleteDialog.returnValue = '';
+    $('confirm-content-desc').textContent = meaningOn(state.meaning)
+      ? `${S.contentDeleteBody} ${S.contentDeleteMeaning}` : S.contentDeleteBody; // VFS-64 R5
     contentDeleteDialog.showModal();
   });
   contentDeleteDialog.addEventListener('close', async () => {
@@ -2146,8 +2175,9 @@ function main(L) {
     $('meaning-status').textContent = line?.text ?? '';
     const action = $('meaning-action');
     action.hidden = !line?.action;
-    action.textContent = line?.action === MeaningAction.CHOOSE ? S.meaningChoose
-      : line?.action === MeaningAction.RESUME ? S.meaningResume : S.meaningPause;
+    action.textContent = {
+      [MeaningAction.CHOOSE]: S.meaningChoose, [MeaningAction.RESUME]: S.meaningResume, [MeaningAction.RETRY]: S.contentRetry,
+    }[line?.action] ?? S.meaningPause;
     action.dataset.action = line?.action ?? '';
   }
   function setMeaning(st) {
@@ -2198,6 +2228,7 @@ function main(L) {
   $('meaning-offer-choose').addEventListener('click', () => aiScope.choose());
   aiScope.onChange(() => {
     renderMeaning();
+    ai.refresh(); // the Chat needs folders (VFS-64 R2)
     if (meaningDialog.open) drawMeaningOffer().catch((err) => showError(errorText(err)));
   });
   meaningDialog.addEventListener('close', () => {
@@ -2205,6 +2236,8 @@ function main(L) {
   });
   $('meaning-action').addEventListener('click', (e) => {
     if (e.currentTarget.dataset.action === MeaningAction.CHOOSE) { aiScope.choose(); return; }
+    // Switching on what is on starts it again now.
+    if (e.currentTarget.dataset.action === MeaningAction.RETRY) { meaningCall(() => api.meaningSetEnabled(true)); return; }
     const paused = e.currentTarget.dataset.action === MeaningAction.PAUSE;
     meaningCall(() => api.meaningSetPaused(paused));
   });

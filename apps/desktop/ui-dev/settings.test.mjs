@@ -264,3 +264,47 @@ test('«Mostrar en carpeta» shows on the hit in use', async () => {
   }
   await until(`${calls}.then((c) => c.reveal === 1)`, 'the double click revealed the hit');
 });
+
+/** VFS-64 AC-4 (R4), AC-5 (R5): a notice given while Ajustes is open is drawn over it, not
+ *  behind; switching off document search says that search by meaning went off with it, and the
+ *  delete prompt says it beforehand. */
+test('notices show over Ajustes, and meaning going off is said', async () => {
+  await page.load('&content=on&meaning=on');
+  await openSettings();
+  await evaluate(`document.getElementById('stab-documents').click()`);
+  await until(`document.getElementById('content-on').checked && document.getElementById('meaning-on').checked`, 'both on');
+  await evaluate(`document.getElementById('content-delete').click()`);
+  await until(`document.getElementById('confirm-content-delete').open`, 'the delete prompt');
+  assert.match(await evaluate(`document.getElementById('confirm-content-desc').textContent`), new RegExp(S.contentDeleteMeaning));
+  await evaluate(`document.getElementById('confirm-content-delete').close('cancel')`);
+  await evaluate(`document.getElementById('content-on').click()`);
+  await until(`document.getElementById('toast').textContent === ${JSON.stringify(S.meaningOffToo)}`, 'the notice');
+  const onTop = await evaluate(`(() => { const t = document.getElementById('toast'); const r = t.getBoundingClientRect();
+    return r.width > 0 && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === t; })()`);
+  assert.equal(onTop, true, 'drawn over Ajustes');
+  await closeSettings();
+});
+
+/** VFS-64 AC-6 (R6): no name matches, and the words may be inside a document: a button goes to
+ *  the documents tab. */
+test('no name matches offers to search inside documents', async () => {
+  await page.load('&content=on');
+  await until(`document.getElementById('content-on').checked`, 'the content status');
+  await page.type('zzqqxx');
+  const button = `[...document.querySelectorAll('#empty button')].find((x) => x.textContent === ${JSON.stringify(S.searchDocuments)})`;
+  await until(`Boolean(${button})`, 'the button');
+  await evaluate(`${button}.click()`);
+  await until(`document.getElementById('tab-documents').getAttribute('aria-selected') === 'true'`, 'the documents tab');
+});
+
+/** VFS-64 AC-7 (R7): «Progreso» follows the reading while Ajustes stays open. */
+test('«Progreso» follows the reading', async () => {
+  await page.load('&content=on');
+  await openSettings();
+  await evaluate(`document.getElementById('stab-documents').click()`);
+  const read = `document.getElementById('content-read').textContent`;
+  await until(`${read} !== ''`, 'the count');
+  const first = await evaluate(read);
+  await until(`${read} !== ${JSON.stringify(first)}`, 'a later count');
+  await closeSettings();
+});

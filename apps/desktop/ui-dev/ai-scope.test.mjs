@@ -122,25 +122,29 @@ test('a shared folder name is saved as one rule', async () => {
   }
 });
 
-/** VFS-55 R1, VFS-56 R7: with nothing chosen, the Chat's error offers «Elegir carpetas», which
- *  opens Ajustes on «Qué puede leer la IA». */
-test('the Chat sends an empty scope to the folder choice', async () => {
+/** VFS-55 R1, VFS-64 AC-2 (R2): with a key and no folder chosen the Chat asks for the folders
+ *  before any question; its button opens «Qué puede leer la IA», and saving a choice opens the
+ *  Chat. */
+test('the Chat asks for folders before a question', async () => {
   const b = await startBrowser();
   try {
     await b.load('&ai=noscope');
     await b.until(`!document.getElementById('views').hidden`, 'the tabs');
     await b.evaluate(`document.getElementById('view-chat').click()`);
-    await b.evaluate(`(() => { document.getElementById('chat-input').value = '¿Dónde está la escritura?';
-      document.getElementById('chat-form').requestSubmit(); })()`);
-    const choose = `[...document.querySelectorAll('button')].find((x) => x.textContent === ${JSON.stringify(S.chatScopeOpen)})`;
-    await b.until(`document.getElementById('ai-notice').open || Boolean(${choose})`, 'the notice or the answer');
-    if (await b.evaluate(`document.getElementById('ai-notice').open`)) {
-      await b.evaluate(`document.querySelector('#ai-notice button[value=ok]').click()`);
-    }
-    await b.until(`Boolean(${choose})`, 'the button');
-    await b.evaluate(`${choose}.click()`);
+    await b.until(`document.querySelectorAll('.chat-setup-step').length === 3 && !document.getElementById('chat-setup').hidden`, 'the steps');
+    const steps = await b.evaluate(`[...document.querySelectorAll('.chat-setup-step')].map((li) => li.lastElementChild.textContent)`);
+    assert.deepEqual(steps, [S.chatSetupDone, S.chatSetupDone, S.chatSetupSteps['stab-scope'][1]]);
+    await b.evaluate(`document.querySelector('.chat-setup-step button').click()`);
     await b.until(`document.getElementById('settings').open`, 'Ajustes');
     assert.equal(await b.evaluate(`document.querySelector('#settings-tabs [aria-selected="true"]').id`), 'stab-scope');
+    await b.evaluate(`document.getElementById('ai-scope-add').click()`);
+    await b.until(`document.getElementById('ai-scope-picker').open`, 'the window');
+    await b.evaluate(`(() => { const q = document.getElementById('scope-q'); q.value = 'Fotos'; q.dispatchEvent(new Event('input')); })()`);
+    await b.until(`document.querySelector('#scope-results li button:last-child')`, 'Fotos');
+    await b.evaluate(`document.querySelector('#scope-results li button:last-child').click()`);
+    await b.until(`document.querySelector('#scope-results li[data-state="included"]')`, 'added');
+    await b.evaluate(`document.getElementById('scope-save').click()`);
+    await b.until(`!document.getElementById('chat-body').hidden`, 'the Chat, ready');
   } finally {
     b.close();
   }
