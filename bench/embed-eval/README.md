@@ -1,7 +1,8 @@
 # embed-eval: the VFS-29b local embedding benchmark
 
 Picks the light local embedding model VFS ships by default for search by meaning
-(VFS-29 R16, D12–D14). Results and the recommendation: `docs/research/embed-eval-29b.md`.
+(VFS-29 R16, D12–D14). Results: `docs/research/embed-eval-29b.md`, and the latest review,
+`docs/research/embed-review-2026-12.md`.
 
 Two parts:
 
@@ -13,7 +14,8 @@ Two parts:
 
 | File | What |
 |---|---|
-| `synthetic.py` | target and hard-negative documents, and the 36 meaning-only queries |
+| `synthetic.py` | target and hard-negative documents, and the meaning-only queries (29b's 36 and 72 more) |
+| `private_cases.py` | real searches as test cases, kept outside the repository |
 | `check.py` | proves no meaning-only query shares a content keyword with its target |
 | `fetch_corpus.py` | downloads the Wikipedia distractors into `corpus/distractors.jsonl.gz` |
 | `models.py` | the candidates and how each one is run |
@@ -60,3 +62,30 @@ No Rust, no corpus build and no administrator rights needed; about 1.3 GB of dow
 
 `--models` and `--threads` narrow the run (`--threads 1 2 4`), `--chunks` changes the sample
 size (default 200).
+
+## Add real searches
+
+A search that failed in daily use is the best test there is. The repository is public, so real
+ones stay on the computer they come from, in `~/.vfs-eval/`:
+
+```bash
+.venv/bin/python private_cases.py add "lo que busqué" "Documento que esperaba.pdf"
+.venv/bin/python private_cases.py run e5-small-int8 embeddinggemma-2-q4
+```
+
+`run` reads the app's content store read-only and prints only positions and counts. When a real
+failure shows a kind of search the public set lacks, write an invented one like it in
+`synthetic.py`.
+
+## Review the state of the art
+
+1. Look for new models: Hugging Face, multilingual, sorted by trending and by date, plus the
+   model cards of the families in `models.py`.
+2. Keep those with a licence that allows any use, an ONNX file for the CPU, Spanish, and an
+   int8 or q4 size under about 300 MiB.
+3. Add them to `models.py`; run `embed` and `eval` (the "As shipped" table), then
+   `private_cases.py run`. Fewer than about 12 net gains over the shipped model on the 108
+   queries is noise.
+4. Compare CPU time per chunk with the shipped model's, run side by side.
+5. Write what changed in a new `docs/research/embed-review-<year>-<month>.md`. Changing the
+   model is the owner's decision.
