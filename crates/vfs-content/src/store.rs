@@ -151,7 +151,7 @@ pub fn open_or_create(index_db: &Path) -> Result<Connection> {
 }
 
 /// Tells a rebuilt store from the one before it (`PRAGMA application_id`): the same file, read
-/// again by another extractor, may give another text (VFS-62 R1).
+/// again by another extractor, may give another text (VFS-65 R1).
 fn new_store_id() -> i32 {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

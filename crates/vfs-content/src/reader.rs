@@ -12,7 +12,19 @@ use crate::Result;
 
 use vfs_core::content::ContentState;
 
-const DOC_STAMPS_SQL: &str = "SELECT file_id, size, mtime, attempts FROM docs WHERE state = ?1";
+/// What tells whether a document's text may have changed (`ChunkReader::doc_stamps`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DocStamp {
+    pub store: i64,
+    pub dir_id: i64,
+    pub name: String,
+    pub size: i64,
+    pub mtime: i64,
+    pub attempts: i64,
+}
+
+const DOC_STAMPS_SQL: &str =
+    "SELECT file_id, dir_id, name, size, mtime, attempts FROM docs WHERE state = ?1";
 
 /// A read-only view of the documents and chunks of the content store.
 pub struct ChunkReader {
@@ -34,21 +46,29 @@ impl ChunkReader {
         Ok(ChunkReader { conn })
     }
 
-    /// The documents whose text is stored, ascending by id, each with values that change
-    /// whenever its text may have: every extraction counts one more attempt, and a rebuilt
-    /// store has another identity (VFS-62 R1). Read from the `docs_meta` index, never from the
-    /// rows that hold the text.
-    pub fn doc_stamps(&self) -> Result<Vec<(i64, [i64; 4])>> {
+    /// The documents whose text is stored, ascending by id, each with what changes when
+    /// its text may have: its place, size and date, the number of its extractions, and the
+    /// identity of the store, another one once rebuilt (VFS-65 R1). Read from the `docs_meta`
+    /// index, never from the rows that hold the text.
+    pub fn doc_stamps(&self) -> Result<Vec<(i64, DocStamp)>> {
         let store: i64 = self
             .conn
             .pragma_query_value(None, "application_id", |r| r.get(0))?;
         let mut st = self.conn.prepare(DOC_STAMPS_SQL)?;
         let mut docs = st
             .query_map([ContentState::Indexed as i64], |r| {
-                Ok((r.get(0)?, [store, r.get(1)?, r.get(2)?, r.get(3)?]))
+                let stamp = DocStamp {
+                    store,
+                    dir_id: r.get(1)?,
+                    name: r.get(2)?,
+                    size: r.get(3)?,
+                    mtime: r.get(4)?,
+                    attempts: r.get(5)?,
+                };
+                Ok((r.get(0)?, stamp))
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
-        docs.sort_unstable();
+        docs.sort_unstable_by_key(|d| d.0);
         Ok(docs)
     }
 
@@ -108,7 +128,7 @@ impl ChunkReader {
 mod tests {
     use super::*;
 
-    /// VFS-62 AC-4 (R1): the stamps come from the `docs_meta` index alone, never from the
+    /// VFS-65 AC-4 (R1): the stamps come from the `docs_meta` index alone, never from the
     /// rows that hold the text; a store made again gives other stamps for the same files.
     #[test]
     fn stamps_are_read_without_the_text() {
@@ -134,7 +154,11 @@ mod tests {
             r.doc_stamps().unwrap()
         };
         let first = stamps();
-        assert_eq!(first[0].1[1..], [10, 20, 1]);
+        let s = &first[0].1;
+        assert_eq!(
+            (&*s.name, s.size, s.mtime, s.attempts),
+            ("carta.txt", 10, 20, 1)
+        );
         crate::store::delete(&index).unwrap();
         assert_ne!(stamps(), first);
     }

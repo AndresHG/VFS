@@ -3,7 +3,7 @@
 //! stored one transaction each, so a run stopped at any point resumes where it was and sends no
 //! text twice. Once the content indexer has nothing queued, texts no chunk has any more are
 //! dropped, the set is complete and it replaces any older one. A run reads the text of the
-//! documents changed since they were last read, not of the archive (VFS-62 R1).
+//! documents changed since they were last read, not of the archive (VFS-65 R1).
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -13,6 +13,7 @@ use std::time::Instant;
 use serde::Serialize;
 
 use vfs_content::ai_scope::ScopeState;
+use vfs_content::reader::DocStamp;
 
 use crate::store::{text_hash, Changes, DocRead, Store, TextHash};
 use crate::{ModelId, Result};
@@ -69,7 +70,7 @@ pub struct Progress {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RunSummary {
-    /// Documents whose text was read because it may have changed (VFS-62 R1).
+    /// Documents whose text was read because it may have changed (VFS-65 R1).
     pub docs_read: u64,
     /// Texts without a vector when the run started.
     pub pending: u64,
@@ -86,12 +87,13 @@ pub struct RunSummary {
     pub elapsed_ms: u64,
 }
 
-/// One number for the values of `ChunkReader::doc_stamps`.
-fn stamp_of(values: &[i64; 4]) -> i64 {
+/// One number for a document's stamp.
+fn stamp_of(s: &DocStamp) -> i64 {
     let mut h = blake3::Hasher::new();
-    for v in values {
+    for v in [s.store, s.dir_id, s.size, s.mtime, s.attempts] {
         h.update(&v.to_le_bytes());
     }
+    h.update(s.name.as_bytes());
     let first = h.finalize().as_bytes()[..8].try_into().expect("8 bytes");
     i64::from_le_bytes(first)
 }

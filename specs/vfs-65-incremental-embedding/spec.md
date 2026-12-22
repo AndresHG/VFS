@@ -1,4 +1,4 @@
-# VFS-62 — A changed document costs one document
+# VFS-65 — A changed document costs one document
 
 - **Status**: approved
 - **Size**: L (`vectors.db` schema version 4)
@@ -17,8 +17,8 @@ lie between int8 rows seven times their size.
 ## Requirements (EARS)
 
 - R1. WHEN an embedding run starts, IT SHALL read the text of only the documents that content
-  indexing may have changed since the run last read them, told by a stamp (size, date, number of
-  extractions, identity of the content store) that it gets without reading any text; and record
+  indexing may have changed since the run last read them, told by a stamp (place, size, date,
+  number of extractions, identity of the content store) that it gets without reading any text; and record
   the chunk texts of only those.
 - R2. WHEN a run ends with nothing left to do, THE set SHALL be marked current; WHILE a set is
   current, a run SHALL look for missing vectors, vectors to drop and document vectors to

@@ -1,7 +1,7 @@
 //! `vectors.db` (VFS-29 R6, D8, D10): the vectors of the content chunks, beside `content.db`
-//! and never deleted with it. One vector set per (provider, model, dimension); in each, one row
-//! per distinct chunk text, keyed by the hash of that text, holding a 1-bit row for the scan
-//! and an int8 row with its scale for the rescore.
+//! and never deleted with it. One vector set per (provider, model, dimension); in each, per
+//! distinct chunk text, keyed by the hash of that text, a 1-bit row for the scan (`bits`) and
+//! an int8 row with its scale for the rescore (`vectors`).
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -28,7 +28,7 @@ CREATE TABLE sets(
   dim       INTEGER NOT NULL,
   complete  INTEGER NOT NULL DEFAULT 0,   -- has covered every chunk text of the archive once (D20)
   mean      BLOB,                         -- f32 × dim, from the set's first batch; bits are taken from v - mean
-  current   INTEGER NOT NULL DEFAULT 0,   -- nothing left to do for `locations` as they are (VFS-62 R2)
+  current   INTEGER NOT NULL DEFAULT 0,   -- nothing left to do for `locations` as they are (VFS-65 R2)
   UNIQUE(provider, model, dim)
 );
 CREATE TABLE vectors(
@@ -64,7 +64,7 @@ CREATE TABLE IF NOT EXISTS docs(
 ) WITHOUT ROWID;
 "#;
 
-/// Added in version 4 (VFS-62): the 1-bit rows apart from the int8 ones, so loading them for a
+/// Added in version 4 (VFS-65): the 1-bit rows apart from the int8 ones, so loading them for a
 /// search reads 64 bytes per text and not 450; and the stamp each document had when its chunk
 /// texts were last read (`ChunkReader::doc_stamps`), so a run reads changed documents only.
 const V4_SCHEMA: &str = r#"
@@ -173,7 +173,7 @@ impl Store {
             conn.execute_batch(V4_SCHEMA)?;
             conn.pragma_update(None, "user_version", VECTORS_VERSION)?;
         } else if v < VECTORS_VERSION {
-            // Version 2 gains the document vectors (VFS-53 R3), 3 the tables of VFS-62.
+            // Version 2 gains the document vectors (VFS-53 R3), 3 the tables of VFS-65.
             let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
             // Another process may have brought it up to date while this one waited.
             if tx.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))? == v {

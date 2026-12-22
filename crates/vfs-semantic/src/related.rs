@@ -62,7 +62,7 @@ fn centred_unit(mut v: Vec<f32>, mean: &[f32]) -> Vec<f32> {
 /// Brings the document vectors of `set` up to date with its chunk vectors and the stored
 /// locations (R1, R2): documents whose chunk texts changed are computed again, documents gone
 /// are dropped, and nothing is written when nothing changed. `only` names the documents to
-/// look at when the rest are known to be up to date (VFS-62 R2). Stops between batches when
+/// look at when the rest are known to be up to date (VFS-65 R2). Stops between batches when
 /// `stop` is raised; what is stored stays valid and the rest waits for the next run.
 pub fn update_docs(
     store: &mut Store,

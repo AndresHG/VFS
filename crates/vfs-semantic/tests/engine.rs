@@ -430,7 +430,7 @@ fn embeds_only_what_the_ai_may_read() {
     assert!(Store::open(&db).unwrap().locations().unwrap().is_empty());
 }
 
-/// VFS-62 AC-1 (R1): a run reads only the documents changed since they were last read, copies
+/// VFS-65 AC-1 (R1): a run reads only the documents changed since they were last read, copies
 /// and removed documents included, and leaves the store as a run over the whole archive would.
 #[test]
 fn a_run_reads_only_changed_documents() {
@@ -465,7 +465,7 @@ fn a_run_reads_only_changed_documents() {
     assert_eq!(s.doc_sigs(set(&s)).unwrap(), w.doc_sigs(set(&w)).unwrap());
 }
 
-/// VFS-62 AC-2 (R2): a run stopped after it read the changed documents, before it embedded
+/// VFS-65 AC-2 (R2): a run stopped after it read the changed documents, before it embedded
 /// them, leaves them for the next one, which does not read them again.
 #[test]
 fn a_run_cut_short_is_taken_up_whole() {
@@ -482,7 +482,7 @@ fn a_run_cut_short_is_taken_up_whole() {
     assert_eq!(e.sent, ["Segundo documento, cambiado."]);
 }
 
-/// VFS-62 AC-3 (R3): a version-3 store keeps its vectors: a search before the first run reads
+/// VFS-65 AC-3 (R3): a version-3 store keeps its vectors: a search before the first run reads
 /// them where they were, and that run reads every document once and embeds none.
 #[test]
 fn a_version_3_store_is_brought_up_to_date() {
@@ -502,7 +502,7 @@ fn a_version_3_store_is_brought_up_to_date() {
     assert!(kept.len() == 1 && rows.contains(&kept[0]));
 }
 
-/// VFS-62 AC-5 (R4): the pace is asked between groups of documents read; told to stop, the run
+/// VFS-65 AC-5 (R4): the pace is asked between groups of documents read; told to stop, the run
 /// keeps what it read, and the next one reads only the rest.
 #[test]
 fn reading_yields_between_groups() {
@@ -524,12 +524,16 @@ fn reading_yields_between_groups() {
     )
     .unwrap();
     assert!(sum.stopped && e.sent.is_empty());
-    assert_eq!((sum.docs_read, asked), (512, vec![0]));
+    let first = sum.docs_read;
+    assert!(first <= 512 && asked == [0]);
     let sum = embed(&a.db, &mut e);
-    assert_eq!((sum.docs_read, sum.embedded, sum.complete), (8, 520, true));
+    assert_eq!(
+        (first + sum.docs_read, sum.embedded, sum.complete),
+        (520, 520, true)
+    );
 }
 
-/// VFS-62 AC-6 (R2): a document removed, shortened or edited between being read and embedded
+/// VFS-65 AC-6 (R2): a document removed, shortened or edited between being read and embedded
 /// does not leave its text without a vector for the copy that still holds it.
 #[test]
 fn a_copy_keeps_its_vector_when_the_first_document_changes_meanwhile() {

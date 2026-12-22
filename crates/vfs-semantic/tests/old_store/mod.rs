@@ -4,7 +4,7 @@ use std::path::Path;
 
 use vfs_semantic::store;
 
-/// The store as version 3 kept it: the 1-bit rows beside the int8 ones, no stamps (VFS-62).
+/// The store as version 3 kept it: the 1-bit rows beside the int8 ones, no stamps (VFS-65).
 pub fn as_version_3(index_db: &Path) -> rusqlite::Connection {
     let c = rusqlite::Connection::open(store::store_path(index_db)).unwrap();
     c.execute_batch(
