@@ -35,6 +35,19 @@ pub struct Download {
     /// Its size, when known in advance (for the size shown before downloading, R1a).
     pub bytes: Option<u64>,
     pub executable: bool,
+    /// The file the worker keeps instead of this one once it has started (VFS-61 R2).
+    pub becomes: Option<String>,
+}
+
+impl Download {
+    /// Whether the file, or what it became, is in `dir`.
+    fn present(&self, dir: &Path) -> bool {
+        dir.join(&self.file).is_file() || self.became(dir)
+    }
+
+    fn became(&self, dir: &Path) -> bool {
+        self.becomes.as_ref().is_some_and(|f| dir.join(f).is_file())
+    }
 }
 
 /// Something that fetches a URL: the app's HTTP client, or a fake in tests.
@@ -55,6 +68,8 @@ pub enum InstallError {
 }
 
 /// Hugging Face revision of multilingual-e5-small the digests below belong to.
+/// Another model file needs another `LOCAL_MODEL.mapped_file` too: a converted model is kept
+/// without knowing which download it came from.
 const E5_REVISION: &str = "614241f622f53c4eeff9890bdc4f31cfecc418b3";
 const E5_MODEL_SHA256: &str = "dd476dd0c2514e9b9be83aeb3853fac0763e0bdf4a71645407587d77c48a2d88";
 const E5_MODEL_BYTES: u64 = 118_346_824;
@@ -98,6 +113,7 @@ pub fn local_model(release_base: &str, pubkey: &str) -> Vec<Download> {
             },
             bytes: None,
             executable: true,
+            becomes: None,
         },
         Download {
             file: LOCAL_MODEL.model_file.into(),
@@ -105,6 +121,7 @@ pub fn local_model(release_base: &str, pubkey: &str) -> Vec<Download> {
             check: Check::Sha256(E5_MODEL_SHA256),
             bytes: Some(E5_MODEL_BYTES),
             executable: false,
+            becomes: Some(LOCAL_MODEL.mapped_file.into()),
         },
         Download {
             file: LOCAL_MODEL.tokenizer_file.into(),
@@ -112,6 +129,7 @@ pub fn local_model(release_base: &str, pubkey: &str) -> Vec<Download> {
             check: Check::Sha256(E5_TOKENIZER_SHA256),
             bytes: Some(E5_TOKENIZER_BYTES),
             executable: false,
+            becomes: None,
         },
     ]
 }
@@ -137,7 +155,7 @@ pub fn installed(dir: &Path, downloads: &[Download]) -> bool {
     };
     downloads
         .iter()
-        .all(|d| files.contains(&d.url) && dir.join(&d.file).is_file())
+        .all(|d| files.contains(&d.url) && d.present(dir))
 }
 
 /// Downloads and checks every file into `dir`; `progress(done, total)` follows the bytes.
@@ -156,9 +174,11 @@ pub fn install(
     for d in downloads {
         if let (Check::Sha256(hex), Some(bytes)) = (&d.check, d.bytes) {
             let path = dir.join(&d.file);
-            if std::fs::metadata(&path).is_ok_and(|m| m.len() == bytes)
-                && sha256_file(&path)? == *hex
-            {
+            // A new version of the app brings a new worker and keeps the model.
+            let kept = d.became(dir)
+                || std::fs::metadata(&path).is_ok_and(|m| m.len() == bytes)
+                    && sha256_file(&path)? == *hex;
+            if kept {
                 done += bytes;
                 progress(done, total.max(done));
                 continue;

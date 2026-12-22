@@ -105,5 +105,5 @@ To disconnect, turn the switch off, or remove the `"vfs"` block from the app's c
 ## Cost
 
 Between questions the process waits on its input and uses no CPU; about 20 MB of memory after
-searches over a 238,000-file index. A search by meaning loads the local model (about 0.57 GB)
+searches over a 238,000-file index. A search by meaning loads the local model (about 60 MB)
 on first use and releases it after 5 minutes without one, as the app does.

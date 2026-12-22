@@ -33,12 +33,13 @@ pub struct WorkerConfig {
     pub timeout: Duration,
 }
 
-/// Resident memory measured for e5-small int8 at two threads on 512-token chunks is about
-/// 0.7 GB (29c); the cap leaves room above it.
+/// The worker's first start, which converts the model, peaks at 0.5 GB; after that it takes
+/// about 0.1 GB (VFS-61). The cap leaves room above both.
 pub const DEFAULT_MEM_CAP: u64 = 1 << 30;
 
-/// How long a new worker may take to load its model and say hello.
-const HELLO_TIMEOUT: Duration = Duration::from_secs(120);
+/// How long a new worker may take to load its model and say hello: the first start also reads
+/// and writes the whole model, in the background band of a busy spinning disk (VFS-61 R2).
+pub(crate) const HELLO_TIMEOUT: Duration = Duration::from_secs(300);
 /// How often a wait looks at the stop flag and the worker's memory.
 const POLL: Duration = Duration::from_millis(50);
 /// Bytes of the worker's stderr kept for the log.

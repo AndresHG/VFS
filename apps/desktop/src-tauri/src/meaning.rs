@@ -34,11 +34,11 @@ const BATCH_TIMEOUT: Duration = Duration::from_secs(300);
 /// estimate for the slow target PC (D16), for the range the confirmation shows.
 const MS_PER_CHUNK_FAST: u64 = 90;
 const MS_PER_CHUNK_SLOW: u64 = 230;
-/// Memory the worker needs while embedding (0.64–0.70 GB measured, D18).
-const WORKER_RAM_BYTES: u64 = 700 * 1024 * 1024;
-/// Memory the query model needs while «Documentos» or a chat is in use (0.57 GB after load,
-/// measured in 29c), released after [`IDLE_RELEASE`] without a search.
-const SEARCH_RAM_BYTES: u64 = 570 * 1024 * 1024;
+/// Memory the worker needs while embedding (87–94 MB measured at two threads, VFS-61 R3).
+const WORKER_RAM_BYTES: u64 = 100 * 1024 * 1024;
+/// Memory the query model needs while «Documentos» or a chat is in use (53–59 MB measured,
+/// VFS-61 R3), released after [`IDLE_RELEASE`] without a search.
+const SEARCH_RAM_BYTES: u64 = 60 * 1024 * 1024;
 
 /// The app's HTTP client for the download (the reqwest already in the binary), built on the
 /// first request: a blocking client starts a thread, which must not exist while search by
@@ -382,9 +382,8 @@ mod tests {
         // 540,000 chunks: between about 13 h and 35 h (D16, D18).
         assert!((12 * 3600..15 * 3600).contains(&o.seconds_fast), "{o:?}");
         assert!((30 * 3600..36 * 3600).contains(&o.seconds_slow), "{o:?}");
-        assert!(o.ram_bytes > 600 << 20);
-        // The memory while searching and when it is released (VFS-29 R15).
-        assert!(o.search_ram_bytes > 500 << 20 && o.search_ram_bytes < o.ram_bytes);
+        // The memory while searching (VFS-61 AC-4) and when it is released (VFS-29 R15).
+        assert!(0 < o.search_ram_bytes && o.search_ram_bytes < o.ram_bytes);
         assert_eq!(o.idle_minutes, IDLE_RELEASE.as_secs() / 60);
         assert_eq!(offer_for(0, 1).seconds_slow, 0);
     }

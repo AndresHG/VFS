@@ -8,6 +8,8 @@
 pub mod client;
 pub mod engine;
 pub mod install;
+#[cfg(feature = "embedder")]
+mod pieces;
 pub mod protocol;
 pub mod quant;
 pub mod related;
@@ -30,8 +32,10 @@ pub struct ModelId {
     pub doc_prefix: &'static str,
     /// Tokens kept per text; a VFS chunk is about 420–440 (29b).
     pub max_tokens: usize,
-    /// Files in the model folder.
+    /// Files in the model folder: the model as downloaded, and what the worker's first start
+    /// makes of it and keeps in its place (VFS-61 R2).
     pub model_file: &'static str,
+    pub mapped_file: &'static str,
     pub tokenizer_file: &'static str,
 }
 
@@ -44,6 +48,7 @@ pub const LOCAL_MODEL: ModelId = ModelId {
     doc_prefix: "passage: ",
     max_tokens: 512,
     model_file: "model.onnx",
+    mapped_file: "model.ort",
     tokenizer_file: "tokenizer.json",
 };
 

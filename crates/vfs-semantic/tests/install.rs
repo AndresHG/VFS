@@ -35,6 +35,7 @@ fn downloads() -> Vec<Download> {
             check: Check::Sha256(MODEL_SHA),
             bytes: Some(5),
             executable: false,
+            becomes: Some("model.ort".into()),
         },
         Download {
             file: "vfs-embed".into(),
@@ -45,6 +46,7 @@ fn downloads() -> Vec<Download> {
             },
             bytes: None,
             executable: true,
+            becomes: None,
         },
     ]
 }
@@ -192,4 +194,31 @@ fn a_retry_keeps_checked_files() {
     )
     .unwrap();
     assert!(install::installed(dir.path(), &d));
+}
+
+/// VFS-61 AC-3: the model the worker converted counts as installed and is not downloaded
+/// again with a new version's worker; without either file it is.
+#[test]
+fn a_converted_model_is_kept_across_versions() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut d = downloads();
+    let install = |d: &[Download], s: &Fake| {
+        install::install(dir.path(), d, s, &AtomicBool::new(false), &mut |_, _| {})
+    };
+    install(&d, &server(b"model", WORKER, TEST_SIG)).unwrap();
+    std::fs::rename(dir.path().join("model.onnx"), dir.path().join("model.ort")).unwrap();
+    assert!(install::installed(dir.path(), &d));
+
+    // The next version: another worker address, and a server that has no model.
+    d[1].url = "https://r2/worker".into();
+    assert!(!install::installed(dir.path(), &d));
+    let mut next = server(b"model", WORKER, TEST_SIG);
+    next.0.remove("https://h/model");
+    next.0.insert("https://r2/worker".into(), WORKER.to_vec());
+    install(&d, &next).unwrap();
+    assert!(install::installed(dir.path(), &d));
+    assert!(!dir.path().join("model.onnx").exists());
+
+    std::fs::remove_file(dir.path().join("model.ort")).unwrap();
+    assert!(!install::installed(dir.path(), &d));
 }

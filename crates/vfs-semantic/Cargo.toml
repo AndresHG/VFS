@@ -16,7 +16,7 @@ default = []
 # ONNX Runtime and the tokenizer: the `vfs-embed` worker binary only (VFS-29 R16). Without it
 # the worker runs only its test hooks. The app and the CLI talk to the worker over
 # stdin/stdout and never link either.
-embedder = ["dep:ort", "dep:tokenizers"]
+embedder = ["dep:ort", "dep:tokenizers", "dep:memmap2"]
 
 [dependencies]
 vfs-content = { path = "../vfs-content", default-features = false }
@@ -36,6 +36,8 @@ minisign-verify = "0.3"
 # ONNX Runtime linked statically (prebuilt by pyke, checksums pinned in ort-sys), CPU only.
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "download-binaries", "tls-native", "api-22"], optional = true }
 tokenizers = { version = "=0.22.2", default-features = false, features = ["fancy-regex"], optional = true }
+# The model read through the file cache (VFS-61).
+memmap2 = { version = "0.9", optional = true }
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
