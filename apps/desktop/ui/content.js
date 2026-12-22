@@ -177,7 +177,8 @@ export function meaningStatusLine({ S, N }, st, { content = null, unreadable = f
     case MeaningPhase.PAUSED:
       return { text: S.meaningPaused, action: MeaningAction.RESUME };
     case MeaningPhase.FINISHED:
-      return { text: S.meaningFinished, action: null };
+      return st.searchable ? { text: S.meaningFinished, action: null }
+        : { text: S.meaningNothingRead, action: MeaningAction.CHOOSE };
     case MeaningPhase.FAILED:
       return { text: S.meaningFailed, action: null };
     case MeaningPhase.EMBEDDING:

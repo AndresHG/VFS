@@ -28,7 +28,8 @@ empty set counts as searchable, so each search then loads the model for nothing.
 - R4. WHEN the folder choice changes, THE service SHALL act on it at once: it ends the download
   or run in flight, keeping what is stored, and does not wait for content indexing to settle.
 - R5. WHILE documents are still being read, THE status SHALL say how many are left and whether
-  search by meaning can be used already.
+  search by meaning can be used already. IF the chosen folders hold no read document, THEN it
+  SHALL say so instead of being ready, and offer the choice.
 - R6. THE folder choice SHALL say that it also decides what search by meaning prepares, and
   «Empezar de cero» SHALL say that what was prepared is deleted.
 
