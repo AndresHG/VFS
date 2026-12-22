@@ -639,10 +639,11 @@ fn incremental_work_lists_in_background_and_commits_outside() {
         }
     }
     assert!(!background);
-    assert!(
-        calls.iter().filter(|c| *c == "commit").count() >= 3,
-        "{calls:?}"
-    );
+    // VFS-66 AC-1: the three listings come first, then one commit writes them.
+    let last_listing = calls.iter().rposition(|c| c == "bg_end").unwrap();
+    let writes = |c: &[String]| c.iter().filter(|c| *c == "commit").count();
+    assert_eq!(writes(&calls[..last_listing]), 0, "{calls:?}");
+    assert!(writes(&calls[last_listing..]) >= 1, "{calls:?}");
 
     fx.mark(&["A", "B", "C"]);
     log.lock().unwrap().clear();
@@ -3263,4 +3264,41 @@ fn idle_indexer_compacts_after_a_removal() {
         )
         .unwrap();
     assert_eq!(left, "0");
+}
+
+/// VFS-66 AC-2: a new tree with more folders than a group is written in far fewer commits than
+/// folders, and every folder and file is indexed.
+#[test]
+fn a_new_tree_is_written_in_groups() {
+    let mut fx = fixture(&["A"]);
+    fx.scan();
+    let folders = 3 * GROUP_DIRS;
+    for i in 0..folders {
+        let d = fx.tree.path().join("A/nuevo").join(format!("{i}"));
+        fs::create_dir_all(&d).unwrap();
+        fs::write(d.join("f.txt"), b"x").unwrap();
+    }
+    let log: Log = Arc::default();
+    fx.log_commits(&log);
+    fx.mark(&["A"]);
+    log.lock().unwrap().clear();
+    let mut s = recording_sched(&log, SchedConfig::default(), None);
+    let summary = fx.run_with(&mut s);
+    assert_eq!(s.mode, Mode::Incremental);
+    assert_eq!(summary.dirs_listed as usize, folders + 2);
+    assert_eq!(summary.files_added as usize, folders);
+    let commits = log
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|c| *c == "commit")
+        .count();
+    assert!(commits < 20, "{commits} commits");
+    let pending: i64 = fx
+        .conn
+        .query_row("SELECT count(*) FROM dirs WHERE scan_state <> 0", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(pending, 0);
 }
