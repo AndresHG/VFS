@@ -12,6 +12,7 @@ import {
 import { KeyPlace, KeyState, Provider } from '../ui/contract.js';
 import { Lang, localeFor } from '../ui/strings.js';
 import { startBrowser } from './browser.mjs';
+import { steady } from './lint.mjs';
 
 const { S } = localeFor(Lang.ES, 'es-ES');
 const chatJs = readFileSync(new URL('../ui/chat.js', import.meta.url), 'utf8');
@@ -163,6 +164,37 @@ test('the tabs keep their state and are remembered', async () => {
     await b.load('&ai=ok');
     await b.until(isChat, 'reopened on Chat');
     assert.equal(await b.evaluate(`document.getElementById('view-chat').getAttribute('aria-selected')`), 'true');
+    // VFS-49 R6: the folders arrive after the tab opens, and the selector offers them then.
+    await b.until(`document.getElementById('chat-scope').options.length === 4`, 'every document and the three folders');
+  } finally {
+    b.close();
+  }
+});
+
+/** VFS-62 U1: the conversation and the composer share both edges in a wide, the default and the
+ *  minimum window, also with a scrollbar that takes room, as on Windows. The empty Chat, with
+ *  room to spare, does not scroll. */
+test('the conversation lines up with the composer', async () => {
+  const b = await startBrowser();
+  try {
+    await b.send('Emulation.setDeviceMetricsOverride', { width: 1100, height: 720, deviceScaleFactor: 1, mobile: false });
+    await b.load('&ai=ok');
+    await steady(b);
+    await openChat(b);
+    assert.ok(await b.evaluate(`(() => { const s = document.querySelector('.chat-scroll'); return s.scrollHeight <= s.clientHeight; })()`), 'the empty Chat does not scroll');
+    await send(b, '¿Cuánto es la fianza?');
+    await acceptNotice(b);
+    await b.until(`document.querySelector('.chat-turn-meta')`, 'the answer');
+    for (const width of [1600, 1100, 720]) {
+      await b.send('Emulation.setDeviceMetricsOverride', { width, height: 360, deviceScaleFactor: 1, mobile: false });
+      const { turns, composer, bar } = await b.evaluate(`(() => {
+        const edges = (s) => { const r = document.querySelector(s).getBoundingClientRect(); return [r.left, r.right].map(Math.round); };
+        const scroll = document.querySelector('.chat-scroll');
+        return { turns: edges('.chat-turns'), composer: edges('.chat-composer'), bar: scroll.scrollHeight > scroll.clientHeight && scroll.offsetWidth - scroll.clientWidth };
+      })()`);
+      assert.ok(bar >= 15, `a scrollbar that takes room at ${width} px: ${bar}`);
+      assert.deepEqual(turns, composer, `both edges at ${width} px`);
+    }
   } finally {
     b.close();
   }

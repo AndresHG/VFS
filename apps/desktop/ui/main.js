@@ -2206,6 +2206,7 @@ function main(L) {
     state.roots = reply.value;
     state.rootsLoaded = true;
     renderFolderSelect();
+    chat.refreshScopes();
     renderClearButton();
     renderUnavailableBanner();
     renderStatus();

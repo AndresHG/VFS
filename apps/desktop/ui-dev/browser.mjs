@@ -44,7 +44,7 @@ async function launch() {
   const profile = mkdtempSync(join(tmpdir(), 'vfs-layout-'));
   const proc = spawn(CHROME, [
     '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run',
-    '--no-default-browser-check', '--disable-gpu', '--hide-scrollbars=false', 'about:blank',
+    '--no-default-browser-check', '--disable-gpu', 'about:blank',
   ], { stdio: ['ignore', 'ignore', 'pipe'] });
   const browserUrl = await new Promise((resolve, reject) => {
     let err = '';
@@ -99,6 +99,8 @@ export async function startBrowser() {
   const chrome = await launch();
   await chrome.send('Page.enable');
   await chrome.send('Runtime.enable');
+  // Headless Chrome may hide the scrollbars.
+  await chrome.send('Emulation.setScrollbarsHidden', { hidden: false });
 
   async function evaluate(expression) {
     const { result, exceptionDetails } = await chrome.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });

@@ -112,11 +112,11 @@ const SCREENS = {
   },
 };
 
-/** VFS-62 AC-2: the window the app opens in (tauri.conf.json), a common laptop and the minimum window; the
- *  themes alternate so that both are looked at in no more time. */
+/** VFS-62 AC-2: the window the app opens in (tauri.conf.json), one maximised on a wide screen
+ *  and the minimum window; the themes alternate so that both are looked at in no more time. */
 const VIEWS = [
   { name: 'default window', width: 1100, height: 720, text: 'normal text', theme: 'light' },
-  { name: '1366x688', width: 1366, height: 688, text: 'large text', theme: 'dark' },
+  { name: '1920x1040', width: 1920, height: 1040, text: 'large text', theme: 'dark' },
   { name: 'minimum window', width: 720, height: 480, text: 'normal text', theme: 'dark' },
   { name: 'minimum window', width: 720, height: 480, text: 'large text', theme: 'light' },
 ];
