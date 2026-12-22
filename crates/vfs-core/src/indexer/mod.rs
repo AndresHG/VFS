@@ -300,7 +300,7 @@ struct ActiveRoot {
     status: RootStatus,
 }
 
-/// Called after each directory with the connection (inside the open transaction unless
+/// Called after each write with the connection (inside the open transaction unless
 /// `committed`), the pass, and whether a commit just happened.
 type Tick<'a> = &'a mut dyn FnMut(&Connection, &Pass, bool);
 
@@ -417,6 +417,11 @@ fn discard_recovered_copy(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
+/// Whether the directories an incremental pass has listed are to be written now (VFS-66 R1).
+fn group_full(dirs: usize, entries: usize, age: Duration) -> bool {
+    dirs >= GROUP_DIRS || entries >= GROUP_ENTRIES || age >= GROUP_AGE
+}
+
 /// A directory listed and not yet written.
 struct Listed {
     dir_id: i64,
@@ -529,9 +534,7 @@ fn scan_root(
             });
             if sched.mode == Mode::Incremental
                 && !first
-                && group.len() < GROUP_DIRS
-                && group_entries < GROUP_ENTRIES
-                && group_started.elapsed() < GROUP_AGE
+                && !group_full(group.len(), group_entries, group_started.elapsed())
             {
                 continue;
             }
