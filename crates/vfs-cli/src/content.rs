@@ -216,11 +216,13 @@ pub fn search(
         r => r?,
     };
     if let Some(m) = meaning {
-        let worker = vfs_semantic::client::WorkerConfig {
-            program: embed_worker(m.worker)?,
+        let program = embed_worker(m.worker)?;
+        // The one of the model that made the vectors starts (VFS-69 R5).
+        let worker = |model: &vfs_semantic::ModelId| vfs_semantic::client::WorkerConfig {
+            program: program.clone(),
             args: Vec::new(),
-            model_dir: m.model_dir,
-            model: vfs_semantic::LOCAL_MODEL,
+            model_dir: m.model_dir.clone(),
+            model: *model,
             threads: 1,
             foreground: true,
             mem_cap: vfs_semantic::client::DEFAULT_MEM_CAP,
@@ -229,7 +231,7 @@ pub fn search(
         let index = vfs_semantic::search::MeaningIndex::new(
             db.to_path_buf(),
             vfs_semantic::search::MeaningConfig {
-                workers: vec![worker],
+                workers: vfs_semantic::MODELS.iter().map(worker).collect(),
                 idle: vfs_semantic::search::IDLE_RELEASE,
             },
         );

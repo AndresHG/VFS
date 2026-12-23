@@ -9,7 +9,7 @@
 
 Search by meaning uses multilingual-e5-small, chosen to suit a slow PC. EmbeddingGemma 2 finds
 more: 65 of 78 Spanish test searches in the top 5 against 47, and 27 of 30 English against 24.
-It costs 6–11× the processor time, but almost none on a graphics card (13 ms per text on an M1
+It costs 6–12× the processor time, but almost none on a graphics card (13 ms per text on an M1
 Pro). Someone with a powerful computer cannot choose it today. The light model stays the
 default, and nobody should end up with the heavy one without knowing its cost.
 
@@ -96,11 +96,11 @@ R4 measures it on each computer.
 |---|----------|--------|-----|------|
 | D1 | Offer it at all | Yes, selectable, findable but not prominent, the light one by default | owner | 2026-12-23 |
 | D2 | Where | «Avanzado», as in the mockup | owner | 2026-12-23 |
-| D3 | Without a graphics card | Disabled, with the reason: 6–11× the processor time means days | owner | 2026-12-23 |
+| D3 | Without a graphics card | Disabled, with the reason: 6–12× the processor time means days | owner | 2026-12-23 |
 | D4 | Vector size | 768: 256 loses 5 of the 18 Spanish hits it gains | agent | 2026-12-23 |
 | D5 | Graphics runtime | ONNX Runtime's WebGPU: one path for both systems, proven on both; DirectML is Windows only | agent | 2026-12-23 |
 | D6 | More models to choose from | Two now; more, in a list, in a later version (`docs/roadmap.md`). The owner left the timing open | agent | 2026-12-23 |
-| D8 | Vocabulary | Our own compact BPE list beside VFS-61's: 43 MB once loaded, peak included, where the `tokenizers` crate takes 255 MB in 0.22 and 118 MB in 1.0; the same tokens on the benchmark's 3,798 texts and queries | agent | 2026-12-23 |
+| D8 | Vocabulary | Our own compact BPE list beside VFS-61's: 43 MB once loaded, peak included, where the `tokenizers` crate takes 255 MB in 0.22 and 118 MB in 1.0; the same tokens on the benchmark's texts and queries | agent | 2026-12-23 |
 | D9 | The model's files | The published 4-bit files, unchanged and pinned; the worker marks their layers as int8 itself (`graph.rs`), so nothing of ours is hosted. Not converted as VFS-61 does: the graphics runtime fails on that format, and here it saved 4 MB | agent | 2026-12-23 |
 | D7 | Shape of the code | One table of models (files, prefixes, vector size, needs) that the worker, the download and Ajustes read, so another model is one more row | agent | 2026-12-23 |
 

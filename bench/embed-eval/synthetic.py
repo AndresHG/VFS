@@ -513,7 +513,8 @@ MEANING = [
 ]
 
 # A second set, two more queries per target, written on 2026-12-22 before any model reviewed
-# that day was run on it; two were reworded later for the wording check. Kept apart so the 29b gate's counts stay comparable.
+# that day was run on it; two were reworded later for the wording check. Kept apart so the
+# 29b gate's counts stay comparable.
 MEANING_MORE = [
     ("lo que nos cobraron por matar el nervio de una muela", "es_factura_dentista.txt", ES),
     ("recibo del odontólogo", "es_factura_dentista.txt", ES),

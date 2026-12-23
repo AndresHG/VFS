@@ -174,9 +174,9 @@ fn the_first_search_waits_for_the_load_within_the_limit() {
     assert!(!vfs_semantic::store::exists(&empty.path().join("index.db")));
 }
 
-/// VFS-69 AC-5 (R5): when another model's set replaces the loaded one, the next search embeds its
-/// query with that model's worker, without being told, also when the old one is gone; a load the
-/// change overtakes starts again; a set of a model this version lacks does not serve.
+/// VFS-69 AC-5 (R5): when another model's set replaces the loaded one, the next search embeds
+/// its query with that model's worker, without being told, also when the old one is gone; a load
+/// the change overtakes starts again; a set of a model this version lacks does not serve.
 #[test]
 fn the_query_model_follows_the_vectors() {
     let d = docs();

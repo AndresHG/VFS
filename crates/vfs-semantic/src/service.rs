@@ -295,7 +295,8 @@ impl MeaningService {
 
     /// The model to prepare the documents with (VFS-69 R1, R5, R6): the run in flight ends and
     /// one with that model starts, while searches go on with the vectors of the one before.
-    /// Choosing that one again drops what the other prepared.
+    /// Choosing that one again drops what the other prepared, once everything the AI may read is
+    /// read (VFS-68 R3).
     pub fn set_model(&self, name: &str) {
         let model = self.shared.cfg.model(Some(name)).worker.model.name;
         self.change(|st| {
