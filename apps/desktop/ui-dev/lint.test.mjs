@@ -44,7 +44,8 @@ test('the layout check finds each defect', async () => {
       <div style="padding: 1px"><div id="stick" style="width: 200px; border-radius: 16px; background: silver"><div style="background: black; color: white; padding: 8px 16px">Footer</div></div></div>
       <div style="padding: 1px"><div id="concentric" style="width: 200px; border-radius: 16px; background: silver"><div style="border-radius: 16px; background: black; color: white; padding: 8px 16px">Same</div></div></div>
       <div id="ring" style="padding: 8px"><input style="display: block; padding: 0 8px; outline: 3px solid blue; outline-offset: 2px"><button style="display: block; margin-top: 1px">Filter</button></div>
-      <div id="apart" style="padding: 8px"><input style="display: block; padding: 0 8px; outline: 3px solid blue; outline-offset: 2px"><button style="display: block; margin-top: 12px">Filter</button></div>\`;
+      <div id="apart" style="padding: 8px"><input style="display: block; padding: 0 8px; outline: 3px solid blue; outline-offset: 2px"><button style="display: block; margin-top: 12px">Filter</button></div>
+      <dialog id="titled" open aria-labelledby="titled-h" style="position: static; margin: 0; height: 60px; overflow-y: auto; padding: 8px; border: 0"><h2 id="titled-h" style="margin: 0; font-size: 16px">Turn it on?</h2><p style="height: 200px"></p></dialog>\`;
     document.body.append(f);
   })()`);
   const rules = async (id) => [...new Set((await lint(page, `#${id}`)).map((l) => l.split(':')[0]))];
@@ -66,6 +67,9 @@ test('the layout check finds each defect', async () => {
   assert.deepEqual(await rules('concentric'), []);
   assert.deepEqual(await rules('ring'), ['ring'], 'a focus ring over the control below');
   assert.deepEqual(await rules('apart'), []);
+  assert.deepEqual(await rules('titled'), []);
+  await evaluate(`document.getElementById('titled').scrollTop = 80`);
+  assert.deepEqual(await rules('titled'), ['title'], 'a window scrolled past its title');
 });
 
 /** Each screen: opens itself from a fresh load on Buscador, calling `check()` once per view. */
@@ -96,6 +100,8 @@ const SCREENS = {
     await evaluate(`document.querySelectorAll('details').forEach((d) => { d.open = true; })`);
     await evaluate(`document.querySelectorAll('.chat-tool[aria-expanded=false]').forEach((b) => b.click())`);
     await check('answer');
+    // Whatever the labels beside it, the send button ends its row.
+    assert.ok(await evaluate(`Math.abs(document.getElementById('chat-send').getBoundingClientRect().right - document.querySelector('.chat-composer-bar').getBoundingClientRect().right) < 2 && document.getElementById('chat-send').offsetTop < document.getElementById('chat-scope').offsetTop + document.getElementById('chat-scope').offsetHeight`), 'the send button ends the line of the selects');
     // A narrow window folds the chat list behind «Chats».
     if (await evaluate(`!!document.getElementById('chat-side-toggle').offsetParent`)) {
       await evaluate(`document.getElementById('chat-side-toggle').click()`);

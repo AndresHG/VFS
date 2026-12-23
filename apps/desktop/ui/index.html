@@ -402,7 +402,7 @@
             <span class="example-note" data-s="meaningExampleNote"></span></p>
           <p class="bookmarks-status" id="meaning-needs-content" data-s="meaningNeedsContent" hidden></p>
           <p class="bookmarks-status" id="meaning-status" role="status" hidden></p>
-          <button id="meaning-action" class="btn btn-quiet" type="button" hidden></button>
+          <button id="meaning-action" class="btn" type="button" hidden></button>
         </section>
       </div>
       <div id="spanel-ai" class="spanel" role="tabpanel" aria-labelledby="stab-ai" hidden>
@@ -651,7 +651,7 @@
     <h2 id="confirm-meaning-title" data-s="meaningConfirmTitle"></h2>
     <!-- VFS-63 R1, R2: what it will prepare and what that takes; the folder choice opens over
          it and its numbers follow. With no folder chosen there is nothing to turn on yet. -->
-    <div id="confirm-meaning-desc">
+    <div id="confirm-meaning-desc" role="group" aria-labelledby="confirm-meaning-title" tabindex="0">
       <p id="meaning-offer-lead"></p>
       <dl id="meaning-offer-facts" class="offer-facts"></dl>
       <p id="meaning-offer-note" class="offer-note"></p>

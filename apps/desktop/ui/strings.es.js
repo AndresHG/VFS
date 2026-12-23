@@ -680,7 +680,7 @@ export const es = {
   chatInputLabel: 'Su pregunta',
   chatPlaceholder: 'Pregunte algo sobre sus documentos…',
   chatScopeLabel: 'Fuentes',
-  chatScopeAll: 'Todas las carpetas elegidas',
+  chatScopeAll: 'Carpetas elegidas',
   chatScopeFolder: (name) => `Carpeta: ${name}`,
   chatScopeOnly: (name) => `Solo: ${name}`,
   chatSend: 'Enviar',

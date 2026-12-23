@@ -1076,8 +1076,12 @@ dialog h2 { margin: 0; font-size: var(--t-title); }
 .confirm p { margin: var(--s3) 0 0; }
 .confirm-path { font-weight: 700; overflow-wrap: anywhere; }
 .confirm-actions { display: flex; justify-content: flex-end; gap: var(--s3); margin-top: var(--s5); }
-/* VFS-63: the confirmation of search by meaning: a fact per row, the folder choice at the left. */
-#confirm-meaning { width: min(36rem, calc(100% - 2rem)); max-block-size: calc(100% - 2rem); overflow-y: auto; }
+/* VFS-63: the confirmation of search by meaning: a fact per row, the folder choice at the left.
+   Its text scrolls between the title and the buttons, both always in sight. */
+#confirm-meaning { width: min(36rem, calc(100% - 2rem)); max-block-size: calc(100% - 2rem); }
+#confirm-meaning[open] { display: flex; flex-direction: column; }
+#confirm-meaning-desc { min-block-size: 0; overflow-y: auto; overscroll-behavior: contain; }
+#meaning-action { justify-self: start; margin-block-start: var(--s2); }
 #confirm-meaning dd::first-letter { text-transform: uppercase; }
 #confirm-meaning .confirm-actions { flex-wrap: wrap; }
 #meaning-offer-choose:not(.btn-primary) { margin-inline-end: auto; }
@@ -1249,7 +1253,7 @@ dialog h2 { margin: 0; font-size: var(--t-title); }
 .about-facts > div:last-child { border-block-end: 0; }
 .about-facts dt { color: var(--ink-2); }
 .about-facts dd { margin: 0; font-weight: 700; }
-.about-privacy { margin: 0; color: var(--ink-2); font-size: var(--t-meta); text-align: center; }
+.about-privacy { margin: 0; color: var(--ink-2); font-size: var(--t-meta); text-align: center; text-wrap: balance; }
 /* Narrow or large text: the section list becomes a wrapping row above the section (R1). */
 @media (max-width: 44rem) {
   .settings[open] { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
@@ -1561,7 +1565,7 @@ dialog h2 { margin: 0; font-size: var(--t-title); }
 
 .chat-composer {
   flex: none; inline-size: 100%; max-inline-size: 48rem; margin: 0 auto; box-sizing: border-box;
-  display: grid; gap: var(--s2); padding: var(--s3) var(--s3) var(--s2) var(--s4);
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s2); padding: var(--s3) var(--s3) var(--s2) var(--s4);
   border: 1px solid var(--line-strong); border-radius: calc(var(--radius) * 1.4); background: var(--surface);
 }
 .chat-composer:focus-within { border-color: var(--focus); }
@@ -1569,10 +1573,13 @@ dialog h2 { margin: 0; font-size: var(--t-title); }
   font: inherit; font-size: var(--t-search); line-height: 1.4; resize: none;
   border: 0; outline: 0; background: transparent; color: var(--ink); max-block-size: 12rem;
 }
-.chat-composer-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+/* One line: the selects give way, so the send button stays at the end. */
+.chat-composer-bar { display: flex; align-items: center; gap: var(--s2); }
+.chat-composer-bar .btn { flex: none; }
+.chat-select { min-inline-size: 0; }
 .chat-composer-gap { flex: 1; }
 .chat-select select {
-  min-block-size: 2.25rem; max-inline-size: 16rem; padding: 0 var(--s3);
+  min-block-size: 2.25rem; max-inline-size: min(16rem, 100%); padding: 0 var(--s3); text-overflow: ellipsis;
   border: 1px solid var(--line); border-radius: 999px; background: var(--sunk); color: var(--ink); font-size: var(--t-meta);
 }
 .chat-model select { background: transparent; border-color: transparent; color: var(--ink-2); }

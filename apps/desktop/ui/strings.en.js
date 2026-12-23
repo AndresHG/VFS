@@ -673,7 +673,7 @@ export const en = {
   chatInputLabel: 'Your question',
   chatPlaceholder: 'Ask something about your documents…',
   chatScopeLabel: 'Sources',
-  chatScopeAll: 'All the chosen folders',
+  chatScopeAll: 'Chosen folders',
   chatScopeFolder: (name) => `Folder: ${name}`,
   chatScopeOnly: (name) => `Only: ${name}`,
   chatSend: 'Send',

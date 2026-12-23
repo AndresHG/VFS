@@ -112,8 +112,8 @@ test('chats are grouped by day and filtered by title', () => {
 test('the sources selector', () => {
   const doc = { kind: ScopeKind.DOCUMENT, fileId: 7, name: 'Acta.pdf' };
   assert.deepEqual(scopeChoices(S, ['C:\\Archivo\\Casa'], { kind: ScopeKind.ALL }).map((c) => c.label),
-    ['Todas las carpetas elegidas', 'Carpeta: Casa']);
-  assert.deepEqual(scopeChoices(S, [], doc).map((c) => c.label), ['Todas las carpetas elegidas', 'Solo: Acta.pdf']);
+    ['Carpetas elegidas', 'Carpeta: Casa']);
+  assert.deepEqual(scopeChoices(S, [], doc).map((c) => c.label), ['Carpetas elegidas', 'Solo: Acta.pdf']);
   assert.equal(scopeLabel(S, { kind: ScopeKind.FOLDER, path: '/Users/ana/Documentos/' }), 'Carpeta: Documentos');
 });
 
