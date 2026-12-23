@@ -1,6 +1,6 @@
 # VFS-69 — A more precise model for search by meaning, for powerful computers
 
-- **Status**: draft
+- **Status**: approved (owner, 2026-12-23)
 - **Size**: L (a second model and worker with graphics support, a new download, several PRs)
 - **Links**: VFS-29 (search by meaning), VFS-61 (its memory), VFS-63 (its confirmation);
   figures in `docs/research/embed-review-2026-12.md`
@@ -89,8 +89,8 @@ Unknown: any speed with a real graphics card on Windows. R4 measures it on each 
 | # | Question | Choice | Who | Date |
 |---|----------|--------|-----|------|
 | D1 | Offer it at all | Yes, selectable, findable but not prominent, the light one by default | owner | 2026-12-23 |
-| D2 | Where | «Avanzado», one of the places the owner named; to confirm with the mockup | agent | 2026-12-23 |
-| D3 | Without a graphics card | Not offered: 6–11× the processor time means days | agent, to confirm | 2026-12-23 |
+| D2 | Where | «Avanzado», as in the mockup | owner | 2026-12-23 |
+| D3 | Without a graphics card | Disabled, with the reason: 6–11× the processor time means days | owner | 2026-12-23 |
 | D4 | Vector size | 768: 256 loses 5 of the 18 Spanish hits it gains | agent | 2026-12-23 |
 | D5 | Graphics runtime | ONNX Runtime's WebGPU: one path for both systems, proven on both; DirectML is Windows only | agent | 2026-12-23 |
 
@@ -103,5 +103,5 @@ Unknown: any speed with a real graphics card on Windows. R4 measures it on each 
 
 ## Open questions
 
-- D2 and D3 await the owner. Code starts after VFS-63 and the performance PR (VFS-65 to VFS-67)
+None blocking. Code starts after VFS-63 and the performance PR (VFS-65 to VFS-67)
   merge, which touch the same service.
