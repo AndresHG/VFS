@@ -443,6 +443,7 @@ export const en = {
   modelAskLight: 'Go back to the light model?',
   modelAskLightLead: 'The documents have to be prepared again. Meanwhile, search keeps working with the more precise model.',
   modelAskReady: 'What was prepared with the other model is discarded. Search keeps working as it does now.',
+  modelTimeUnknown: 'It depends on the documents you choose for the AI',
   modelTimeMeasured: 'An estimate; it depends on your graphics card',
   modelMemory: (ram, searchRam) => `About ${ram} while preparing and about ${searchRam} while you search`,
   modelDisk: 'Disk',

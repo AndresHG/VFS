@@ -450,6 +450,7 @@ export const es = {
   modelAskLight: '¿Volver al modelo ligero?',
   modelAskLightLead: 'Hay que volver a preparar los documentos. Mientras tanto, la búsqueda sigue funcionando con el modelo más preciso.',
   modelAskReady: 'Se descartará lo que se haya preparado con el otro modelo. La búsqueda sigue funcionando como hasta ahora.',
+  modelTimeUnknown: 'Dependerá de los documentos que elija para la IA',
   modelTimeMeasured: 'Es una estimación; dependerá de su tarjeta gráfica',
   modelMemory: (ram, searchRam) => `Unos ${ram} mientras prepara y unos ${searchRam} al buscar`,
   modelDisk: 'Disco',

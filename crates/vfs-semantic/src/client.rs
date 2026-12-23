@@ -69,6 +69,26 @@ pub struct WorkerEmbedder {
     running: Option<Running>,
 }
 
+/// The worker's command line. Only documents go to the graphics card: a search's few words
+/// are quick on the processor, and the card may be busy (VFS-69 R7).
+fn command(cfg: &WorkerConfig) -> Command {
+    let mut cmd = Command::new(&cfg.program);
+    cmd.args(&cfg.args)
+        .arg("--model-dir")
+        .arg(&cfg.model_dir)
+        .arg("--threads")
+        .arg(cfg.threads.max(1).to_string());
+    if cfg.model != crate::LOCAL_MODEL {
+        cmd.arg("--model").arg(cfg.model.name);
+    }
+    if cfg.foreground {
+        cmd.arg("--foreground");
+    } else if cfg.model.graphics {
+        cmd.arg("--graphics");
+    }
+    cmd
+}
+
 impl WorkerEmbedder {
     pub fn new(cfg: WorkerConfig) -> WorkerEmbedder {
         WorkerEmbedder { cfg, running: None }
@@ -97,20 +117,7 @@ impl WorkerEmbedder {
     }
 
     fn start(&mut self, stop: &AtomicBool) -> Result<(), String> {
-        let mut cmd = Command::new(&self.cfg.program);
-        cmd.args(&self.cfg.args)
-            .arg("--model-dir")
-            .arg(&self.cfg.model_dir)
-            .arg("--threads")
-            .arg(self.cfg.threads.max(1).to_string());
-        if self.cfg.model != crate::LOCAL_MODEL {
-            cmd.arg("--model").arg(self.cfg.model.name);
-        }
-        if self.cfg.foreground {
-            cmd.arg("--foreground");
-        } else if self.cfg.model.graphics {
-            cmd.arg("--graphics");
-        }
+        let mut cmd = command(&self.cfg);
         #[cfg(windows)]
         vfs_content::process::hide_console(&mut cmd);
         let mut child = cmd
@@ -313,4 +320,44 @@ fn resident_bytes(pid: u32) -> Option<u64> {
 #[cfg(windows)]
 fn resident_bytes(_pid: u32) -> Option<u64> {
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{ModelId, LOCAL_MODEL, PRECISE_MODEL};
+
+    /// VFS-69 R7: the precise model prepares documents on the graphics card and searches on the
+    /// processor; the light one is started as before there was a choice.
+    #[test]
+    fn only_the_precise_model_s_documents_use_the_card() {
+        let args = |model: ModelId, foreground: bool| {
+            let cmd = command(&WorkerConfig {
+                program: "vfs-embed".into(),
+                args: Vec::new(),
+                model_dir: "m".into(),
+                model,
+                threads: 1,
+                foreground,
+                mem_cap: DEFAULT_MEM_CAP,
+                timeout: Duration::from_secs(1),
+            });
+            let all: Vec<String> = cmd
+                .get_args()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect();
+            all[4..].join(" ")
+        };
+        let name = PRECISE_MODEL.name;
+        assert_eq!(
+            args(PRECISE_MODEL, false),
+            format!("--model {name} --graphics")
+        );
+        assert_eq!(
+            args(PRECISE_MODEL, true),
+            format!("--model {name} --foreground")
+        );
+        assert_eq!(args(LOCAL_MODEL, false), "");
+        assert_eq!(args(LOCAL_MODEL, true), "--foreground");
+    }
 }

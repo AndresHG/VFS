@@ -14,7 +14,7 @@ export function modelQuestion({ S, N }, o, model) {
   const title = precise ? S.modelAskPrecise : S.modelAskLight;
   const no = precise ? S.modelKeepLight : S.modelKeepPrecise;
   if (o.ready) return { title, lead: S.modelAskReady, facts: [], short: [], note: '', yes: precise ? S.modelBackToPrecise : S.modelBackToLight, no };
-  let time = S.meaningOfferTimeUnknown;
+  let time = S.modelTimeUnknown;
   if (o.chunks) {
     const t = roughTime(o.secondsFast, o.secondsSlow);
     time = S.meaningOfferTimeText(S.timeRange[t.unit](N.count(t.lo), N.count(t.hi)));

@@ -511,7 +511,8 @@ mod tests {
         Args::parse(a.iter().map(|s| s.to_string()))
     }
 
-    /// VFS-29 R16: the worker's arguments; a model folder is required.
+    /// VFS-29 R16: the worker's arguments; a model folder is required. VFS-69 R7: which model,
+    /// and whether on the graphics card.
     #[test]
     fn parses_arguments() {
         let a = args(&["--model-dir", "m", "--threads", "2", "--test-hook=fake:8"]).unwrap();
@@ -522,6 +523,10 @@ mod tests {
         assert!(args(&[]).is_err());
         assert!(args(&["--model-dir", "m", "--threads", "0"]).is_err());
         assert!(args(&["--model-dir", "m", "--test-hook=nope"]).is_err());
+        assert!(a.model.is_none() && !a.graphics);
+        let a = args(&["--model-dir", "m", "--model", "x", "--graphics"]).unwrap();
+        assert!(a.model.as_deref() == Some("x") && a.graphics);
+        assert!(args(&["--model-dir", "m", "--model"]).is_err());
     }
 
     /// VFS-29 R16: pooling averages the token vectors and returns a unit vector; the fake
