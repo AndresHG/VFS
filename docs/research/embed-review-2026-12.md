@@ -84,8 +84,31 @@ on the same M1 Pro, one text at a time.
 - **`ort` 2.0.0-rc.15 lists prebuilt WebGPU runtimes for Apple Silicon and for Windows and
   Linux on x64** (`ort-sys`, `dist.tsv`), none for Intel Macs or Windows on ARM. The Python
   provider's library is 38.8 MB against 35.3 MB for the plain one (different versions).
-- **Not known:** any figure on Windows, on integrated graphics or through the Rust crate; the
-  effect on the screen's smoothness and on battery while it runs.
+- **Through the Rust crate it works too**: 147 ms and 13 ms of CPU per full chunk, 433 MB, cosine
+  with the processor's vectors ≥ 0.9998.
+- **Not known:** the speed on integrated graphics; the effect on the screen's smoothness and on
+  battery while it runs.
+
+## On Windows
+
+A temporary GitHub Actions trial on 2026-12-23 (its code is in the history of this review's
+PR): the Rust crate, 40 full chunks, standard Windows Server 2025 runners with 2 cores and no
+graphics card. Memory is private commit; the first two rows ran on an AMD EPYC 9V74.
+
+| | CPU per text, 2 threads | Private memory | Cosine with the Mac's vectors |
+|---|---|---|---|
+| multilingual-e5-small int8 | 126 ms | 78 MB; 89 MB for the shipped worker, tokenizer included | ≥ 0.998 |
+| EmbeddingGemma 2, int8 arithmetic | 1,447 ms (11×) | 252 MB, without tokenizer | ≥ 0.9998 |
+| the same on WebGPU, emulated graphics, 5 texts | not meaningful (28 s wall) | 511 MB | ≥ 0.9994 |
+
+- **The shipped model's memory on Windows matches the Mac's** (89 against 85 MB); its first start
+  peaks at 372 MB while it converts the model, and gives it back.
+- **WebGPU loads and gives the right vectors on Windows** through Direct3D 12's software
+  renderer. That proves the path, not its speed. It adds two libraries, 23 MB.
+- **The path also starts without a graphics card**, 28 s a text: an option would have to detect
+  a real card first and refuse otherwise.
+- **DirectML refuses to start without a real card**, so nothing is known about it.
+- **Still not known:** speed, memory and responsiveness with a real card on Windows.
 
 ## Not run
 
@@ -99,7 +122,6 @@ on the same M1 Pro, one text at a time.
 
 ## What remains
 
-- No figure comes from Windows or the slow target PC.
-- Before building the option: a trial on a Windows PC with ordinary graphics, through the Rust
-  crate, and a compact BPE vocabulary, about 10–15 MB **[estimate]**. Whether to go on is a
-  product decision.
+- No figure comes from the slow target PC or from a Windows PC with a graphics card.
+- Before building the option: its speed on a Windows PC with ordinary graphics, and a compact BPE
+  vocabulary, about 10–15 MB **[estimate]**. Whether to go on is a product decision.
