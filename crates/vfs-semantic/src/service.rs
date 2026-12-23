@@ -20,7 +20,7 @@ use vfs_content::service::{Probes, WaitKind};
 
 use crate::client::{WorkerConfig, WorkerEmbedder};
 use crate::install::{self, Download, Fetch};
-use crate::search::{MeaningConfig, MeaningIndex};
+use crate::search::{MeaningConfig, MeaningIndex, QUERY_TIMEOUT};
 use crate::store::Store;
 use crate::{ModelId, RunOptions};
 
@@ -721,6 +721,10 @@ fn step(shared: &Shared, probes: &mut dyn Probes) -> Step {
     let switched = serving(cfg).map(|m| m.worker.model) != served;
     if switched || matches!(&result, Ok(sum) if sum.embedded > 0 || sum.dropped > 0) {
         shared.index.reload();
+    }
+    if switched {
+        // Windows does not delete the files of a worker still running.
+        shared.index.wait_ready(QUERY_TIMEOUT);
     }
     match result {
         Err(e) => Step::Failed(e.to_string()),

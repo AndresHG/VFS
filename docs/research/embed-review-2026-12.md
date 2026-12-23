@@ -59,8 +59,8 @@ The int8-arithmetic build finds the same as q4: see the next section.
 
 What a move to EmbeddingGemma 2 would need:
 
-- **A compact BPE vocabulary.** VFS-61's list serves Unigram only. The `tokenizers` crate's own
-  takes about 380 MB for this one, which would undo that spec's saving.
+- **A compact BPE vocabulary.** The `tokenizers` crate's own takes 255 MB for this one in
+  0.22 and 118 MB in 1.0, which would undo VFS-61's saving; ours takes 43 MB (VFS-69 D8).
 - **New vectors for every archive**, at 768 dimensions twice the size of today's; 256
   dimensions would be smaller than today's and keep most of the gain.
 - **Its use policy.** The licence is Apache-2.0, and the model card also asks deployments to
@@ -68,7 +68,7 @@ What a move to EmbeddingGemma 2 would need:
 
 ## EmbeddingGemma 2 on the graphics card
 
-Studied as an opt-in "more precise" model for fast computers; nothing is built. The
+Studied as an opt-in "more precise" model for fast computers (VFS-69). The
 int8-arithmetic build on ONNX Runtime's WebGPU provider (`onnxruntime-webgpu` 1.27.0, Python),
 on the same M1 Pro, one text at a time.
 
@@ -126,5 +126,4 @@ graphics card. Memory is private commit; the first two rows ran on an AMD EPYC 9
 ## What remains
 
 - No figure comes from the slow target PC or from a Windows PC with a graphics card.
-- Before building the option: its speed on a Windows PC with ordinary graphics, and a compact BPE
-  vocabulary, about 10–15 MB **[estimate]**. Whether to go on is a product decision.
+- Its speed on a Windows PC with ordinary graphics. The option itself is VFS-69.

@@ -175,7 +175,7 @@ fn the_first_search_waits_for_the_load_within_the_limit() {
 }
 
 /// VFS-69 AC-5 (R5): when another model's set replaces the loaded one, the next search embeds its
-/// query with that model's worker, without being told; a set of a model this version lacks
+/// query with that model's worker, without being told, also when the old one is gone; a set of a model this version lacks
 /// does not serve.
 #[test]
 fn the_query_model_follows_the_vectors() {
@@ -187,31 +187,48 @@ fn the_query_model_follows_the_vectors() {
         dim: 64,
         ..LOCAL_MODEL
     };
-    let worker = |model: ModelId| WorkerConfig {
-        program: PathBuf::from(env!("CARGO_BIN_EXE_vfs-embed")),
-        args: vec![format!("--test-hook=fake:{}", model.dim)],
+    let bin = PathBuf::from(env!("CARGO_BIN_EXE_vfs-embed"));
+    let worker = |model: ModelId, program: &Path, hooks: &[&str]| WorkerConfig {
+        program: program.to_path_buf(),
+        args: std::iter::once(format!("fake:{}", model.dim))
+            .chain(hooks.iter().map(|h| h.to_string()))
+            .map(|h| format!("--test-hook={h}"))
+            .collect(),
         model_dir: PathBuf::from("no-model-needed"),
         model,
         threads: 1,
         foreground: true,
         mem_cap: 512 << 20,
-        timeout: Duration::from_secs(5),
+        timeout: Duration::from_secs(2),
     };
-    let ranker = |models: &[ModelId]| {
+    let ranker = |workers: Vec<WorkerConfig>| {
         let cfg = MeaningConfig {
-            workers: models.iter().copied().map(worker).collect(),
+            workers,
             idle: Duration::from_secs(600),
         };
         MeaningIndex::new(db.clone(), cfg)
     };
-    let m = ranker(&[model(), other]);
+    let m = ranker(vec![worker(model(), &bin, &[]), worker(other, &bin, &[])]);
     let (id, text) = &d[7];
     assert_eq!(m.rank(text, 5).unwrap()[0].file_id, *id);
+    // One whose worker hung and was killed, and whose files are deleted with the change.
+    let copy = db.with_file_name(bin.file_name().unwrap());
+    std::fs::copy(&bin, &copy).unwrap();
+    let dead = ranker(vec![
+        worker(model(), &copy, &["hang"]),
+        worker(other, &bin, &[]),
+    ]);
+    assert!(matches!(
+        dead.rank(text, 5),
+        Err(MeaningUnavailable::Failed(_))
+    ));
+    std::fs::remove_file(&copy).unwrap();
     embed(&db, other);
     let hits = m.rank(text, 5).unwrap();
     assert_eq!(hits[0].file_id, *id);
     assert!(hits[0].score > 0.9);
-    let without = ranker(&[model()]);
+    assert_eq!(dead.rank(text, 5).unwrap()[0].file_id, *id);
+    let without = ranker(vec![worker(model(), &bin, &[])]);
     assert_eq!(without.rank(text, 5), Err(MeaningUnavailable::NotReady));
 }
 
