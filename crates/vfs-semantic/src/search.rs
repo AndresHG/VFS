@@ -19,8 +19,10 @@ use crate::store::{Store, TextHash};
 /// How the ranker works.
 #[derive(Debug, Clone)]
 pub struct MeaningConfig {
-    /// The query worker: foreground, one thread, its timeout the query limit (R13: 2 s).
-    pub worker: WorkerConfig,
+    /// The query worker of each model that may have made the vectors, of which the one that
+    /// made those in use runs (VFS-69 R5): foreground, one thread, its timeout the query limit
+    /// (R13: 2 s), the same for all.
+    pub workers: Vec<WorkerConfig>,
     /// Unused this long, the rows and the worker are released (R15: 5 minutes).
     pub idle: Duration,
 }
@@ -31,6 +33,8 @@ pub const QUERY_TIMEOUT: Duration = Duration::from_secs(2);
 pub const IDLE_RELEASE: Duration = Duration::from_secs(5 * 60);
 
 struct Rows {
+    /// The query worker of the model that made them.
+    worker: WorkerConfig,
     set: i64,
     dim: usize,
     mean: Vec<f32>,
@@ -62,6 +66,16 @@ struct Inner {
     state: Mutex<State>,
     /// Signalled when the worker becomes ready or fails to start.
     ready: Condvar,
+}
+
+impl State {
+    /// The worker is running and is that of the loaded rows' model.
+    fn ready(&self) -> bool {
+        match (&self.rows, &self.worker) {
+            (Some(r), Worker::Ready(w)) => w.model() == r.worker.model,
+            _ => false,
+        }
+    }
 }
 
 /// The app's ranker by meaning for one index. Cheap to create: it opens nothing until used.
@@ -100,43 +114,34 @@ impl MeaningIndex {
         let mut st = self.lock();
         st.last_used = Instant::now();
         self.ensure_reaper(&mut st);
-        let worker_ready = matches!(st.worker, Worker::Ready(_));
-        if st.loading || (worker_ready && st.rows.is_some()) {
+        if st.loading || st.ready() {
             return;
         }
         st.loading = true;
-        st.worker = match std::mem::replace(&mut st.worker, Worker::Starting) {
-            Worker::Ready(w) => Worker::Ready(w),
-            _ => Worker::Starting,
-        };
+        if !matches!(st.worker, Worker::Ready(_)) {
+            st.worker = Worker::Starting;
+        }
         let need_rows = st.rows.is_none();
-        let need_worker = !worker_ready;
         drop(st);
         let me = self.clone();
         std::thread::spawn(move || {
-            let rows = if need_rows {
-                me.load_rows().ok().flatten()
-            } else {
-                None
-            };
-            let have_rows = !need_rows || rows.is_some();
-            let worker = if need_worker && have_rows {
-                let mut w = WorkerEmbedder::new(me.inner.cfg.worker.clone());
-                w.start_now(&AtomicBool::new(false))
-                    .is_ok()
-                    .then(|| Box::new(w))
-            } else {
-                None
-            };
+            let rows = need_rows.then(|| me.load_rows().ok().flatten()).flatten();
             let mut st = me.lock();
             if rows.is_some() {
                 st.rows = rows;
             }
-            if need_worker {
-                st.worker = match worker {
-                    Some(w) => Worker::Ready(w),
-                    None => Worker::None,
-                };
+            if !st.ready() {
+                // Another model's worker ends before this one starts.
+                st.worker = Worker::Starting;
+                let cfg = st.rows.as_ref().map(|r| r.worker.clone());
+                drop(st);
+                let worker = cfg.and_then(|cfg| {
+                    let mut w = WorkerEmbedder::new(cfg);
+                    let started = w.start_now(&AtomicBool::new(false)).is_ok();
+                    started.then(|| Box::new(w))
+                });
+                st = me.lock();
+                st.worker = worker.map_or(Worker::None, Worker::Ready);
             }
             st.loading = false;
             me.inner.ready.notify_all();
@@ -173,7 +178,7 @@ impl MeaningIndex {
         let mut st = self.lock();
         loop {
             if !st.loading {
-                return matches!(st.worker, Worker::Ready(_)) && st.rows.is_some();
+                return st.ready();
             }
             let left = deadline.saturating_duration_since(Instant::now());
             if left.is_zero() {
@@ -224,6 +229,15 @@ impl MeaningIndex {
         let Some((set, dim)) = store.search_set().map_err(|e| e.to_string())? else {
             return Ok(None);
         };
+        let mut worker = None;
+        for w in &self.inner.cfg.workers {
+            if store.is_of(set, &w.model).map_err(|e| e.to_string())? {
+                worker = Some(w.clone());
+            }
+        }
+        let Some(worker) = worker else {
+            return Ok(None);
+        };
         let mean = store
             .mean(set)
             .map_err(|e| e.to_string())?
@@ -231,6 +245,7 @@ impl MeaningIndex {
         let (hashes, bits) = store.bit_rows(set).map_err(|e| e.to_string())?;
         let locations = store.locations().map_err(|e| e.to_string())?;
         Ok(Some(Rows {
+            worker,
             set,
             dim,
             mean,
@@ -244,22 +259,39 @@ impl MeaningIndex {
 
 impl Meaning for MeaningIndex {
     fn rank(&self, query: &str, n: usize) -> Result<Vec<MeaningHit>, MeaningUnavailable> {
+        if let Some(hits) = self.rank_once(query, n)? {
+            return Ok(hits);
+        }
+        // Another model's set replaced the loaded one: load that.
+        self.lock().rows = None;
+        self.rank_once(query, n).map(Option::unwrap_or_default)
+    }
+}
+
+impl MeaningIndex {
+    /// The hits; `None` when the loaded rows are of a set no longer stored (VFS-69 R5).
+    fn rank_once(
+        &self,
+        query: &str,
+        n: usize,
+    ) -> Result<Option<Vec<MeaningHit>>, MeaningUnavailable> {
         let mut st = self.lock();
         st.last_used = Instant::now();
         self.ensure_reaper(&mut st);
         // R13: a search may take the query limit, so one that finds the rows or the worker
         // missing (after the idle release of R15, or new vectors dropped the rows) waits that
         // long for `warm`'s load instead of falling back to words at once.
-        if st.rows.is_none() || !matches!(st.worker, Worker::Ready(_)) {
+        if !st.ready() {
             drop(st);
             self.warm();
-            if !self.wait_ready(self.inner.cfg.worker.timeout) {
+            let limit = self.inner.cfg.workers.first().map(|w| w.timeout);
+            if !self.wait_ready(limit.unwrap_or(QUERY_TIMEOUT)) {
                 return Err(MeaningUnavailable::NotReady);
             }
             st = self.lock();
         }
         // The reaper may have released them between the wait and the lock.
-        if st.rows.is_none() {
+        if !st.ready() {
             return Err(MeaningUnavailable::NotReady);
         }
         let Worker::Ready(w) = &mut st.worker else {
@@ -284,10 +316,11 @@ impl Meaning for MeaningIndex {
     }
 }
 
-/// The scan, the rescore and the mapping to chunks.
-fn rank_rows(rows: &Rows, q: &[f32], n: usize) -> Result<Vec<MeaningHit>, String> {
-    if q.len() != rows.dim || rows.hashes.is_empty() {
-        return Ok(Vec::new());
+/// The scan, the rescore and the mapping to chunks; `None` when none of the closest rows is
+/// stored any more.
+fn rank_rows(rows: &Rows, q: &[f32], n: usize) -> Result<Option<Vec<MeaningHit>>, String> {
+    if q.len() != rows.dim || rows.hashes.is_empty() || n == 0 {
+        return Ok(Some(Vec::new()));
     }
     let width = rows.dim.div_ceil(8);
     let qbits = quant::centred_bits(q, &rows.mean);
@@ -316,6 +349,9 @@ fn rank_rows(rows: &Rows, q: &[f32], n: usize) -> Result<Vec<MeaningHit>, String
             scored.push((quant::dot_int8(q, &q8, scale), i));
         }
     }
+    if scored.is_empty() {
+        return Ok(None);
+    }
     scored.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
     let mut out = Vec::new();
     for (score, i) in scored {
@@ -333,5 +369,5 @@ fn rank_rows(rows: &Rows, q: &[f32], n: usize) -> Result<Vec<MeaningHit>, String
         }
     }
     out.truncate(n);
-    Ok(out)
+    Ok(Some(out))
 }

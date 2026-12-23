@@ -22,11 +22,11 @@ fn model() -> ModelId {
     }
 }
 
-struct Fake;
+struct Fake(ModelId);
 
 impl Embedder for Fake {
     fn model(&self) -> ModelId {
-        model()
+        self.0
     }
     fn embed(
         &mut self,
@@ -34,7 +34,7 @@ impl Embedder for Fake {
         _query: bool,
         _stop: &AtomicBool,
     ) -> Result<Vec<Vec<f32>>, EmbedError> {
-        Ok(texts.iter().map(|t| fake_vector(t, DIM)).collect())
+        Ok(texts.iter().map(|t| fake_vector(t, self.0.dim)).collect())
     }
 }
 
@@ -44,17 +44,21 @@ fn index(docs: &[(i64, &str)]) -> (tempfile::TempDir, PathBuf) {
     for (id, text) in docs {
         vfs_content::testing::write_doc(&db, *id, text).unwrap();
     }
+    embed(&db, model());
+    (dir, db)
+}
+
+fn embed(db: &Path, model: ModelId) {
     let sum = run(
-        &db,
+        db,
         &ScopeState::All,
-        &mut Fake,
+        &mut Fake(model),
         &RunOptions::default(),
         &AtomicBool::new(false),
         &mut |_| true,
     )
     .unwrap();
     assert!(sum.complete);
-    (dir, db)
 }
 
 fn ranker(db: &Path, hooks: &[&str], timeout: Duration, idle: Duration) -> MeaningIndex {
@@ -68,7 +72,8 @@ fn ranker(db: &Path, hooks: &[&str], timeout: Duration, idle: Duration) -> Meani
         mem_cap: 512 << 20,
         timeout,
     };
-    MeaningIndex::new(db.to_path_buf(), MeaningConfig { worker, idle })
+    let workers = vec![worker];
+    MeaningIndex::new(db.to_path_buf(), MeaningConfig { workers, idle })
 }
 
 fn ready(db: &Path) -> MeaningIndex {
@@ -167,6 +172,47 @@ fn the_first_search_waits_for_the_load_within_the_limit() {
     );
     assert_eq!(none.rank("hola", 5), Err(MeaningUnavailable::NotReady));
     assert!(!vfs_semantic::store::exists(&empty.path().join("index.db")));
+}
+
+/// VFS-69 AC-5 (R5): when another model's set replaces the loaded one, the next search embeds its
+/// query with that model's worker, without being told; a set of a model this version lacks
+/// does not serve.
+#[test]
+fn the_query_model_follows_the_vectors() {
+    let d = docs();
+    let refs: Vec<(i64, &str)> = d.iter().map(|(i, t)| (*i, t.as_str())).collect();
+    let (_t, db) = index(&refs);
+    let other = ModelId {
+        name: "other",
+        dim: 64,
+        ..LOCAL_MODEL
+    };
+    let worker = |model: ModelId| WorkerConfig {
+        program: PathBuf::from(env!("CARGO_BIN_EXE_vfs-embed")),
+        args: vec![format!("--test-hook=fake:{}", model.dim)],
+        model_dir: PathBuf::from("no-model-needed"),
+        model,
+        threads: 1,
+        foreground: true,
+        mem_cap: 512 << 20,
+        timeout: Duration::from_secs(5),
+    };
+    let ranker = |models: &[ModelId]| {
+        let cfg = MeaningConfig {
+            workers: models.iter().copied().map(worker).collect(),
+            idle: Duration::from_secs(600),
+        };
+        MeaningIndex::new(db.clone(), cfg)
+    };
+    let m = ranker(&[model(), other]);
+    let (id, text) = &d[7];
+    assert_eq!(m.rank(text, 5).unwrap()[0].file_id, *id);
+    embed(&db, other);
+    let hits = m.rank(text, 5).unwrap();
+    assert_eq!(hits[0].file_id, *id);
+    assert!(hits[0].score > 0.9);
+    let without = ranker(&[model()]);
+    assert_eq!(without.rank(text, 5), Err(MeaningUnavailable::NotReady));
 }
 
 /// VFS-29 R13: a query embedding past the time limit fails within it, so the search falls

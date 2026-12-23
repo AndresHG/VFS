@@ -228,6 +228,16 @@ impl Store {
             .optional()?)
     }
 
+    /// Whether the set was made by `model`.
+    pub fn is_of(&self, set: i64, model: &ModelId) -> Result<bool> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sets
+                 WHERE id = ?1 AND provider = ?2 AND model = ?3 AND dim = ?4)",
+            params![set, model.provider, model.name, model.dim as i64],
+            |r| r.get(0),
+        )?)
+    }
+
     /// Whether a set holds any vector.
     pub fn has_vectors(&self, set: i64) -> Result<bool> {
         Ok(self.conn.query_row(

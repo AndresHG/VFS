@@ -17,8 +17,8 @@ use vfs_core::Vfs;
 use vfs_semantic::client::{WorkerConfig, DEFAULT_MEM_CAP};
 use vfs_semantic::install::{self, Fetch};
 use vfs_semantic::search::{MeaningConfig, IDLE_RELEASE, QUERY_TIMEOUT};
-use vfs_semantic::service::{self, MeaningService, ServiceConfig, Status};
-use vfs_semantic::LOCAL_MODEL;
+use vfs_semantic::service::{self, MeaningService, ModelSetup, ServiceConfig, Status};
+use vfs_semantic::{ModelId, LOCAL_MODEL, MODELS};
 
 /// Event carrying the service status.
 pub const EVENT_MEANING_STATUS: &str = "meaning-status";
@@ -95,33 +95,40 @@ impl MeaningRuns {
             return;
         };
         let fetch = HttpFetch::default();
-        let model_dir = service::model_dir(&data_dir);
-        let worker = WorkerConfig {
-            program: model_dir.join(install::worker_file()),
-            args: Vec::new(),
-            model_dir,
-            model: LOCAL_MODEL,
-            threads: EMBED_THREADS,
-            foreground: false,
-            mem_cap: DEFAULT_MEM_CAP,
-            timeout: BATCH_TIMEOUT,
-        };
-        let query = MeaningConfig {
-            worker: WorkerConfig {
-                threads: 1,
-                foreground: true,
-                timeout: QUERY_TIMEOUT,
-                ..worker.clone()
-            },
-            idle: IDLE_RELEASE,
-        };
         let version = app.package_info().version.to_string();
         let base = format!("{RELEASES}/v{version}/");
+        let pubkey = updater_pubkey(app);
+        let setup = |&model: &ModelId| {
+            let model_dir = service::model_dir(&data_dir, &model);
+            ModelSetup {
+                downloads: install::local_model(&base, &pubkey),
+                worker: WorkerConfig {
+                    program: model_dir.join(install::worker_file()),
+                    args: Vec::new(),
+                    model_dir,
+                    model,
+                    threads: EMBED_THREADS,
+                    foreground: false,
+                    mem_cap: DEFAULT_MEM_CAP,
+                    timeout: BATCH_TIMEOUT,
+                },
+            }
+        };
+        let models: Vec<ModelSetup> = MODELS.iter().map(setup).collect();
+        let query = |m: &ModelSetup| WorkerConfig {
+            threads: 1,
+            foreground: true,
+            timeout: QUERY_TIMEOUT,
+            ..m.worker.clone()
+        };
+        let query = MeaningConfig {
+            workers: models.iter().map(query).collect(),
+            idle: IDLE_RELEASE,
+        };
         let cfg = ServiceConfig {
             index_db: index_db.to_path_buf(),
             data_dir: data_dir.clone(),
-            downloads: install::local_model(&base, &updater_pubkey(app)),
-            worker,
+            models,
             query,
             pace: vfs_content::pace::PaceConfig::default(),
             change_quiet: service::CHANGE_QUIET,
@@ -296,7 +303,7 @@ pub fn meaning_offer<R: Runtime>(
     let db = runs.index_db().ok_or_else(unavailable)?;
     let version = app.package_info().version.to_string();
     let downloads = install::local_model(&format!("{RELEASES}/v{version}/"), "");
-    let model_dir = service::model_dir(db.parent().unwrap_or(Path::new("")));
+    let model_dir = service::model_dir(db.parent().unwrap_or(Path::new("")), &LOCAL_MODEL);
     let left = if install::installed(&model_dir, &downloads) {
         0
     } else {

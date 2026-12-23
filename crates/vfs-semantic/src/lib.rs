@@ -52,6 +52,9 @@ pub const LOCAL_MODEL: ModelId = ModelId {
     tokenizer_file: "tokenizer.json",
 };
 
+/// The local models a user can choose from, the default first (VFS-69 D7).
+pub const MODELS: &[ModelId] = &[LOCAL_MODEL];
+
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("vector store has unknown version {0}")]

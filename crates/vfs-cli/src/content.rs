@@ -229,7 +229,7 @@ pub fn search(
         let index = vfs_semantic::search::MeaningIndex::new(
             db.to_path_buf(),
             vfs_semantic::search::MeaningConfig {
-                worker,
+                workers: vec![worker],
                 idle: vfs_semantic::search::IDLE_RELEASE,
             },
         );

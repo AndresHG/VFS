@@ -16,8 +16,8 @@ use vfs_core::probes::CpuSample;
 use vfs_semantic::client::WorkerConfig;
 use vfs_semantic::install::{Check, Download, Fetch};
 use vfs_semantic::search::MeaningConfig;
-use vfs_semantic::service::{self, MeaningService, Phase, ServiceConfig, Status};
-use vfs_semantic::LOCAL_MODEL;
+use vfs_semantic::service::{self, MeaningService, ModelSetup, Phase, ServiceConfig, Status};
+use vfs_semantic::{ModelId, LOCAL_MODEL};
 
 struct FakeProbes {
     name_busy: Arc<AtomicBool>,
@@ -78,6 +78,13 @@ impl Fetch for Server {
 /// SHA-256 of b"model".
 const MODEL_SHA: &str = "9372c470eeadd5ecd9c3c74c2b3cb633f8e2f2fad799250a0f70d652b6b825e4";
 
+/// A second model to choose (VFS-69).
+const PRECISE: ModelId = ModelId {
+    name: "precise",
+    dim: 64,
+    ..LOCAL_MODEL
+};
+
 struct App {
     _dir: tempfile::TempDir,
     db: PathBuf,
@@ -119,27 +126,7 @@ impl App {
     }
 
     fn start(&self, model_url: &str) -> MeaningService {
-        let model_dir = service::model_dir(&self.data);
-        let worker = WorkerConfig {
-            program: PathBuf::from(env!("CARGO_BIN_EXE_vfs-embed")),
-            args: vec!["--test-hook=fake:384".into()],
-            model_dir,
-            model: LOCAL_MODEL,
-            threads: 1,
-            foreground: false,
-            mem_cap: 512 << 20,
-            timeout: Duration::from_secs(30),
-        };
-        let query = MeaningConfig {
-            worker: WorkerConfig {
-                foreground: true,
-                ..worker.clone()
-            },
-            idle: Duration::from_secs(600),
-        };
-        let cfg = ServiceConfig {
-            index_db: self.db.clone(),
-            data_dir: self.data.clone(),
+        let setup = |&model: &ModelId| ModelSetup {
             downloads: vec![Download {
                 file: "model.onnx".into(),
                 url: model_url.into(),
@@ -148,7 +135,30 @@ impl App {
                 executable: false,
                 becomes: None,
             }],
-            worker,
+            worker: WorkerConfig {
+                program: PathBuf::from(env!("CARGO_BIN_EXE_vfs-embed")),
+                args: vec![format!("--test-hook=fake:{}", model.dim)],
+                model_dir: service::model_dir(&self.data, &model),
+                model,
+                threads: 1,
+                foreground: false,
+                mem_cap: 512 << 20,
+                timeout: Duration::from_secs(30),
+            },
+        };
+        let models: Vec<ModelSetup> = [LOCAL_MODEL, PRECISE].iter().map(setup).collect();
+        let query = |m: &ModelSetup| WorkerConfig {
+            foreground: true,
+            ..m.worker.clone()
+        };
+        let query = MeaningConfig {
+            workers: models.iter().map(query).collect(),
+            idle: Duration::from_secs(600),
+        };
+        let cfg = ServiceConfig {
+            index_db: self.db.clone(),
+            data_dir: self.data.clone(),
+            models,
             query,
             pace: PaceConfig {
                 name_wait: Duration::from_millis(50),
@@ -208,7 +218,7 @@ fn off_creates_nothing() {
     assert!(!s.settings.enabled && !s.searchable);
     assert!(svc.ranker().is_none());
     std::thread::sleep(Duration::from_millis(200));
-    assert!(!service::model_dir(&app.data).exists());
+    assert!(!service::model_dir(&app.data, &LOCAL_MODEL).exists());
     assert!(!vfs_semantic::store::exists(&app.db));
     svc.set_paused(true);
     assert!(
@@ -228,7 +238,9 @@ fn switched_on_it_downloads_embeds_and_serves() {
         s.phase == Phase::Finished && s.searchable
     });
     assert_eq!(s.done, s.total);
-    assert!(service::model_dir(&app.data).join("model.onnx").is_file());
+    assert!(service::model_dir(&app.data, &LOCAL_MODEL)
+        .join("model.onnx")
+        .is_file());
     let ranker = svc.ranker().expect("a ranker while on and complete");
     svc.warm();
     let t = Instant::now();
@@ -311,11 +323,16 @@ fn with_no_folder_chosen_it_waits_for_one() {
     let s = wait_for(&svc, "no folders", |s| s.phase == Phase::NoFolders);
     assert_eq!((s.done, s.total, s.searchable), (0, 0, false), "{s:?}");
     assert!(svc.ranker().is_none());
-    assert!(!service::model_dir(&app.data).exists(), "no download");
+    assert!(
+        !service::model_dir(&app.data, &LOCAL_MODEL).exists(),
+        "no download"
+    );
     svc.notify_content_changed(); // new text reported too: it does not delay the choice
     choose(&app, &svc, &[&root]);
     wait_for(&svc, "finished", |s| s.phase == Phase::Finished);
-    assert!(service::model_dir(&app.data).join("model.onnx").is_file());
+    assert!(service::model_dir(&app.data, &LOCAL_MODEL)
+        .join("model.onnx")
+        .is_file());
     choose(&app, &svc, &[]);
     wait_for(&svc, "no folders again", |s| {
         s.phase == Phase::NoFolders && !s.searchable
@@ -644,4 +661,79 @@ fn it_restarts_after_a_failed_update() {
         assert!(t.elapsed() < Duration::from_secs(30), "{:?}", svc.status());
         std::thread::sleep(Duration::from_millis(50));
     }
+}
+
+/// The names of the model folders on disk.
+fn model_folders(app: &App) -> Vec<String> {
+    let dirs = std::fs::read_dir(app.data.join(service::MODELS_DIR)).unwrap();
+    let mut names: Vec<String> = dirs
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    names
+}
+
+/// VFS-69 AC-5, AC-6 (R5, R6): half way through the change to another model, searches go on with
+/// the vectors and the model of the one before, also after a restart; going back drops what was
+/// prepared; and once the change ends, one set and one model are left and serve.
+#[test]
+fn another_model_replaces_the_one_in_use_only_when_ready() {
+    let mut app = App::new(60);
+    let svc = app.start("https://h/model");
+    svc.set_enabled(true);
+    wait_for(&svc, "finished", |s| s.phase == Phase::Finished);
+    drop(svc);
+
+    app.busy_after = Some(16);
+    let svc = app.start("https://h/model");
+    let finds = |svc: &MeaningService| {
+        let ranker = svc.ranker().expect("a ranker");
+        let text = "Documento 2. ".repeat(150) + "Final 2.";
+        ranker.rank(&text, 3).unwrap().len()
+    };
+    let part_way = |svc: &MeaningService| {
+        wait_for(svc, "waiting part way", |s| {
+            s.done > 0 && matches!(s.phase, Phase::Waiting { .. })
+        })
+    };
+    let store = || vfs_semantic::store::Store::open(&app.db).unwrap();
+    let serves = |model: &ModelId| {
+        let s = store();
+        let (set, _) = s.search_set().unwrap().unwrap();
+        s.is_of(set, model).unwrap()
+    };
+    svc.set_model(PRECISE.name);
+    part_way(&svc);
+    assert!(serves(&LOCAL_MODEL));
+    assert_eq!(finds(&svc), 3);
+    drop(svc);
+
+    // Restarted, it goes on with the model chosen; going back leaves the first one alone.
+    let svc = app.start("https://h/model");
+    wait_for(&svc, "waiting", |s| {
+        matches!(s.phase, Phase::Waiting { .. })
+    });
+    assert_eq!(svc.status().settings.model.as_deref(), Some(PRECISE.name));
+    assert_eq!(finds(&svc), 3);
+    svc.set_model(LOCAL_MODEL.name);
+    app.busy.store(false, Ordering::Relaxed);
+    let t = Instant::now();
+    while model_folders(&app) != [LOCAL_MODEL.name] {
+        assert!(t.elapsed() < Duration::from_secs(60), "{:?}", svc.status());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(store().count(store().set_id(&PRECISE).unwrap()).unwrap(), 0);
+    assert!(serves(&LOCAL_MODEL));
+    drop(svc);
+
+    app.busy_after = None;
+    let svc = app.start("https://h/model");
+    svc.set_model(PRECISE.name);
+    let t = Instant::now();
+    while model_folders(&app) != [PRECISE.name] {
+        assert!(t.elapsed() < Duration::from_secs(60), "{:?}", svc.status());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(serves(&PRECISE));
+    assert_eq!(finds(&svc), 3);
 }
