@@ -81,8 +81,9 @@ jobs:
 
       # VFS-29 D21: the embedding worker, a release asset the app downloads with the model when
       # search by meaning is turned on; never in the installer. Signed with the updater key
-      # (the app checks it) and, on macOS, code-signed with the identity above.
-      - name: Build the embedding worker (VFS-29)
+      # (the app checks it) and, on macOS, code-signed with the identity above. The same for the
+      # graphics worker of the more precise model and its libraries (VFS-69 R8).
+      - name: Build the embedding workers (VFS-29, VFS-69)
         shell: bash
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}

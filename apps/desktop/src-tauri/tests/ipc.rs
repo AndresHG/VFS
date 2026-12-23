@@ -456,7 +456,11 @@ fn content_searches_use_the_ranker_when_meaning_is_on() {
     }
     // The model "installed" (files present, marker written), so nothing is downloaded.
     let version = app.package_info().version.to_string();
-    let downloads = vfs_semantic::install::local_model(&format!("{RELEASES}/v{version}/"), "");
+    let downloads = vfs_semantic::install::downloads(
+        &vfs_semantic::LOCAL_MODEL,
+        &format!("{RELEASES}/v{version}/"),
+        "",
+    );
     let models = vfs_semantic::service::model_dir(&dir, &vfs_semantic::LOCAL_MODEL);
     std::fs::create_dir_all(&models).unwrap();
     for d in &downloads {

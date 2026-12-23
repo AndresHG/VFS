@@ -16,7 +16,9 @@ use vfs_core::probes::CpuSample;
 use vfs_semantic::client::WorkerConfig;
 use vfs_semantic::install::{Check, Download, Fetch};
 use vfs_semantic::search::MeaningConfig;
-use vfs_semantic::service::{self, MeaningService, ModelSetup, Phase, ServiceConfig, Status};
+use vfs_semantic::service::{
+    self, MeaningService, ModelSetup, Phase, Refusal, ServiceConfig, Status,
+};
 use vfs_semantic::{ModelId, LOCAL_MODEL};
 
 struct FakeProbes {
@@ -78,6 +80,9 @@ impl Fetch for Server {
 /// SHA-256 of b"model".
 const MODEL_SHA: &str = "9372c470eeadd5ecd9c3c74c2b3cb633f8e2f2fad799250a0f70d652b6b825e4";
 
+/// What a text may take in the trial of [`PRECISE`].
+const TRIAL: Duration = Duration::from_millis(200);
+
 /// A second model to choose (VFS-69).
 const PRECISE: ModelId = ModelId {
     name: "precise",
@@ -100,6 +105,8 @@ struct App {
     /// Embed only what the AI may read, as the app does (VFS-55 R5a).
     follow_ai_scope: bool,
     change_quiet: Duration,
+    /// More hooks for the worker of [`PRECISE`].
+    precise_hooks: &'static [&'static str],
 }
 
 impl App {
@@ -122,11 +129,15 @@ impl App {
             busy_after: None,
             follow_ai_scope: false,
             change_quiet: Duration::from_millis(100),
+            precise_hooks: &[],
         }
     }
 
     fn start(&self, model_url: &str) -> MeaningService {
+        let precise = |m: &ModelId| *m == PRECISE;
+        let hooks = |m: &ModelId| if precise(m) { self.precise_hooks } else { &[] };
         let setup = |&model: &ModelId| ModelSetup {
+            trial: precise(&model).then_some(TRIAL),
             downloads: vec![Download {
                 file: "model.onnx".into(),
                 url: model_url.into(),
@@ -137,7 +148,9 @@ impl App {
             }],
             worker: WorkerConfig {
                 program: PathBuf::from(env!("CARGO_BIN_EXE_vfs-embed")),
-                args: vec![format!("--test-hook=fake:{}", model.dim)],
+                args: std::iter::once(format!("--test-hook=fake:{}", model.dim))
+                    .chain(hooks(&model).iter().map(|h| h.to_string()))
+                    .collect(),
                 model_dir: service::model_dir(&self.data, &model),
                 model,
                 threads: 1,
@@ -736,4 +749,39 @@ fn another_model_replaces_the_one_in_use_only_when_ready() {
     }
     assert!(serves(&PRECISE));
     assert_eq!(finds(&svc), 3);
+}
+
+/// VFS-69 AC-4 (R4): a model that fails, or is much slower than accepted, on this computer is given
+/// up before it prepares anything: the one before stays chosen and serving, its files are the
+/// only ones left, and the settings say why until the user chooses again.
+#[test]
+fn a_model_that_fails_its_trial_is_given_up() {
+    let mut app = App::new(8);
+    for (hook, why) in [
+        ("--test-hook=slow:300", Refusal::TooSlow),
+        ("--test-hook=none", Refusal::Failed),
+    ] {
+        app.precise_hooks = &[];
+        let svc = app.start("https://h/model");
+        svc.set_enabled(true);
+        wait_for(&svc, "finished", |s| s.phase == Phase::Finished);
+        drop(svc);
+        app.precise_hooks = Box::leak(Box::new([hook]));
+        let svc = app.start("https://h/model");
+        svc.set_model(PRECISE.name);
+        wait_for(&svc, "given up", |s| {
+            s.settings.refused == Some(why) && s.phase == Phase::Finished
+        });
+        assert_eq!(
+            svc.status().settings.model.as_deref(),
+            Some(LOCAL_MODEL.name)
+        );
+        assert!(svc.status().searchable);
+        assert_eq!(service::load_settings(&app.data), svc.status().settings);
+        assert_eq!(model_folders(&app), [LOCAL_MODEL.name]);
+        let store = vfs_semantic::store::Store::open(&app.db).unwrap();
+        assert!(!store.has_vectors_of(&PRECISE).unwrap());
+        svc.set_model(LOCAL_MODEL.name);
+        assert_eq!(svc.status().settings.refused, None);
+    }
 }

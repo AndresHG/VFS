@@ -35,6 +35,9 @@ const BATCH_TIMEOUT: Duration = Duration::from_secs(300);
 /// estimate for the slow target PC (D16), for the range the confirmation shows.
 const MS_PER_CHUNK_FAST: u64 = 90;
 const MS_PER_CHUNK_SLOW: u64 = 230;
+/// The same for the more precise model on a graphics card (147 ms measured on an M1 Pro). Over 3×
+/// as long, it is given up (VFS-69 R4).
+const MS_PER_CHUNK_GRAPHICS: u64 = 150;
 /// Memory the worker needs while embedding (87–94 MB measured at two threads, VFS-61 R3).
 const WORKER_RAM_BYTES: u64 = 100 * 1024 * 1024;
 /// Memory the query model needs while «Documentos» or a chat is in use (53–59 MB measured,
@@ -101,7 +104,10 @@ impl MeaningRuns {
         let setup = |&model: &ModelId| {
             let model_dir = service::model_dir(&data_dir, &model);
             ModelSetup {
-                downloads: install::local_model(&base, &pubkey),
+                downloads: install::downloads(&model, &base, &pubkey),
+                trial: model
+                    .graphics
+                    .then_some(Duration::from_millis(3 * MS_PER_CHUNK_GRAPHICS)),
                 worker: WorkerConfig {
                     program: model_dir.join(install::worker_file()),
                     args: Vec::new(),
@@ -109,7 +115,8 @@ impl MeaningRuns {
                     model,
                     threads: EMBED_THREADS,
                     foreground: false,
-                    mem_cap: DEFAULT_MEM_CAP,
+                    // 0.45 GB measured; some graphics drivers count their buffers as ours.
+                    mem_cap: DEFAULT_MEM_CAP * if model.graphics { 2 } else { 1 },
                     timeout: BATCH_TIMEOUT,
                 },
             }
@@ -302,7 +309,7 @@ pub fn meaning_offer<R: Runtime>(
 ) -> Result<MeaningOffer, ApiError> {
     let db = runs.index_db().ok_or_else(unavailable)?;
     let version = app.package_info().version.to_string();
-    let downloads = install::local_model(&format!("{RELEASES}/v{version}/"), "");
+    let downloads = install::downloads(&LOCAL_MODEL, &format!("{RELEASES}/v{version}/"), "");
     let model_dir = service::model_dir(db.parent().unwrap_or(Path::new("")), &LOCAL_MODEL);
     let left = if install::installed(&model_dir, &downloads) {
         0

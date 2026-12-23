@@ -103,8 +103,13 @@ impl WorkerEmbedder {
             .arg(&self.cfg.model_dir)
             .arg("--threads")
             .arg(self.cfg.threads.max(1).to_string());
+        if self.cfg.model != crate::LOCAL_MODEL {
+            cmd.arg("--model").arg(self.cfg.model.name);
+        }
         if self.cfg.foreground {
             cmd.arg("--foreground");
+        } else if self.cfg.model.graphics {
+            cmd.arg("--graphics");
         }
         #[cfg(windows)]
         vfs_content::process::hide_console(&mut cmd);

@@ -194,7 +194,8 @@ macOS runners and produces:
 - `vfs-embed-Windows`, `vfs-embed-macOS`: the embedding worker for search by meaning
   (`vfs-embed-windows-x86_64.exe`, `vfs-embed-macos-aarch64`) with its updater signature
   (`.sig`). It is not in the installer: the app downloads it with the model when search by
-  meaning is turned on (VFS-29 D21).
+  meaning is turned on (VFS-29 D21). `vfs-embed-graphics-*` are the worker of the more precise
+  model and its libraries, downloaded only by who chooses it (VFS-69 R8).
 - `vfs-release`: every release asset together, the updater signatures (`.sig`),
   `latest.json` for the updater and one combined `SHA256SUMS.txt`. On a tag, the workflow
   also creates a draft GitHub release with these files; publishing it is what makes installed

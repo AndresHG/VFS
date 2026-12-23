@@ -17,6 +17,9 @@ default = []
 # the worker runs only its test hooks. The app and the CLI talk to the worker over
 # stdin/stdout and never link either.
 embedder = ["dep:ort", "dep:tokenizers", "dep:memmap2"]
+# The same worker able to use the graphics card, for the models that need one: a release asset of
+# its own, with ONNX Runtime's WebGPU libraries beside it (VFS-69 R8).
+graphics = ["embedder", "ort/webgpu", "ort/copy-dylibs"]
 
 [dependencies]
 vfs-content = { path = "../vfs-content", default-features = false }

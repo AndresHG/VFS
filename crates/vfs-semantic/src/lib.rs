@@ -7,6 +7,8 @@
 
 pub mod client;
 pub mod engine;
+#[cfg(feature = "embedder")]
+mod graph;
 pub mod install;
 #[cfg(feature = "embedder")]
 mod pieces;
@@ -37,6 +39,24 @@ pub struct ModelId {
     pub model_file: &'static str,
     pub mapped_file: &'static str,
     pub tokenizer_file: &'static str,
+    pub graph: Graph,
+    /// Documents are prepared on the graphics card, by a worker of its own; searches use the
+    /// processor (VFS-69 R7, R8).
+    pub graphics: bool,
+}
+
+/// What a model takes and gives besides the tokens of one text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Graph {
+    /// One vector per token, averaged here; `mapped_file` is in ONNX Runtime's own format.
+    TokenVectors,
+    /// The text's vector, as output `sentence_embedding`; `mapped_file` is the ONNX graph with
+    /// its 4-bit layers in int8 (VFS-69 D9), and its weights stay in `data_file`.
+    Sentence {
+        data_file: &'static str,
+        /// Inputs for other media, given with no rows of 512 values.
+        empty_inputs: &'static [&'static str],
+    },
 }
 
 /// The local model VFS ships by default (D16): multilingual-e5-small, int8 ONNX (MIT).
@@ -50,10 +70,31 @@ pub const LOCAL_MODEL: ModelId = ModelId {
     model_file: "model.onnx",
     mapped_file: "model.ort",
     tokenizer_file: "tokenizer.json",
+    graph: Graph::TokenVectors,
+    graphics: false,
+};
+
+/// The more precise model a user with a graphics card can choose (VFS-69): EmbeddingGemma 2,
+/// 4-bit ONNX (Apache-2.0).
+pub const PRECISE_MODEL: ModelId = ModelId {
+    provider: "local",
+    name: "embeddinggemma-2-q4",
+    dim: 768,
+    query_prefix: "task: search result | query: ",
+    doc_prefix: "title: none | text: ",
+    max_tokens: 512,
+    model_file: "model_q4.onnx",
+    mapped_file: "model_int8.onnx",
+    tokenizer_file: "tokenizer.json",
+    graph: Graph::Sentence {
+        data_file: "model_q4.onnx_data",
+        empty_inputs: &["image_features", "video_features", "audio_features"],
+    },
+    graphics: true,
 };
 
 /// The local models a user can choose from, the default first (VFS-69 D7).
-pub const MODELS: &[ModelId] = &[LOCAL_MODEL];
+pub const MODELS: &[ModelId] = &[LOCAL_MODEL, PRECISE_MODEL];
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {

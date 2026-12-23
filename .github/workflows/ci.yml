@@ -84,7 +84,7 @@ jobs:
             echo "the embedding runtime is in the app's dependency graph"; exit 1; fi
       - name: Embedding worker with ONNX Runtime (VFS-29 R16, feature off by default)
         run: |
-          cargo clippy -p vfs-semantic --all-targets --features embedder --locked -- -D warnings
+          cargo clippy -p vfs-semantic --all-targets --features graphics --locked -- -D warnings
           cargo build -p vfs-semantic --features embedder --bin vfs-embed --locked
           cargo test -p vfs-semantic --features embedder --lib --locked
       - name: Test content-search engine (VFS-2, feature off by default)

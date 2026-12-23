@@ -62,10 +62,10 @@ default, and nobody should end up with the heavy one without knowing its cost.
 
 | | Light | More precise |
 |---|---|---|
-| Download | 151 MB | about 240 MB **[estimate]** |
+| Download | 151 MB | 242 MB on a Mac; about 255 MB on Windows **[estimate]** |
 | First pass of 334,000 chunks | about 8 h | 13–16 h on an M1 Pro **[estimate]** |
-| Memory while preparing | 85 MB | about 430 MB, plus 43 MB at most for the vocabulary |
-| Memory while searching | 60 MB | about 250 MB **[estimate]** |
+| Memory while preparing | 85 MB | 450 MB on an M1 Pro, vocabulary included |
+| Memory while searching | 60 MB | 145 MB; 27 ms per query with one thread |
 | Vectors on disk, 334,000 chunks | about 145 MB | about 290 MB **[estimate]** |
 
 Unknown: any speed with a real graphics card on Windows. R4 measures it on each computer.
@@ -99,6 +99,7 @@ Unknown: any speed with a real graphics card on Windows. R4 measures it on each 
 | D5 | Graphics runtime | ONNX Runtime's WebGPU: one path for both systems, proven on both; DirectML is Windows only | agent | 2026-12-23 |
 | D6 | More models to choose from | Two now; more, in a list, in a later version (`docs/roadmap.md`). The owner left the timing open | agent | 2026-12-23 |
 | D8 | Vocabulary | Our own compact BPE list beside VFS-61's: 43 MB once loaded, peak included, where the `tokenizers` crate takes 255 MB in 0.22 and 118 MB in 1.0; the same tokens on the benchmark's 3,798 texts and queries | agent | 2026-12-23 |
+| D9 | The model's files | The published 4-bit files, unchanged and pinned; the worker marks their layers as int8 itself (`graph.rs`), so nothing of ours is hosted. Not converted as VFS-61 does: the graphics runtime fails on that format, and here it saved 4 MB | agent | 2026-12-23 |
 | D7 | Shape of the code | One table of models (files, prefixes, vector size, needs) that the worker, the download and Ajustes read, so another model is one more row | agent | 2026-12-23 |
 
 ## Delivery

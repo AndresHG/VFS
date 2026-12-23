@@ -16,6 +16,13 @@ class AssetName(unittest.TestCase):
         self.assertEqual(embed_worker.asset_name("Darwin", "arm64"), "vfs-embed-macos-aarch64")
         self.assertEqual(embed_worker.asset_name("Linux", "x86_64"), "vfs-embed-linux-x86_64")
 
+    def test_graphics_assets_are_told_apart(self):
+        """VFS-69 R8: the graphics worker and its libraries never replace the light worker."""
+        name = lambda **k: embed_worker.asset_name("Windows", "AMD64", graphics=True, **k)
+        self.assertEqual(name(), "vfs-embed-graphics-windows-x86_64.exe")
+        self.assertEqual(name(library="webgpu_dawn.dll"),
+                         "vfs-embed-graphics-windows-x86_64-webgpu_dawn.dll")
+
 
 class Hello(unittest.TestCase):
     """VFS-29 R16: a worker from another version is refused before it is published."""
