@@ -172,7 +172,11 @@ fn counts(index_db: &Path, scope: &AiScope, meaning_on: bool) -> Result<ScopeCou
     let (visible, total) = shown_docs(index_db, scope)?;
     let (mut fast, mut slow) = (None, None);
     if meaning_on {
-        let offer = crate::meaning::offer_for(shown_chunks(index_db, visible, total), 0);
+        let offer = crate::meaning::offer_for(
+            crate::meaning::chosen(index_db.parent().unwrap_or(Path::new(""))),
+            shown_chunks(index_db, visible, total),
+            0,
+        );
         (fast, slow) = (Some(offer.seconds_fast), Some(offer.seconds_slow));
     }
     Ok(ScopeCounts {
@@ -525,7 +529,7 @@ mod tests {
             let text = "Un texto del documento. ".repeat(200);
             vfs_content::testing::write_doc_at(&db_path, id, dir_id, &name, &text).unwrap();
         }
-        let none = crate::meaning::offer(&db_path, 9).unwrap();
+        let none = crate::meaning::offer(&db_path, &vfs_semantic::LOCAL_MODEL, 9).unwrap();
         assert!(!none.folders_chosen);
         assert_eq!(
             (none.documents, none.total_documents, none.chunks),
@@ -533,7 +537,7 @@ mod tests {
         );
         let only_a = AiScope::default().toggle(&root.join("a").to_string_lossy());
         ai_scope::save(dir.path(), &only_a).unwrap();
-        let o = crate::meaning::offer(&db_path, 9).unwrap();
+        let o = crate::meaning::offer(&db_path, &vfs_semantic::LOCAL_MODEL, 9).unwrap();
         assert!(o.folders_chosen && o.chunks > 0);
         assert_eq!((o.documents, o.total_documents), (1, 4));
         let shown = counts(&db_path, &only_a, true).unwrap();
@@ -543,7 +547,7 @@ mod tests {
             &AiScope::default().toggle(&root.to_string_lossy()),
         )
         .unwrap();
-        let all = crate::meaning::offer(&db_path, 9).unwrap();
+        let all = crate::meaning::offer(&db_path, &vfs_semantic::LOCAL_MODEL, 9).unwrap();
         assert_eq!((all.documents, all.chunks), (4, 4 * o.chunks));
     }
 }

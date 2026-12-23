@@ -308,6 +308,11 @@ impl MeaningService {
         self.shared.wake.notify_all();
     }
 
+    /// Whether searches use `name`'s vectors now: choosing it prepares nothing (VFS-69 R6).
+    pub fn serves(&self, name: &str) -> bool {
+        serving(&self.shared.cfg).is_some_and(|m| m.worker.model.name == name)
+    }
+
     /// «Pausar» / «Reanudar» while the switch is on; with it off there is nothing to pause
     /// and no file is written (R15).
     pub fn set_paused(&self, paused: bool) {

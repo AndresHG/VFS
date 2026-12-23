@@ -68,7 +68,8 @@ default, and nobody should end up with the heavy one without knowing its cost.
 | Memory while searching | 60 MB | 145 MB; 27 ms per query with one thread |
 | Vectors on disk, 334,000 chunks | about 145 MB | about 290 MB **[estimate]** |
 
-Unknown: any speed with a real graphics card on Windows. R4 measures it on each computer.
+Checked end to end on an M1 Pro with the real files: download, signatures, trial, 60 texts on the
+card, the switch, and a search in 71 ms. Unknown: any speed with a real graphics card on Windows. R4 measures it on each computer.
 
 ## Non-goals
 
@@ -106,8 +107,7 @@ Unknown: any speed with a real graphics card on Windows. R4 measures it on each 
 
 1. The model becomes a choice in `vfs-semantic`, from one table (D7); each vector set is searched with its own model.
 2. The compact BPE vocabulary (AC-7).
-3. The graphics worker, its trial, and its release asset.
-4. The option in Ajustes.
+3. The graphics worker, its trial, its release asset, and the option in Ajustes.
 
 ## Open questions
 

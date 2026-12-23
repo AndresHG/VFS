@@ -159,6 +159,11 @@ test('every button and field has an accessible name', () => {
   for (const m of html.matchAll(/<button\b([^>]*)>([\s\S]*?)<\/button>/g)) {
     const [, attrs, inner] = m;
     const id = /\bid="([^"]+)"/.exec(attrs)?.[1];
+    // VFS-69: the question before changing the model, whose every view names both buttons.
+    if (['model-ask-no', 'model-ask-yes'].includes(id)) {
+      assert.match(readFileSync(new URL('../ui/model.js', import.meta.url), 'utf8'), new RegExp(`\\$\\('${id}'\\)\\.textContent = view\\.`));
+      continue;
+    }
     if (scripted[id] || mainJs.includes(`$('${id}').textContent = S.`)) {
       if (scripted[id]) assert.match(mainJs, scripted[id], `#${id} gets its text from main.js`);
       continue;

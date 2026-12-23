@@ -128,6 +128,15 @@ export const MeaningPhase = Object.freeze({
   FAILED: 'failed',
 });
 
+/** `settings.model` of search by meaning: the models to choose from (VFS-69 R1). */
+export const MeaningModel = Object.freeze({ LIGHT: 'multilingual-e5-small-int8', PRECISE: 'embeddinggemma-2-q4' });
+
+/** `settings.refused`: why the model chosen was given up on this computer (VFS-69 R4). */
+export const Refusal = Object.freeze({ FAILED: 'failed', TOO_SLOW: 'tooSlow' });
+
+/** `meaning_graphics`: whether this computer's card serves the more precise model (VFS-69 R2). */
+export const Graphics = Object.freeze({ USABLE: 'usable', MISSING: 'missing', UNSUPPORTED: 'unsupported' });
+
 /** `meaning` of a content search answer (VFS-29 R13): whether search by meaning took part. */
 export const MeaningUse = Object.freeze({ OFF: 'off', USED: 'used', UNAVAILABLE: 'unavailable' });
 

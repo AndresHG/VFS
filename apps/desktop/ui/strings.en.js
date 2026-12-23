@@ -4,7 +4,7 @@
 import { DateChoice, LanguageChoice, SettingsTab, SizeChoice, SourceChoice, TimeUnit } from './choices.js';
 import {
   BookmarkRoot, Browser, ErrorCode, FileKind, LinkKind, PatternReason, ReadState, RootStatus, SortOrder, UnreadableReason,
-  ContentStop, ContentWait, UnreadReason, Provider, AiErrorCode, FolderState, ScopeType,
+  ContentStop, ContentWait, Refusal, UnreadReason, Provider, AiErrorCode, FolderState, ScopeType,
 } from './contract.js';
 
 const files = (n) => `${n} files`;
@@ -425,6 +425,37 @@ export const en = {
   meaningPause: 'Pause',
   meaningResume: 'Resume',
   meaningRelated: 'related by topic',
+  // VFS-69: the model of search by meaning, in “Advanced”, and the question before changing it.
+  modelTitle: 'Model for search by meaning',
+  modelLight: 'Light (default)',
+  modelLightText: 'Works well on any computer.',
+  modelPrecise: 'More precise',
+  modelPreciseText: 'Finds more documents when you search with other words. Recommended only for powerful computers with a graphics card: it takes more memory, and the documents have to be prepared again.',
+  modelNoCard: 'Not available: this computer has no graphics card that can run it, and without one it would take days.',
+  modelNoSystem: 'Not available on this kind of computer.',
+  modelNeedsMeaning: 'To change it, first turn on search by meaning, in “Documents”.',
+  modelRefused: {
+    [Refusal.FAILED]: 'The more precise model did not work on this computer. The light one is still in use.',
+    [Refusal.TOO_SLOW]: 'The more precise model is too slow on this computer. The light one is still in use.',
+  },
+  modelAskPrecise: 'Use the more precise model?',
+  modelAskPreciseLead: 'This computer has a graphics card that may run it; it is tried out before starting. While it prepares, search keeps working with the light model.',
+  modelAskLight: 'Go back to the light model?',
+  modelAskLightLead: 'The documents have to be prepared again. Meanwhile, search keeps working with the more precise model.',
+  modelAskReady: 'What was prepared with the other model is discarded. Search keeps working as it does now.',
+  modelTimeMeasured: 'An estimate; it depends on your graphics card',
+  modelMemory: (ram, searchRam) => `About ${ram} while preparing and about ${searchRam} while you search`,
+  modelDisk: 'Disk',
+  modelDiskText: (size) => `About ${size}, download included`,
+  modelFree: (size) => `This computer has ${size} free now`,
+  modelShortMemory: (needs, has) => `Not enough memory: it needs about ${needs} and ${has} are free. The computer may be slow while it prepares.`,
+  modelShortDisk: (needs, has) => `Not enough disk space: it needs about ${needs} and ${has} are free.`,
+  modelAskNote: 'Everything happens on this computer. You can change the model at any time; the documents have to be prepared again.',
+  modelKeepLight: 'Keep the light one',
+  modelKeepPrecise: 'Keep the more precise one',
+  modelDownload: 'Download and change',
+  modelChange: 'Change',
+  modelGoBack: 'Go back',
   // VFS-53: «Relacionados».
   relatedButton: 'Related',
   relatedOpen: 'See related',

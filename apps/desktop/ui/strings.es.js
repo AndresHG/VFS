@@ -5,7 +5,7 @@
 import { DateChoice, LanguageChoice, SettingsTab, SizeChoice, SourceChoice, TimeUnit } from './choices.js';
 import {
   BookmarkRoot, Browser, ErrorCode, FileKind, LinkKind, PatternReason, ReadState, RootStatus, SortOrder, UnreadableReason,
-  ContentStop, ContentWait, UnreadReason, Provider, AiErrorCode, FolderState, ScopeType,
+  ContentStop, ContentWait, Refusal, UnreadReason, Provider, AiErrorCode, FolderState, ScopeType,
 } from './contract.js';
 
 export const es = {
@@ -432,6 +432,37 @@ export const es = {
   meaningPause: 'Pausar',
   meaningResume: 'Reanudar',
   meaningRelated: 'relacionado por tema',
+  // VFS-69: the model of search by meaning, in «Avanzado», and the question before changing it.
+  modelTitle: 'Modelo de la búsqueda por significado',
+  modelLight: 'Ligero (predeterminado)',
+  modelLightText: 'Va bien en cualquier equipo.',
+  modelPrecise: 'Más preciso',
+  modelPreciseText: 'Encuentra más documentos cuando se busca con otras palabras. Recomendado solo para equipos potentes con tarjeta gráfica: ocupa más memoria y hay que volver a preparar los documentos.',
+  modelNoCard: 'No disponible: este equipo no tiene una tarjeta gráfica que sirva, y sin ella tardaría días.',
+  modelNoSystem: 'No disponible en este tipo de equipo.',
+  modelNeedsMeaning: 'Para cambiarlo, active primero la búsqueda por significado, en «Documentos».',
+  modelRefused: {
+    [Refusal.FAILED]: 'El modelo más preciso no ha funcionado en este equipo. Se sigue usando el ligero.',
+    [Refusal.TOO_SLOW]: 'El modelo más preciso es demasiado lento en este equipo. Se sigue usando el ligero.',
+  },
+  modelAskPrecise: '¿Usar el modelo más preciso?',
+  modelAskPreciseLead: 'Este equipo tiene una tarjeta gráfica que puede servir; se probará antes de empezar. Mientras se prepara, la búsqueda sigue funcionando con el modelo ligero.',
+  modelAskLight: '¿Volver al modelo ligero?',
+  modelAskLightLead: 'Hay que volver a preparar los documentos. Mientras tanto, la búsqueda sigue funcionando con el modelo más preciso.',
+  modelAskReady: 'Se descartará lo que se haya preparado con el otro modelo. La búsqueda sigue funcionando como hasta ahora.',
+  modelTimeMeasured: 'Es una estimación; dependerá de su tarjeta gráfica',
+  modelMemory: (ram, searchRam) => `Unos ${ram} mientras prepara y unos ${searchRam} al buscar`,
+  modelDisk: 'Disco',
+  modelDiskText: (size) => `Unos ${size}, contando la descarga`,
+  modelFree: (size) => `Este equipo tiene ${size} libres ahora`,
+  modelShortMemory: (needs, has) => `Falta memoria: necesita unos ${needs} y hay ${has} libres. El equipo puede ir lento mientras prepara.`,
+  modelShortDisk: (needs, has) => `Falta espacio en el disco: necesita unos ${needs} y hay ${has} libres.`,
+  modelAskNote: 'Todo se hace en este equipo. Puede cambiar de modelo cuando quiera; habrá que preparar los documentos otra vez.',
+  modelKeepLight: 'Seguir con el ligero',
+  modelKeepPrecise: 'Seguir con el más preciso',
+  modelDownload: 'Descargar y cambiar',
+  modelChange: 'Cambiar',
+  modelGoBack: 'Volver',
   // VFS-53: «Relacionados».
   relatedButton: 'Relacionados',
   relatedOpen: 'Ver relacionados',

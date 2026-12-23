@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use crate::graphics::{self, Graphics};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 use vfs_content::ai_scope::{AiScope, ScopeState};
@@ -35,14 +36,16 @@ const BATCH_TIMEOUT: Duration = Duration::from_secs(300);
 /// estimate for the slow target PC (D16), for the range the confirmation shows.
 const MS_PER_CHUNK_FAST: u64 = 90;
 const MS_PER_CHUNK_SLOW: u64 = 230;
-/// The same for the more precise model on a graphics card (147 ms measured on an M1 Pro). Over 3×
-/// as long, it is given up (VFS-69 R4).
-const MS_PER_CHUNK_GRAPHICS: u64 = 150;
+/// The same for the more precise model on a graphics card (116 ms measured on an M1 Pro; others
+/// unknown). Over 3× as long as the slow one, it is given up (VFS-69 R4).
+const MS_PER_CHUNK_GRAPHICS: (u64, u64) = (120, 150);
 /// Memory the worker needs while embedding (87–94 MB measured at two threads, VFS-61 R3).
 const WORKER_RAM_BYTES: u64 = 100 * 1024 * 1024;
 /// Memory the query model needs while «Documentos» or a chat is in use (53–59 MB measured,
 /// VFS-61 R3), released after [`IDLE_RELEASE`] without a search.
 const SEARCH_RAM_BYTES: u64 = 60 * 1024 * 1024;
+/// Both for the more precise model (450 and 145 MB measured, VFS-69).
+const PRECISE_RAM_BYTES: (u64, u64) = (460 * 1024 * 1024, 150 * 1024 * 1024);
 
 /// The app's HTTP client for the download (the reqwest already in the binary), built on the
 /// first request: a blocking client starts a thread, which must not exist while search by
@@ -107,7 +110,7 @@ impl MeaningRuns {
                 downloads: install::downloads(&model, &base, &pubkey),
                 trial: model
                     .graphics
-                    .then_some(Duration::from_millis(3 * MS_PER_CHUNK_GRAPHICS)),
+                    .then_some(Duration::from_millis(3 * MS_PER_CHUNK_GRAPHICS.1)),
                 worker: WorkerConfig {
                     program: model_dir.join(install::worker_file()),
                     args: Vec::new(),
@@ -261,28 +264,55 @@ pub struct MeaningOffer {
     /// Memory while searching, and the minutes without a search after which it is released.
     pub search_ram_bytes: u64,
     pub idle_minutes: u64,
+    /// Whether searches use this model already, so there is nothing to prepare (VFS-69 R6).
+    pub ready: bool,
+    /// What the prepared documents take on disk, and what this computer has free (VFS-69 R3).
+    pub disk_bytes: u64,
+    pub free_disk_bytes: Option<u64>,
+    pub free_ram_bytes: Option<u64>,
 }
 
-/// The offer for an archive of `chunks` chunks and a download of `download_bytes`.
-pub fn offer_for(chunks: u64, download_bytes: u64) -> MeaningOffer {
+/// The offer of `model` for an archive of `chunks` chunks and a download of `download_bytes`.
+pub fn offer_for(model: &ModelId, chunks: u64, download_bytes: u64) -> MeaningOffer {
+    let (fast, slow) = if model.graphics {
+        MS_PER_CHUNK_GRAPHICS
+    } else {
+        (MS_PER_CHUNK_FAST, MS_PER_CHUNK_SLOW)
+    };
+    let (ram_bytes, search_ram_bytes) = if model.graphics {
+        PRECISE_RAM_BYTES
+    } else {
+        (WORKER_RAM_BYTES, SEARCH_RAM_BYTES)
+    };
     MeaningOffer {
         download_bytes,
         folders_chosen: false,
         documents: 0,
         total_documents: 0,
         chunks,
-        seconds_fast: chunks * MS_PER_CHUNK_FAST / 1000,
-        seconds_slow: chunks * MS_PER_CHUNK_SLOW / 1000,
-        ram_bytes: WORKER_RAM_BYTES,
-        search_ram_bytes: SEARCH_RAM_BYTES,
+        seconds_fast: chunks * fast / 1000,
+        seconds_slow: chunks * slow / 1000,
+        ram_bytes,
+        search_ram_bytes,
         idle_minutes: IDLE_RELEASE.as_secs() / 60,
+        ready: false,
+        // A byte per dimension, and an eighth more for the tables around them (measured on
+        // 334,000 chunks of the light model).
+        disk_bytes: chunks * model.dim as u64 * 9 / 8,
+        free_disk_bytes: None,
+        free_ram_bytes: None,
     }
 }
 
 /// The offer for the documents the AI may read, which are the ones the service embeds
 /// (VFS-55 R5a, VFS-63 R1).
-pub fn offer(index_db: &Path, download_bytes: u64) -> Result<MeaningOffer, ApiError> {
-    let scope = match ScopeState::load(index_db.parent().unwrap_or(Path::new(""))) {
+pub fn offer(
+    index_db: &Path,
+    model: &ModelId,
+    download_bytes: u64,
+) -> Result<MeaningOffer, ApiError> {
+    let data_dir = index_db.parent().unwrap_or(Path::new(""));
+    let scope = match ScopeState::load(data_dir) {
         ScopeState::Chosen(s) => s,
         _ => AiScope::default(),
     };
@@ -292,7 +322,9 @@ pub fn offer(index_db: &Path, download_bytes: u64) -> Result<MeaningOffer, ApiEr
         folders_chosen: scope.chooses_any(),
         documents,
         total_documents,
-        ..offer_for(chunks, download_bytes)
+        free_disk_bytes: vfs_core::probes::free_space(data_dir),
+        free_ram_bytes: vfs_core::probes::free_memory(),
+        ..offer_for(model, chunks, download_bytes)
     })
 }
 
@@ -301,22 +333,65 @@ pub fn meaning_status(runs: State<'_, MeaningRuns>) -> Result<Status, ApiError> 
     Ok(runs.service().ok_or_else(unavailable)?.status())
 }
 
-/// The numbers of the confirmation (R1a).
+/// The model the documents are prepared with.
+pub fn chosen(data_dir: &Path) -> &'static ModelId {
+    let name = service::load_settings(data_dir).model;
+    let named = MODELS.iter().find(|m| name.as_deref() == Some(m.name));
+    named.unwrap_or(&LOCAL_MODEL)
+}
+
+/// The model called `name`, which the graphics card must serve if it needs one (VFS-69 R2).
+fn model_named(name: &str) -> Result<&'static ModelId, ApiError> {
+    MODELS
+        .iter()
+        .find(|m| m.name == name && (!m.graphics || graphics::detect() == Graphics::Usable))
+        .ok_or_else(unavailable)
+}
+
+/// Whether «Más preciso» can be offered here, asked when «Avanzado» opens (VFS-69 R2, R8).
+#[tauri::command(async)]
+pub fn meaning_graphics() -> Graphics {
+    graphics::detect()
+}
+
+/// The model to prepare the documents with, after its question (VFS-69 R1, R3, R6).
+#[tauri::command(async)]
+pub fn meaning_set_model(runs: State<'_, MeaningRuns>, model: String) -> Result<Status, ApiError> {
+    let s = runs.service().ok_or_else(unavailable)?;
+    let model = model_named(&model)?;
+    if !s.status().settings.enabled {
+        return Err(unavailable());
+    }
+    s.set_model(model.name);
+    Ok(s.status())
+}
+
+/// The numbers of the confirmation (R1a), for `model`, or the one chosen (VFS-69 R3).
 #[tauri::command(async)]
 pub fn meaning_offer<R: Runtime>(
     app: AppHandle<R>,
     runs: State<'_, MeaningRuns>,
+    model: Option<String>,
 ) -> Result<MeaningOffer, ApiError> {
+    let service = runs.service().ok_or_else(unavailable)?;
     let db = runs.index_db().ok_or_else(unavailable)?;
+    let data_dir = db.parent().unwrap_or(Path::new(""));
+    let model = match model {
+        Some(name) => model_named(&name)?,
+        None => chosen(data_dir),
+    };
     let version = app.package_info().version.to_string();
-    let downloads = install::downloads(&LOCAL_MODEL, &format!("{RELEASES}/v{version}/"), "");
-    let model_dir = service::model_dir(db.parent().unwrap_or(Path::new("")), &LOCAL_MODEL);
+    let downloads = install::downloads(model, &format!("{RELEASES}/v{version}/"), "");
+    let model_dir = service::model_dir(data_dir, model);
     let left = if install::installed(&model_dir, &downloads) {
         0
     } else {
         install::download_bytes(&downloads)
     };
-    offer(&db, left)
+    Ok(MeaningOffer {
+        ready: service.serves(model.name),
+        ..offer(&db, model, left)?
+    })
 }
 
 /// «Búsqueda por significado» (R1): on, after the confirmation, downloads and embeds; off,
@@ -389,6 +464,7 @@ pub fn related_documents(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vfs_semantic::PRECISE_MODEL;
 
     /// VFS-29 AC-1 (R15): the download's HTTP client, and the thread it starts, exist only
     /// after the first request.
@@ -420,7 +496,7 @@ mod tests {
     /// search memory is released (R15).
     #[test]
     fn the_offer_scales_with_the_archive() {
-        let o = offer_for(540_000, 158_000_000);
+        let o = offer_for(&LOCAL_MODEL, 540_000, 158_000_000);
         assert_eq!(o.download_bytes, 158_000_000);
         assert!(o.seconds_fast < o.seconds_slow);
         // 540,000 chunks: between about 13 h and 35 h (D16, D18).
@@ -429,6 +505,18 @@ mod tests {
         // The memory while searching (VFS-61 AC-4) and when it is released (VFS-29 R15).
         assert!(0 < o.search_ram_bytes && o.search_ram_bytes < o.ram_bytes);
         assert_eq!(o.idle_minutes, IDLE_RELEASE.as_secs() / 60);
-        assert_eq!(offer_for(0, 1).seconds_slow, 0);
+        assert_eq!(offer_for(&LOCAL_MODEL, 0, 1).seconds_slow, 0);
+    }
+
+    /// VFS-69 AC-3 (R3): the more precise model's offer has its own figures: more memory, and
+    /// twice the disk.
+    #[test]
+    fn the_precise_model_has_its_own_figures() {
+        let light = offer_for(&LOCAL_MODEL, 334_000, 0);
+        let precise = offer_for(&PRECISE_MODEL, 334_000, 0);
+        assert_eq!(precise.disk_bytes, 2 * light.disk_bytes);
+        assert!((280_000_000..300_000_000).contains(&precise.disk_bytes));
+        assert!(precise.ram_bytes > 4 * light.ram_bytes);
+        assert!((10 * 3600..12 * 3600).contains(&precise.seconds_fast));
     }
 }

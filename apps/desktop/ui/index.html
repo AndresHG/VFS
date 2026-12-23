@@ -510,6 +510,18 @@
             </div>
           </section>
         </section>
+        <!-- VFS-69 R1, R2, R4: last, so that only who looks for it finds it. -->
+        <section id="model-section" class="setting" role="radiogroup" aria-labelledby="model-title">
+          <h3 id="model-title" data-s="modelTitle"></h3>
+          <label class="model-opt"><input type="radio" name="meaning-model" id="model-light" disabled aria-describedby="model-light-text">
+            <span data-s="modelLight"></span></label>
+          <p id="model-light-text" class="bookmarks-intro model-text" data-s="modelLightText"></p>
+          <label class="model-opt"><input type="radio" name="meaning-model" id="model-precise" disabled aria-describedby="model-precise-text model-why">
+            <span data-s="modelPrecise"></span></label>
+          <p id="model-precise-text" class="bookmarks-intro model-text" data-s="modelPreciseText"></p>
+          <p id="model-why" class="model-text" hidden></p>
+          <p id="model-status" class="bookmarks-status" role="status" hidden></p>
+        </section>
       </div>
       <!-- VFS-45 R5, R6: the version, the update state and the credits; the license name and
            «Ver en GitHub» open fixed project pages (LICENSE.md, the repository). -->
@@ -646,11 +658,11 @@
     </form>
   </dialog>
 
-  <dialog id="confirm-meaning" class="confirm" aria-labelledby="confirm-meaning-title" aria-describedby="confirm-meaning-desc">
+  <dialog id="confirm-meaning" class="confirm confirm-facts" aria-labelledby="confirm-meaning-title" aria-describedby="confirm-meaning-desc">
     <h2 id="confirm-meaning-title" data-s="meaningConfirmTitle"></h2>
     <!-- VFS-63 R1, R2: what it will prepare and what that takes; the folder choice opens over
          it and its numbers follow. With no folder chosen there is nothing to turn on yet. -->
-    <div id="confirm-meaning-desc" role="group" aria-labelledby="confirm-meaning-title" tabindex="0">
+    <div id="confirm-meaning-desc" class="confirm-scroll" role="group" aria-labelledby="confirm-meaning-title" tabindex="0">
       <p id="meaning-offer-lead"></p>
       <dl id="meaning-offer-facts" class="offer-facts"></dl>
       <p id="meaning-offer-note" class="offer-note"></p>
@@ -659,6 +671,21 @@
       <button id="meaning-offer-choose" class="btn" type="button"></button>
       <button class="btn" value="cancel" autofocus data-s="cancel"></button>
       <button id="meaning-offer-yes" class="btn btn-primary" value="enable"></button>
+    </form>
+  </dialog>
+
+  <!-- VFS-69 R3, R6: what changing the model takes, beside what this computer has. -->
+  <dialog id="confirm-model" class="confirm confirm-facts" aria-labelledby="confirm-model-title" aria-describedby="confirm-model-desc">
+    <h2 id="confirm-model-title"></h2>
+    <div id="confirm-model-desc" class="confirm-scroll" role="group" aria-labelledby="confirm-model-title" tabindex="0">
+      <p id="model-ask-lead"></p>
+      <dl id="model-ask-facts" class="offer-facts"></dl>
+      <p id="model-ask-short" class="model-short" hidden></p>
+      <p id="model-ask-note" class="offer-note"></p>
+    </div>
+    <form method="dialog" class="confirm-actions">
+      <button id="model-ask-no" class="btn btn-primary" value="cancel" autofocus></button>
+      <button id="model-ask-yes" class="btn" value="change"></button>
     </form>
   </dialog>
 
