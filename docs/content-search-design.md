@@ -81,7 +81,8 @@ search: name/path pass as today, plus a content pass; results merged
 - Extraction for a root starts only when its name scan is finished (`status = ready`), so
   the user can search by name first, and it yields to the name indexer whenever directories
   are pending.
-- A file that failed is not retried until its size or mtime changes.
+- A file that failed is not retried until its size or mtime changes, except that one that timed
+  out or whose worker died gets one more try on a later run.
 - Duplicate documents are common in personal archives. Before extracting, look for an
   already-indexed file with the same size and a matching content hash, and reuse its text.
   Hashing reads the file, so it only pays when the same size appears more than once.
@@ -129,8 +130,8 @@ search: name/path pass as today, plus a content pass; results merged
   any state changes. It exits as soon as its stdin closes. On Windows it runs in a Job
   Object with kill-on-close and a committed-memory limit of the heap cap plus 128 MB.
 - A run stops, leaving unprocessed files as they were, when the worker cannot start, when
-  `content.db` cannot be written, or after 5 crashes in a row; timeouts and memory aborts
-  are the document's own failures. Documents of an offline root are passed over and keep
+  `content.db` cannot be written, or after 5 crashes in a row, not counting a retry's; timeouts
+  and memory aborts are the document's own failures. Documents of an offline root are passed over and keep
   their state.
 - Size: `vfs-extract` built with the `extract` profile (`opt-level = "s"`, fat LTO, one
   codegen unit) is 22.3 MB, 6.6 MB xz-compressed **[measured, macOS arm64]** (VFS-2 D16).
