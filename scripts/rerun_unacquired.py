@@ -17,12 +17,13 @@ import subprocess
 import sys
 
 MAX_ATTEMPTS = 3
+PASSED = ("success", "skipped")
 NOT_ACQUIRED = "was not acquired by Runner"
 
 
 def decide(run, jobs, messages, newest_id):
     """(run it again?, why). `messages`: the annotations of each job that did not pass, by job id."""
-    missed = [j for j in jobs if j["conclusion"] not in ("success", "skipped")]
+    missed = [j for j in jobs if j["conclusion"] not in PASSED]
     if not missed:
         return False, "every job passed"
     for job in missed:
@@ -50,7 +51,7 @@ def main(argv):
     messages = {
         j["id"]: [a["message"] for a in json.loads(gh(f"{repo}/check-runs/{j['id']}/annotations"))]
         for j in jobs
-        if j["conclusion"] not in ("success", "skipped")
+        if j["conclusion"] not in PASSED
     }
     newest = json.loads(gh("--method", "GET", f"{repo}/actions/workflows/{run['workflow_id']}/runs",
                            "-f", f"branch={run['head_branch']}", "-f", "per_page=1"))
