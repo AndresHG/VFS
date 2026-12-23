@@ -4,7 +4,7 @@
 ## Test plan
 - [ ] The commands in root `CLAUDE.md` § Build and test pass locally for the change
 - [ ] Tests cite the `VFS-<n> AC-<m>` ids they prove
-- [ ] pr-critic recorded `pass` for HEAD
+- [ ] pr-critic recorded `pass` for HEAD, and ui-critic when `apps/desktop/ui` changed
 
 ## Lessons
 <!-- One line per user correction, wrong assumption that cost time, or miss a control could

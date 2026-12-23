@@ -25,7 +25,8 @@ Verdicts:
   - `gh pr merge` (CI green or unreadable), `gh api …/pulls/N/merge`,
     `gh secret set|delete`, `gh workflow run|enable|disable`         -> "ask"
   - `gh pr create` without a pr-critic `pass`/`waived` verdict for
-    HEAD (scripts/pr_critic_verdict.py)                              -> "deny"
+    HEAD, and a ui-critic one when the UI changed
+    (scripts/pr_critic_verdict.py)                                   -> "deny"
 
 Before matching, the command is: stripped of heredoc bodies (data, unless
 the command outside bodies, or one of its substitutions, names a shell,
@@ -337,7 +338,7 @@ def _check_stash(args):
 
 
 def _pr_critic_gate(cwd):
-    """Deny `gh pr create` until the pr-critic passed the current HEAD."""
+    """Deny `gh pr create` until the critics the branch needs passed the current HEAD."""
     try:
         import importlib.util
         root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))

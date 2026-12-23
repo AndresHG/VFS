@@ -62,11 +62,11 @@ from; they are stack-agnostic.
   algorithms) needs a stated reason in the PR, normally a measurement on the target; a new
   dependency is an established one, not a little-adopted single-author package (owner's
   standing instruction: reuse our code and the state of the art, never reinvent).
-- **R14. A UI change keeps the layout check green and looked at.** A new screen, panel,
-  dialog, tab or state joins `SCREENS` in `apps/desktop/ui-dev/lint.test.mjs`; the writer runs
-  it with `VFS_UI_SHOTS=<folder>`, reads the PNGs of the screens it touched at the minimum
-  window with large text, and says so in the PR. A layout defect the owner finds that the
-  check missed gets a fixture case there (0.6.1 feedback: margins and overflowing fields).
+- **R14. A UI change keeps the layout check green and covers what it adds.** A new screen,
+  panel, dialog, tab or state joins `SCREENS` in `apps/desktop/ui-dev/lint.test.mjs`. How it
+  looks is the ui-critic's to judge, from pictures (VFS-62). A visual defect the owner finds gets
+  a rule with a fixture in `ui-dev/lint.mjs`, or a line in `.claude/agents/ui-critic.md` when no
+  rule can measure it (0.6.1 feedback: margins, cut names, a focus ring over the filters).
 
 ## Worth flagging — not blocking
 

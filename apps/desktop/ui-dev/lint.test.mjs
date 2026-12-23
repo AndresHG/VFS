@@ -1,12 +1,12 @@
-// The layout check (lint.mjs) over every main screen of the app, at a common laptop window and
-// at the minimum window, at normal and large text (0.6.1 feedback: margins and fields that ran
+// The layout check (lint.mjs) over every main screen of the app, at the default, a common laptop
+// and the minimum window, at normal and large text, light and dark (0.6.1 feedback: margins and fields that ran
 // past their box shipped in each UI change). A new screen, panel, dialog or tab joins SCREENS.
 // With VFS_UI_SHOTS=<folder>, each screen is also saved as a PNG there, to look at by eye.
 // Run: node --test apps/desktop/ui-dev/lint.test.mjs   (needs Google Chrome or Chromium)
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { startBrowser } from './browser.mjs';
@@ -37,7 +37,14 @@ test('the layout check finds each defect', async () => {
       <div id="pill" style="background: black; color: white; display: inline-block">pill</div>
       <div id="field"><input style="padding: 0; border: 1px solid black"></div>
       <div id="cover" style="position: relative; height: 40px"><button>One</button><button style="position: absolute; left: 4px; top: 0; z-index: 5">Two</button></div>
-      <div id="overlay" style="position: relative; height: 40px"><button>Under</button><div data-overlay style="position: absolute; inset: 0; z-index: 2"><button>Over</button></div></div>\`;
+      <div id="overlay" style="position: relative; height: 40px"><button>Under</button><div data-overlay style="position: absolute; inset: 0; z-index: 2"><button>Over</button></div></div>
+      <div id="room" style="display: flex; width: 300px"><span style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">a chat title far longer than its row can ever show</span><button style="opacity: 0; width: 80px">Hidden</button></div>
+      <div id="full" style="display: flex; width: 300px"><span style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">a chat title far longer than its row can ever show</span><button style="width: 80px">Shown</button></div>
+      <div style="padding: 1px"><div id="square" style="width: 200px; background: silver"><div style="border-radius: 16px; background: black; color: white; padding: 8px 16px">Bubble</div></div></div>
+      <div style="padding: 1px"><div id="stick" style="width: 200px; border-radius: 16px; background: silver"><div style="background: black; color: white; padding: 8px 16px">Footer</div></div></div>
+      <div style="padding: 1px"><div id="concentric" style="width: 200px; border-radius: 16px; background: silver"><div style="border-radius: 16px; background: black; color: white; padding: 8px 16px">Same</div></div></div>
+      <div id="ring" style="padding: 8px"><input style="display: block; padding: 0 8px; outline: 3px solid blue; outline-offset: 2px"><button style="display: block; margin-top: 1px">Filter</button></div>
+      <div id="apart" style="padding: 8px"><input style="display: block; padding: 0 8px; outline: 3px solid blue; outline-offset: 2px"><button style="display: block; margin-top: 12px">Filter</button></div>\`;
     document.body.append(f);
   })()`);
   const rules = async (id) => [...new Set((await lint(page, `#${id}`)).map((l) => l.split(':')[0]))];
@@ -51,6 +58,14 @@ test('the layout check finds each defect', async () => {
   assert.deepEqual(await rules('field'), ['edge'], 'a field with no padding');
   assert.deepEqual(await rules('cover'), ['overlap'], 'a raised control still overlaps');
   assert.deepEqual(await rules('overlay'), [], 'a panel laid over on purpose');
+  /** VFS-62 AC-1: each defect the owner had to point out, and its sound twin. */
+  assert.deepEqual(await rules('room'), ['room'], 'text cut beside an invisible button');
+  assert.deepEqual(await rules('full'), [], 'the button beside it can be seen');
+  assert.deepEqual(await rules('square'), ['corner'], 'a square behind a round bubble');
+  assert.deepEqual(await rules('stick'), ['corner'], 'a square footer past a round card');
+  assert.deepEqual(await rules('concentric'), []);
+  assert.deepEqual(await rules('ring'), ['ring'], 'a focus ring over the control below');
+  assert.deepEqual(await rules('apart'), []);
 });
 
 /** Each screen: opens itself from a fresh load on Buscador, calling `check()` once per view. */
@@ -97,36 +112,40 @@ const SCREENS = {
   },
 };
 
-const VIEWPORTS = [
-  { name: '1366x688', width: 1366, height: 688 },
-  { name: 'minimum window', width: 720, height: 480 },
+/** VFS-62 AC-2: the window the app opens in (tauri.conf.json), one maximised on a wide screen
+ *  and the minimum window; the themes alternate so that both are looked at in no more time. */
+const VIEWS = [
+  { name: 'default window', width: 1100, height: 720, text: 'normal text', theme: 'light' },
+  { name: '1920x1040', width: 1920, height: 1040, text: 'large text', theme: 'dark' },
+  { name: 'minimum window', width: 720, height: 480, text: 'normal text', theme: 'dark' },
+  { name: 'minimum window', width: 720, height: 480, text: 'large text', theme: 'light' },
 ];
-const TEXT = [{ name: 'normal text', root: '100%' }, { name: 'large text', root: '125%' }];
+const TEXT = { 'normal text': '100%', 'large text': '125%' };
 
-for (const viewport of VIEWPORTS) {
-  for (const text of TEXT) {
-    test(`no layout defects at ${viewport.name}, ${text.name}`, async () => {
-      await page.send('Emulation.setDeviceMetricsOverride', { width: viewport.width, height: viewport.height, deviceScaleFactor: 1, mobile: false });
-      const found = [];
-      for (const [screen, open] of Object.entries(SCREENS)) {
-        // `ai=partial`: Chat ready, with an answer that keeps its text and lists the closest documents.
-        await page.load('&ai=partial&bookmarks&content=on');
-        await steady(page);
-        await evaluate(`document.documentElement.style.fontSize = '${text.root}'`);
-        // The app reopens on the tab it closed on (VFS-49 R1): start every screen on Buscador.
-        await evaluate(`document.getElementById('view-search').click()`);
-        await open(async (view) => {
-          await evaluate(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))`);
-          const where = [screen, view, viewport.name, text.name].filter(Boolean).join(', ');
-          for (const line of await lint(page)) found.push(`${line} [${where}]`);
-          if (process.env.VFS_UI_SHOTS) {
-            mkdirSync(process.env.VFS_UI_SHOTS, { recursive: true });
-            const { data } = await page.send('Page.captureScreenshot', { format: 'png' });
-            writeFileSync(join(process.env.VFS_UI_SHOTS, `${where.replace(/[^\p{L}\d]+/gu, '-')}.png`), Buffer.from(data, 'base64'));
-          }
-        });
-      }
-      assert.deepEqual(found, []);
-    });
-  }
+for (const view of VIEWS) {
+  test(`no layout defects at ${view.name}, ${view.text}`, async () => {
+    await page.send('Emulation.setDeviceMetricsOverride', { width: view.width, height: view.height, deviceScaleFactor: 1, mobile: false });
+    const found = [];
+    for (const [screen, open] of Object.entries(SCREENS)) {
+      // `ai=partial`: Chat ready, with an answer that keeps its text and lists the closest documents.
+      await page.load('&ai=partial&bookmarks&content=on&still');
+      // The last things to arrive: the tabs, and the line on reading documents (it follows the folders).
+      await until(`!document.getElementById('views').hidden && !document.getElementById('content-line').hidden`, 'the page, complete');
+      await steady(page, view.theme);
+      await evaluate(`document.documentElement.style.fontSize = '${TEXT[view.text]}'`);
+      // The app reopens on the tab it closed on (VFS-49 R1): start every screen on Buscador.
+      await evaluate(`document.getElementById('view-search').click()`);
+      await open(async (state) => {
+        await evaluate(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))`);
+        const where = [screen, state, view.name, view.text, view.theme].filter(Boolean).join(', ');
+        if (process.env.VFS_UI_SHOTS) {
+          mkdirSync(process.env.VFS_UI_SHOTS, { recursive: true });
+          await page.shot(join(process.env.VFS_UI_SHOTS, `${where.replace(/[^\p{L}\d]+/gu, '-')}.png`));
+        }
+        // After the picture: the check moves the focus around.
+        for (const line of await lint(page)) found.push(`${line} [${where}]`);
+      });
+    }
+    assert.deepEqual(found, []);
+  });
 }

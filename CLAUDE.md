@@ -59,7 +59,7 @@ Rust is not on agents' `PATH`: prefix cargo commands with `source "$HOME/.cargo/
   force-pushes and deletion of `main`, and merges only by squash once both `test (…)` CI
   jobs pass on a branch up to date with `main`.
 - `guard-git-danger.py` asks before pushes to `main` and PR merges, and denies force-pushes to
-  `main`, `claude/*` pushes, bare stash, `gh pr create` without a critic verdict for HEAD, and
+  `main`, `claude/*` pushes, bare stash, `gh pr create` without the critics' verdicts for HEAD, and
   `gh pr merge` with `--auto` or before both CI test jobs pass.
 
 ## Plan before coding: spec first
@@ -92,6 +92,8 @@ Rust is not on agents' `PATH`: prefix cargo commands with `source "$HOME/.cargo/
   base branch, never the conversation. It records a verdict for HEAD; a new commit needs a new
   verdict. Docs-only changes skip it, except agent-steering files (`CLAUDE.md`, `SKILL.md`,
   `.claude/`).
+- A change to `apps/desktop/ui` also needs the `ui-critic`, which judges pictures of the screens:
+  brief it with the user story, the base and the screens touched (VFS-62).
 - The rubric is `.claude/review-rubric.md`. When the user corrects a PR for something it
   misses, add one line there in the same PR.
 - Only when the user explicitly skips review: `python3 scripts/pr_critic_verdict.py record
