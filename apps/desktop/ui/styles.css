@@ -1242,7 +1242,7 @@ dialog h2 { margin: 0; font-size: var(--t-title); }
 #settings .toggle input:checked { background: var(--accent); }
 #settings .toggle input:checked::before { translate: 1.25rem 0; }
 /* A switch that cannot be used does not look like one that is off. */
-#settings .toggle input:disabled { opacity: 0.45; cursor: default; }
+#settings .toggle input:disabled { opacity: 0.55; cursor: default; }
 /* «Acerca de» (VFS-45 R5). */
 .about-head { display: grid; justify-items: center; gap: var(--s1); text-align: center; padding-block-start: var(--s2); }
 .about-logo { width: 4rem; height: 4rem; }

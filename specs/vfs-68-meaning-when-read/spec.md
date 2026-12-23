@@ -3,7 +3,10 @@
 - **Status**: approved
 - **Size**: M
 - **Links**: VFS-29 (R6, R10, D20; replaces "the whole archive" as the condition), VFS-50,
-  VFS-55 (R5a), VFS-63 (R5), VFS-65
+  VFS-55 (R5a), VFS-65
+- **Supersedes** (implemented specs are not edited; this is the record): the counts of documents
+  left in VFS-63 R5 and AC-5; and the name «Todos sus documentos» of VFS-49 R6, which VFS-64
+  changed without saying so
 
 ## Problem
 
@@ -23,7 +26,8 @@ the chosen folders could be the last ones read.
   documents of the chosen folders are added later while the set keeps serving (VFS-29 D20).
 - R4. THE offer and the status line SHALL say that the chosen folders go first and that search
   by meaning can be used once they are read, without the archive-wide count, which says nothing
-  about that wait.
+  about that wait. Until the first document is read, the line says only that it waits for the text
+  of the documents.
 
 ## Acceptance scenarios
 

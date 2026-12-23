@@ -3,8 +3,8 @@
 - **Status**: implemented (PR pending)
 - **Size**: M (the Chat's setup page and its first check, and notices in Ajustes; no schema change)
 - **Links**: VFS-28 and VFS-49 (questions and the Chat), VFS-55 (folders the AI may read), VFS-63
-- **Supersedes**: the setup page of VFS-49 R12, the name of the default sources in VFS-49 R6, and
-  VFS-55 R1's error as the way to learn that no folder is chosen
+- **Supersedes**: the setup page of VFS-49 R12, and VFS-55 R1's error as the way to learn that
+  no folder is chosen
 
 ## Problem
 

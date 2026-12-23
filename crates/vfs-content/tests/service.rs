@@ -48,6 +48,8 @@ impl Probes for Quiet {
 struct Recorder {
     statuses: Mutex<Vec<Status>>,
     diag: Mutex<Vec<String>>,
+    /// The phase shown each time the chosen folders were reported read.
+    chosen_read: Mutex<Vec<Option<Phase>>>,
 }
 
 impl Events for Recorder {
@@ -56,6 +58,15 @@ impl Events for Recorder {
     }
     fn diag(&self, record: &str) {
         self.diag.lock().unwrap().push(record.to_string());
+    }
+    fn chosen_read(&self) {
+        let shown = self
+            .statuses
+            .lock()
+            .unwrap()
+            .last()
+            .map(|s| s.phase.clone());
+        self.chosen_read.lock().unwrap().push(shown);
     }
 }
 
@@ -164,6 +175,31 @@ fn off_by_default_creates_nothing() {
     assert!(!svc.status().settings.enabled);
     assert!(!store::exists(&s.db));
     assert!(!log.exists(), "no worker ran");
+}
+
+/// VFS-68 AC-1 (R2): the service passes on that the chosen folders are read, once and before
+/// the run finishes.
+#[test]
+fn the_chosen_folders_read_are_reported() {
+    let s = setup(2);
+    std::fs::create_dir_all(s.root.join("otras")).unwrap();
+    std::fs::write(s.root.join("otras/nota.txt"), "Otra nota.").unwrap();
+    // As the index names it: the temporary folder may be behind a link.
+    let root = PathBuf::from(&s.vfs.list_roots().unwrap()[0].path);
+    s.vfs.mark_dirty(std::slice::from_ref(&root)).unwrap();
+    s.vfs.scan_to_completion(&AtomicBool::new(false)).unwrap();
+    let scope = vfs_content::ai_scope::AiScope {
+        include: vec![root.join("cartas").to_string_lossy().into_owned()],
+        ..Default::default()
+    };
+    vfs_content::ai_scope::save(&s.data, &scope).unwrap();
+    let (svc, rec) = s.start(s.config(vec![]), IDLE);
+    svc.set_enabled(true);
+    let fin = wait_for(&svc, "finished", |st| st.phase == Phase::Finished);
+    assert_eq!(fin.done, 3, "{fin:?}");
+    let reported = rec.chosen_read.lock().unwrap();
+    assert_eq!(reported.len(), 1, "{reported:?}");
+    assert_ne!(reported[0], Some(Phase::Finished));
 }
 
 /// VFS-27 AC-8 (R8, R9): paused after some documents and restarted, the run stays paused
