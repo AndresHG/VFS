@@ -43,15 +43,22 @@ async function clickAt(x, y) {
   }
 }
 
+/** Opens Ajustes on «Avanzado», once the AI tabs are in: they come with the first answer about the
+ *  AI and push «Avanzado» down, from under a click aimed before. */
+async function openAdvanced() {
+  await press('open-settings');
+  await until(open('settings'), 'Ajustes');
+  await until(`document.getElementById('settings').getAnimations().every((a) => a.playState === 'finished')`, 'the fade-in');
+  await until(`!document.getElementById('stab-ai').hidden && !document.getElementById('stab-scope').hidden`, 'the AI tabs');
+  await press('stab-advanced');
+}
+
 /** VFS-56 AC-7 (R9, R11, R12): the switch starts off; «Conectar una aplicación…» says to turn it
  *  on, shows Claude Desktop's snippet (valid JSON naming the executable) and announces «Copiado»;
  *  Esc and a click outside close only the top dialog, and focus returns to its button. */
 test('the MCP card and its dialogs', async () => {
   await page.load();
-  await press('open-settings');
-  await until(open('settings'), 'Ajustes');
-  await until(`document.getElementById('settings').getAnimations().every((a) => a.playState === 'finished')`, 'the fade-in');
-  await press('stab-advanced');
+  await openAdvanced();
   assert.equal(await evaluate(`document.getElementById('mcp-on').checked`), false, 'off by default');
   assert.equal(await evaluate(`document.querySelector('#mcp-on + span').textContent`), S.mcpToggle);
 
@@ -97,10 +104,7 @@ test('the MCP card and its dialogs', async () => {
  *  Aplicaciones and shows no snippet and no «Copiar». */
 test('a translocated VFS asks to move to Aplicaciones', async () => {
   await page.load('&translocated');
-  await press('open-settings');
-  await until(open('settings'), 'Ajustes');
-  await until(`document.getElementById('settings').getAnimations().every((a) => a.playState === 'finished')`, 'the fade-in');
-  await press('stab-advanced');
+  await openAdvanced();
   await press('mcp-connect-open');
   await until(open('mcp-connect'), 'the connect dialog');
   await until(`!document.getElementById('mcp-translocated').hidden`, 'the move hint');
