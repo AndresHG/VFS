@@ -21,7 +21,9 @@ default, and nobody should end up with the heavy one without knowing its cost.
 - R2. IF the computer has no graphics card the model can use (none, an emulated one, or a system
   the runtime does not support), THEN «Más preciso» SHALL be disabled and say why.
 - R3. WHEN the user picks «Más preciso», THE app SHALL ask first, giving the download, the time
-  for the chosen folders, the memory and the disk space. Nothing is downloaded before the yes.
+  for the chosen folders, the memory and the disk space, beside what this computer has: whether
+  its graphics card serves, its memory and its free disk space. IF one of them falls short, THEN
+  the question SHALL say which. Nothing is downloaded before the yes.
 - R4. WHEN the model is downloaded, THE worker SHALL time a few of the user's texts on this
   computer before preparing any. IF the graphics path fails, or preparing would take over 3× the
   time confirmed, THEN the app SHALL keep the light model and say so.
@@ -45,6 +47,8 @@ default, and nobody should end up with the heavy one without knowing its cost.
   renderer counts as no card.
 - AC-3 (R3) Picking it shows the figures; closing the question leaves «Ligero» selected and
   downloads nothing.
+- AC-3b (R3) With less free memory or disk than it needs, the question names what is short and
+  gives both figures.
 - AC-4 (R4) A worker that fails its trial, or is too slow, leaves the light set in use and a
   message.
 - AC-5 (R5) Half way through, a search embeds its query with the old set's model and returns
@@ -70,7 +74,7 @@ Unknown: any speed with a real graphics card on Windows. R4 measures it on each 
 
 - Choosing it automatically, or recommending it when a fast card is found.
 - Running it on the processor alone; Intel Macs; Windows on ARM.
-- Other models, or a list of models.
+- A third model: a list with more is on the roadmap (D6).
 
 ## Pre-mortem
 
@@ -93,10 +97,12 @@ Unknown: any speed with a real graphics card on Windows. R4 measures it on each 
 | D3 | Without a graphics card | Disabled, with the reason: 6–11× the processor time means days | owner | 2026-12-23 |
 | D4 | Vector size | 768: 256 loses 5 of the 18 Spanish hits it gains | agent | 2026-12-23 |
 | D5 | Graphics runtime | ONNX Runtime's WebGPU: one path for both systems, proven on both; DirectML is Windows only | agent | 2026-12-23 |
+| D6 | More models to choose from | Two now; more, in a list, in a later version (`docs/roadmap.md`). The owner left the timing open | agent | 2026-12-23 |
+| D7 | Shape of the code | One table of models (files, prefixes, vector size, needs) that the worker, the download and Ajustes read, so another model is one more row | agent | 2026-12-23 |
 
 ## Delivery
 
-1. The model becomes a choice in `vfs-semantic`; each vector set is searched with its own model.
+1. The model becomes a choice in `vfs-semantic`, from one table (D7); each vector set is searched with its own model.
 2. The compact BPE vocabulary (AC-7).
 3. The graphics worker, its trial, and its release asset.
 4. The option in Ajustes.
