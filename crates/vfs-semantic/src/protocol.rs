@@ -13,7 +13,7 @@ pub struct Hello {
     pub version: String,
     /// Dimension of the vectors the model returns.
     pub dim: usize,
-    /// Whether the worker runs in the OS background band (as the extraction worker reports it).
+    /// Whether the worker runs below the programs in use, as the OS reports it (VFS-67).
     pub background: bool,
 }
 

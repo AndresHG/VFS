@@ -127,3 +127,28 @@ fn a_worker_over_its_memory_cap_is_killed() {
     assert!(matches!(err, EmbedError::Failed(_)), "{err:?}");
     assert!(!w.is_running());
 }
+
+/// VFS-67 AC-1: unless asked for the foreground, the worker reports from the OS that it runs
+/// below the programs in use, and on macOS outside the band that keeps it off the fast cores.
+#[test]
+fn the_background_worker_runs_at_low_priority() {
+    use std::io::BufRead;
+    let hello = |args: &[&str]| {
+        let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_vfs-embed"))
+            .args(["--model-dir", "no-model-needed", "--test-hook=fake:8"])
+            .args(args)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut line = String::new();
+        std::io::BufReader::new(child.stdout.take().unwrap())
+            .read_line(&mut line)
+            .unwrap();
+        drop(child.stdin.take());
+        child.wait().unwrap();
+        serde_json::from_str::<vfs_semantic::protocol::Hello>(&line).unwrap()
+    };
+    assert!(hello(&[]).background);
+    assert!(!hello(&["--foreground"]).background);
+}

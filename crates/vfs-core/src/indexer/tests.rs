@@ -639,10 +639,16 @@ fn incremental_work_lists_in_background_and_commits_outside() {
         }
     }
     assert!(!background);
-    assert!(
-        calls.iter().filter(|c| *c == "commit").count() >= 3,
-        "{calls:?}"
-    );
+    // VFS-66 AC-1: the three listings come first, then one commit writes them.
+    let last_listing = calls.iter().rposition(|c| c == "bg_end").unwrap();
+    let writes = |c: &[String]| c.iter().filter(|c| *c == "commit").count();
+    assert_eq!(writes(&calls[..last_listing]), 0, "{calls:?}");
+    let folders = writes(&calls[last_listing..]);
+    fx.mark(&["A"]);
+    log.lock().unwrap().clear();
+    fx.run_with(&mut s);
+    let one = writes(&log.lock().unwrap());
+    assert_eq!(folders, one, "three folders cost the commits of one");
 
     fx.mark(&["A", "B", "C"]);
     log.lock().unwrap().clear();
@@ -3263,4 +3269,118 @@ fn idle_indexer_compacts_after_a_removal() {
         )
         .unwrap();
     assert_eq!(left, "0");
+}
+
+/// VFS-66 AC-2: a new tree with more folders than a group is written in far fewer commits than
+/// folders, and every folder and file is indexed.
+#[test]
+fn a_new_tree_is_written_in_groups() {
+    let mut fx = fixture(&["A"]);
+    fx.scan();
+    let folders = 3 * GROUP_DIRS;
+    for i in 0..folders {
+        let d = fx.tree.path().join("A/nuevo").join(format!("{i}"));
+        fs::create_dir_all(&d).unwrap();
+        fs::write(d.join("f.txt"), b"x").unwrap();
+    }
+    let log: Log = Arc::default();
+    fx.log_commits(&log);
+    fx.mark(&["A"]);
+    log.lock().unwrap().clear();
+    let mut s = recording_sched(&log, SchedConfig::default(), None);
+    let summary = fx.run_with(&mut s);
+    assert_eq!(s.mode, Mode::Incremental);
+    assert_eq!(summary.dirs_listed as usize, folders + 2);
+    assert_eq!(summary.files_added as usize, folders);
+    let commits = log
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|c| *c == "commit")
+        .count();
+    assert!(commits < 20, "{commits} commits");
+    let pending: i64 = fx
+        .conn
+        .query_row("SELECT count(*) FROM dirs WHERE scan_state <> 0", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(pending, 0);
+}
+
+/// VFS-66 AC-3: a pass told to stop writes the folders it has listed, in one commit, and leaves
+/// the others pending for the next one.
+#[test]
+fn a_stopped_pass_writes_what_it_listed() {
+    let dirs = ["A", "B", "C", "D"];
+    let mut fx = fixture(&dirs);
+    fx.scan();
+    for d in dirs {
+        fs::write(fx.tree.path().join(d).join("nuevo.txt"), b"x").unwrap();
+    }
+    fx.mark(&dirs);
+    let log: Log = Arc::default();
+    fx.log_commits(&log);
+    let mut s = recording_sched(&log, SchedConfig::default(), None);
+    let listings = || {
+        log.lock()
+            .unwrap()
+            .iter()
+            .filter(|c| *c == "bg_end")
+            .count()
+    };
+    let mut pass = Pass::default();
+    run(
+        &mut fx.conn,
+        &OsHistory,
+        &mut pass,
+        &mut Retries::new(),
+        &|| listings() >= 2,
+        false,
+        &mut s,
+        &mut |_: &Connection, _: &Pass, _: bool| {},
+    )
+    .unwrap();
+    assert_eq!((listings(), pass.summary.files_added), (2, 2));
+    let commits = log
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|c| *c == "commit")
+        .count();
+    assert_eq!(commits, 1);
+    let mut s = recording_sched(&Arc::default(), SchedConfig::default(), None);
+    let rest = fx.run_with(&mut s);
+    assert_eq!((rest.dirs_listed, rest.files_added), (2, 2));
+}
+
+/// VFS-66 AC-4: a group is written at its limit of folders, of entries or of time.
+#[test]
+fn a_group_closes_at_each_limit() {
+    let just_under = GROUP_AGE - Duration::from_millis(1);
+    assert!(!group_full(GROUP_DIRS - 1, GROUP_ENTRIES - 1, just_under));
+    assert!(group_full(GROUP_DIRS, 0, Duration::ZERO));
+    assert!(group_full(1, GROUP_ENTRIES, Duration::ZERO));
+    assert!(group_full(1, 0, GROUP_AGE));
+}
+
+/// VFS-66 AC-4: a folder with as many entries as a group holds is written before the next one
+/// is listed.
+#[test]
+fn a_large_folder_closes_its_group() {
+    let mut fx = fixture(&["A", "B"]);
+    fx.scan();
+    for d in ["A", "B"] {
+        for i in 0..GROUP_ENTRIES {
+            fs::write(fx.tree.path().join(d).join(format!("{i}")), b"").unwrap();
+        }
+    }
+    fx.mark(&["A", "B"]);
+    let log: Log = Arc::default();
+    fx.log_commits(&log);
+    let mut s = recording_sched(&log, SchedConfig::default(), None);
+    fx.run_with(&mut s);
+    let calls = log.lock().unwrap().clone();
+    let first = calls.iter().position(|c| c == "bg_end").unwrap();
+    assert_eq!(calls[first + 1], "commit", "{calls:?}");
 }

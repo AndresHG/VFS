@@ -1,6 +1,8 @@
 //! The embedding run against a real `content.db` and `vectors.db` (VFS-29 R5–R7, R10, D10),
 //! with an in-process fake embedder that records every text it is sent.
 
+mod old_store;
+
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
@@ -99,10 +101,10 @@ fn embed(db: &Path, e: &mut Fake) -> RunSummary {
 
 fn chunk_count(db: &Path) -> usize {
     let c = vfs_content::ChunkReader::open(db).unwrap();
-    c.doc_ids()
+    c.doc_stamps()
         .unwrap()
         .into_iter()
-        .map(|id| c.chunk_texts(id).unwrap().len())
+        .map(|(id, _)| c.chunk_texts(id).unwrap().len())
         .sum()
 }
 
@@ -117,7 +119,7 @@ fn copies_send_each_text_once() {
     let sum = embed(&a.db, &mut e);
     let distinct: HashSet<&String> = e.sent.iter().collect();
     assert_eq!(distinct.len(), e.sent.len(), "a text was sent twice");
-    assert_eq!(sum.texts as usize, e.sent.len());
+    assert_eq!(sum.pending as usize, e.sent.len());
     assert_eq!(chunk_count(&a.db), 2 * (e.sent.len() - 1) + 1);
     assert!(sum.complete);
     let s = Store::open(&a.db).unwrap();
@@ -426,4 +428,171 @@ fn embeds_only_what_the_ai_may_read() {
         "{sum:?}"
     );
     assert!(Store::open(&db).unwrap().locations().unwrap().is_empty());
+}
+
+/// VFS-65 AC-1 (R1): a run reads only the documents changed since they were last read, copies
+/// and removed documents included, and leaves the store as a run over the whole archive would.
+#[test]
+fn a_run_reads_only_changed_documents() {
+    let docs: Vec<String> = (0..6).map(|i| long_text(&format!("Doc {i}"), 2)).collect();
+    let refs: Vec<(i64, &str)> = (1..).zip(docs.iter().map(|t| t.as_str())).collect();
+    let a = Archive::new(&refs);
+    // Document 7 is a copy of document 1.
+    write_content(&a.db, &[(7, &docs[0])]);
+    assert_eq!(embed(&a.db, &mut Fake::new(model("m"))).docs_read, 7);
+    let sum = embed(&a.db, &mut Fake::new(model("m")));
+    assert_eq!((sum.docs_read, sum.pending), (0, 0));
+
+    let changed = docs[1].replacen("parte 1.", "parte uno.", 1);
+    write_content(&a.db, &[(1, "Otro texto."), (2, &changed)]);
+    vfs_content::testing::remove_doc(&a.db, 6).unwrap();
+    let mut e = Fake::new(model("m"));
+    let sum = embed(&a.db, &mut e);
+    assert_eq!((sum.docs_read, e.sent.len(), sum.docs_written), (2, 2, 2));
+    // One text of document 2 and both of document 6; the copy keeps those of document 1.
+    assert_eq!(sum.dropped, 3);
+
+    let whole = Archive::new(&[]);
+    for (id, t) in [(1, "Otro texto."), (2, &changed), (7, &docs[0])] {
+        write_content(&whole.db, &[(id, t)]);
+    }
+    write_content(&whole.db, &refs[2..5]);
+    embed(&whole.db, &mut Fake::new(model("m")));
+    let (s, w) = (Store::open(&a.db).unwrap(), Store::open(&whole.db).unwrap());
+    let set = |s: &Store| s.set_id(&model("m")).unwrap();
+    assert_eq!(s.locations().unwrap(), w.locations().unwrap());
+    assert_eq!(s.hashes(set(&s)).unwrap(), w.hashes(set(&w)).unwrap());
+    assert_eq!(s.doc_sigs(set(&s)).unwrap(), w.doc_sigs(set(&w)).unwrap());
+}
+
+/// VFS-65 AC-2 (R2): a run stopped after it read the changed documents, before it embedded
+/// them, leaves them for the next one, which does not read them again.
+#[test]
+fn a_run_cut_short_is_taken_up_whole() {
+    let a = Archive::new(&[(1, "Primer documento."), (2, "Segundo documento.")]);
+    embed(&a.db, &mut Fake::new(model("m")));
+    write_content(&a.db, &[(2, "Segundo documento, cambiado.")]);
+    let mut e = Fake::new(model("m"));
+    e.fail_after = Some(0);
+    let sum = embed(&a.db, &mut e);
+    assert!(sum.stopped && sum.docs_read == 1);
+    let mut e = Fake::new(model("m"));
+    let sum = embed(&a.db, &mut e);
+    assert_eq!((sum.docs_read, sum.dropped, sum.docs_written), (0, 1, 1));
+    assert_eq!(e.sent, ["Segundo documento, cambiado."]);
+}
+
+/// VFS-65 AC-3 (R3): a version-3 store keeps its vectors: a search before the first run reads
+/// them where they were, and that run reads every document once and embeds none.
+#[test]
+fn a_version_3_store_is_brought_up_to_date() {
+    let a = Archive::new(&[(1, "Primer documento."), (2, "Segundo documento.")]);
+    embed(&a.db, &mut Fake::new(model("m")));
+    let set = Store::open(&a.db).unwrap().set_id(&model("m")).unwrap();
+    let rows = Store::open(&a.db).unwrap().rows(set).unwrap();
+    drop(old_store::as_version_3(&a.db));
+    let old = Store::open_ro(&a.db).unwrap().unwrap();
+    assert_eq!(old.bit_rows(set).unwrap().0.len(), 2);
+    drop(old);
+    vfs_content::testing::remove_doc(&a.db, 1).unwrap();
+    let sum = embed(&a.db, &mut Fake::new(model("m")));
+    assert_eq!((sum.docs_read, sum.embedded, sum.dropped), (1, 0, 1));
+    let s = Store::open(&a.db).unwrap();
+    let kept = s.rows(set).unwrap();
+    assert!(kept.len() == 1 && rows.contains(&kept[0]));
+}
+
+/// VFS-65 AC-5 (R4): the pace is asked between groups of documents read; told to stop, the run
+/// keeps what it read, and the next one reads only the rest.
+#[test]
+fn reading_yields_between_groups() {
+    let docs: Vec<String> = (0..520).map(|i| format!("Nota {i}.")).collect();
+    let refs: Vec<(i64, &str)> = (1..).zip(docs.iter().map(|t| t.as_str())).collect();
+    let a = Archive::new(&refs);
+    let mut e = Fake::new(model("m"));
+    let mut asked = Vec::new();
+    let sum = run(
+        &a.db,
+        &ScopeState::All,
+        &mut e,
+        &RunOptions { batch: 64 },
+        &AtomicBool::new(false),
+        &mut |p| {
+            asked.push(p.total);
+            false
+        },
+    )
+    .unwrap();
+    assert!(sum.stopped && e.sent.is_empty());
+    let first = sum.docs_read;
+    assert!(first <= 512 && asked == [0]);
+    let sum = embed(&a.db, &mut e);
+    assert_eq!(
+        (first + sum.docs_read, sum.embedded, sum.complete),
+        (520, 520, true)
+    );
+}
+
+/// VFS-65 AC-6 (R2): a document removed, shortened or edited between being read and embedded
+/// does not leave its text without a vector for the copy that still holds it.
+#[test]
+fn a_copy_keeps_its_vector_when_the_first_document_changes_meanwhile() {
+    let shared = long_text("Compartido", 2);
+    let fill: Vec<String> = (0..store::MEAN_SAMPLE)
+        .map(|i| format!("Nota {i}."))
+        .collect();
+    let removed = |db: &Path| vfs_content::testing::remove_doc(db, 1000).unwrap();
+    let shortened = |db: &Path| write_content(db, &[(1000, "Breve.")]);
+    let edited = |db: &Path| write_content(db, &[(1000, &long_text("Otro", 2))]);
+    let changes: [&dyn Fn(&Path); 3] = [&removed, &shortened, &edited];
+    for change in changes {
+        let a = Archive::new(&[(1000, &shared), (1001, &shared)]);
+        let refs: Vec<(i64, &str)> = (1..).zip(fill.iter().map(|t| t.as_str())).collect();
+        write_content(&a.db, &refs);
+        // The first batch holds only the notes; the change lands right after it.
+        let mut e = Fake::new(model("m"));
+        let mut done = false;
+        run(
+            &a.db,
+            &ScopeState::All,
+            &mut e,
+            &RunOptions { batch: 1 },
+            &AtomicBool::new(false),
+            &mut |p| {
+                if p.done > 0 && !std::mem::replace(&mut done, true) {
+                    change(&a.db);
+                }
+                true
+            },
+        )
+        .unwrap();
+        assert!(done);
+        embed(&a.db, &mut e);
+        let s = Store::open(&a.db).unwrap();
+        let have = s.hashes(s.set_id(&model("m")).unwrap()).unwrap();
+        for (h, _, _) in s.locations().unwrap() {
+            assert!(have.contains(&h), "a text has no vector");
+        }
+    }
+}
+
+/// VFS-65 AC-1 (R1): a file that takes the id of a removed one is read even when its size, date
+/// and number of extractions are the same: its name or its folder tells them apart.
+#[test]
+fn a_reused_file_id_is_read_again() {
+    use vfs_content::testing::{remove_doc, write_doc_at};
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("index.db");
+    let places = [
+        (1, "a.txt", "uno"),
+        (1, "b.txt", "dos"),
+        (2, "b.txt", "tres"),
+    ];
+    for (dir_id, name, text) in places {
+        remove_doc(&db, 1).unwrap();
+        write_doc_at(&db, 1, dir_id, name, text).unwrap();
+        let mut e = Fake::new(model("m"));
+        assert_eq!(embed(&db, &mut e).docs_read, 1);
+        assert_eq!(e.sent, [text]);
+    }
 }

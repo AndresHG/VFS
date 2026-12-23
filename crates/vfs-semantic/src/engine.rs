@@ -2,9 +2,10 @@
 //! documents the AI may read (VFS-55 R5a) that the current vector set lacks, in batches
 //! stored one transaction each, so a run stopped at any point resumes where it was and sends no
 //! text twice. Once the content indexer has nothing queued, texts no chunk has any more are
-//! dropped, the set is complete and it replaces any older one.
+//! dropped, the set is complete and it replaces any older one. A run reads the text of the
+//! documents changed since they were last read, not of the archive (VFS-65 R1).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
@@ -12,9 +13,14 @@ use std::time::Instant;
 use serde::Serialize;
 
 use vfs_content::ai_scope::ScopeState;
+use vfs_content::reader::DocStamp;
 
-use crate::store::{text_hash, Store, TextHash};
+use crate::store::{text_hash, Changes, DocRead, Store, TextHash};
 use crate::{ModelId, Result};
+
+/// Documents and chunks read before what they hold is recorded in one transaction.
+const READ_DOCS: usize = 512;
+const READ_CHUNKS: usize = 4_096;
 
 /// Why an embedder returned no vectors.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,8 +70,8 @@ pub struct Progress {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RunSummary {
-    /// Distinct chunk texts in the archive.
-    pub texts: u64,
+    /// Documents whose text was read because it may have changed (VFS-65 R1).
+    pub docs_read: u64,
     /// Texts without a vector when the run started.
     pub pending: u64,
     pub embedded: u64,
@@ -81,10 +87,21 @@ pub struct RunSummary {
     pub elapsed_ms: u64,
 }
 
+/// One number for a document's stamp.
+fn stamp_of(s: &DocStamp) -> i64 {
+    let mut h = blake3::Hasher::new();
+    for v in [s.store, s.dir_id, s.size, s.mtime, s.attempts] {
+        h.update(&v.to_le_bytes());
+    }
+    h.update(s.name.as_bytes());
+    let first = h.finalize().as_bytes()[..8].try_into().expect("8 bytes");
+    i64::from_le_bytes(first)
+}
+
 /// Embeds what the vector set of `embedder`'s model lacks among the documents `ai` shows (see
 /// the module docs); an unreadable scope runs nothing and drops nothing (VFS-55 R5a).
-/// `progress` is called after every stored batch; it may wait (the pace, VFS-27 R7) and
-/// returns whether to go on.
+/// `progress` is called after every stored batch, and with zeros while changed documents are
+/// read; it may wait (the pace, VFS-27 R7) and returns whether to go on.
 pub fn run(
     index_db: &Path,
     ai: &ScopeState,
@@ -108,48 +125,85 @@ pub fn run(
     let content = vfs_content::ChunkReader::open(index_db)?;
     let mut store = Store::open(index_db)?;
     let set = store.set_id(&embedder.model())?;
-    let stored = store.hashes(set)?;
+    let mut sum = RunSummary::default();
 
-    // Pass 1: hash every chunk; note the first chunk of each text the set lacks.
-    let mut seen: HashSet<TextHash> = HashSet::new();
-    let mut pending: Vec<(i64, u32)> = Vec::new();
-    let mut locations: Vec<(TextHash, i64, u32)> = Vec::new();
-    let doc_ids = content.doc_ids()?;
-    for &file_id in &doc_ids {
-        if visible.as_ref().is_some_and(|v| !v.contains(&file_id)) {
+    // Pass 1: read again the documents whose stamp changed, and record their chunk texts.
+    let was_current = store.is_current(set)?;
+    let mut known = store.read_stamps()?;
+    let docs = content.doc_stamps()?;
+    let mut todo: Vec<(i64, Option<i64>)> = Vec::new();
+    for (file_id, stamp) in &docs {
+        if visible.as_ref().is_some_and(|v| !v.contains(file_id)) {
             continue;
         }
-        for (ordinal, text) in content.chunk_texts(file_id)? {
-            let h = text_hash(&text);
-            locations.push((h, file_id, ordinal));
-            if seen.insert(h) && !stored.contains(&h) {
-                pending.push((file_id, ordinal));
+        let stamp = stamp_of(stamp);
+        if known.remove(file_id) != Some(Some(stamp)) {
+            todo.push((*file_id, Some(stamp)));
+        }
+    }
+    // What is left is gone, or the AI may no longer read it.
+    todo.extend(known.into_keys().map(|file_id| (file_id, None)));
+    let mut changes = Changes::default();
+    let mut fresh: Vec<(i64, u32, TextHash)> = Vec::new();
+    let mut reads: Vec<DocRead> = Vec::new();
+    let mut chunks_read = 0;
+    for (i, &(file_id, stamp)) in todo.iter().enumerate() {
+        let mut chunks = Vec::new();
+        if stamp.is_some() {
+            sum.docs_read += 1;
+            for (ordinal, text) in content.chunk_texts(file_id)? {
+                chunks.push((ordinal, text_hash(&text)));
+            }
+        }
+        chunks_read += chunks.len();
+        if was_current {
+            fresh.extend(chunks.iter().map(|&(ordinal, h)| (file_id, ordinal, h)));
+        }
+        reads.push(DocRead {
+            file_id,
+            stamp,
+            chunks,
+        });
+        let last = i + 1 == todo.len();
+        if last || chunks_read >= READ_CHUNKS || reads.len() >= READ_DOCS {
+            store.put_reads(&reads, &mut changes)?;
+            reads.clear();
+            chunks_read = 0;
+            let go_on = last || progress(Progress { done: 0, total: 0 });
+            if !go_on || stop.load(Ordering::Relaxed) {
+                sum.stopped = true;
+                sum.elapsed_ms = started.elapsed().as_millis() as u64;
+                return Ok(sum);
             }
         }
     }
-    // Rewritten only when a chunk moved, appeared or went: an unchanged archive writes
-    // nothing (VFS-50).
-    locations.sort_unstable();
-    if store.locations()? != locations {
-        store.set_locations(&locations)?;
-    }
-    drop(locations);
+
+    // The first chunk of each text the set lacks. A set with nothing left to do can only lack
+    // texts just read; otherwise the whole set is compared.
+    let (pending, unused) = if was_current {
+        let mut seen: HashSet<TextHash> = HashSet::new();
+        let mut missing = Vec::new();
+        for c in fresh {
+            if seen.insert(c.2) && !store.contains(set, &c.2)? {
+                missing.push(c);
+            }
+        }
+        (missing, None)
+    } else {
+        let gaps = store.gaps(set)?;
+        (gaps.missing, Some(gaps.unused))
+    };
+    sum.pending = pending.len() as u64;
     // A new set's first batch fixes its mean (store::MEAN_SAMPLE).
     let mut batch_size = if store.mean(set)?.is_none() {
         opts.batch.max(crate::store::MEAN_SAMPLE)
     } else {
         opts.batch.max(1)
     };
-    let mut sum = RunSummary {
-        texts: seen.len() as u64,
-        pending: pending.len() as u64,
-        ..RunSummary::default()
-    };
     // A set that once covered the archive keeps serving searches while new texts are
     // embedded (D20): until then those documents are found by their words alone.
 
     // Pass 2: embed the pending texts, one document's text read at a time.
-    let mut done_now: HashSet<TextHash> = HashSet::new();
     let mut batch: Vec<(TextHash, String)> = Vec::new();
     let mut flush = |batch: &mut Vec<(TextHash, String)>,
                      store: &mut Store,
@@ -189,22 +243,28 @@ pub fn run(
         }
     };
     let mut going = true;
+    // A document no longer as pass 1 read it: another may hold the text it lost, still without
+    // a vector, so the next run compares the whole set.
+    let mut edited_meanwhile = false;
     let mut i = 0;
     while going && i < pending.len() {
         let file_id = pending[i].0;
-        let mut wanted: HashSet<u32> = HashSet::new();
+        let mut wanted: HashMap<u32, TextHash> = HashMap::new();
         while i < pending.len() && pending[i].0 == file_id {
-            wanted.insert(pending[i].1);
+            wanted.insert(pending[i].1, pending[i].2);
             i += 1;
         }
         for (ordinal, text) in content.chunk_texts(file_id)? {
-            if !wanted.contains(&ordinal) {
+            let Some(expected) = wanted.remove(&ordinal) else {
                 continue;
-            }
+            };
             // The document may have changed since pass 1: key on the text as it is now.
             let h = text_hash(&text);
-            if stored.contains(&h) || !done_now.insert(h) {
-                continue;
+            if h != expected {
+                edited_meanwhile = true;
+                if store.contains(set, &h)? {
+                    continue;
+                }
             }
             batch.push((h, text));
             if batch.len() >= batch_size {
@@ -220,6 +280,7 @@ pub fn run(
                 }
             }
         }
+        edited_meanwhile |= !wanted.is_empty();
     }
     if going && !stop.load(Ordering::Relaxed) {
         going = flush(&mut batch, &mut store, &mut sum)?;
@@ -232,10 +293,14 @@ pub fn run(
     // text: while the store is rebuilt or still filling, missing texts are just not there yet.
     // Only then are vectors of vanished texts dropped, those of documents the AI scope no
     // longer shows too, and an older set replaced (R6, R10; VFS-55 R5a).
-    if going && content.queue_empty()? && !doc_ids.is_empty() {
-        let gone: Vec<TextHash> = stored.difference(&seen).copied().collect();
-        store.delete(set, &gone)?;
-        sum.dropped = gone.len() as u64;
+    let caught_up = going && content.queue_empty()? && !docs.is_empty();
+    if caught_up {
+        let unused = match unused {
+            Some(u) => u,
+            None => store.without_chunk(std::mem::take(&mut changes.dropped))?,
+        };
+        store.delete(set, &unused)?;
+        sum.dropped = unused.len() as u64;
         sum.complete = true;
         store.set_complete(set, true)?;
         store.drop_other_sets(set)?;
@@ -243,8 +308,12 @@ pub fn run(
     // VFS-53 R1, R2: the document vectors follow a complete set, changed documents only (a
     // set complete before this run, and new texts now embedded, count too).
     if going && store.search_set()?.is_some_and(|(s, _)| s == set) {
-        let docs = crate::related::update_docs(&mut store, set, stop)?;
+        let only = was_current.then_some(&changes.docs[..]);
+        let docs = crate::related::update_docs(&mut store, set, only, stop)?;
         sum.docs_written = docs.written;
+    }
+    if caught_up && !edited_meanwhile && !stop.load(Ordering::Relaxed) {
+        store.set_current(set)?;
     }
     sum.elapsed_ms = started.elapsed().as_millis() as u64;
     Ok(sum)

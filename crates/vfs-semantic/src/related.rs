@@ -3,7 +3,7 @@
 //! after each completed embedding run, for changed documents only (R1, R2); related
 //! documents are computed on each request and nothing about them is kept (R5).
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -61,40 +61,58 @@ fn centred_unit(mut v: Vec<f32>, mean: &[f32]) -> Vec<f32> {
 
 /// Brings the document vectors of `set` up to date with its chunk vectors and the stored
 /// locations (R1, R2): documents whose chunk texts changed are computed again, documents gone
-/// are dropped, and nothing is written when nothing changed. Stops between batches when `stop`
-/// is raised; what is stored stays valid and the rest waits for the next run.
-pub fn update_docs(store: &mut Store, set: i64, stop: &AtomicBool) -> Result<DocsUpdate> {
+/// are dropped, and nothing is written when nothing changed. `only` names the documents to
+/// look at when the rest are known to be up to date (VFS-65 R2). Stops between batches when
+/// `stop` is raised; what is stored stays valid and the rest waits for the next run.
+pub fn update_docs(
+    store: &mut Store,
+    set: i64,
+    only: Option<&[i64]>,
+    stop: &AtomicBool,
+) -> Result<DocsUpdate> {
     let Some(mean) = store.mean(set)? else {
         return Ok(DocsUpdate::default());
     };
-    let mut by_doc: Vec<(i64, u32, TextHash)> = store
-        .locations()?
-        .into_iter()
-        .map(|(h, f, o)| (f, o, h))
-        .collect();
-    by_doc.sort_unstable_by_key(|&(f, o, _)| (f, o));
-    let stored = store.doc_sigs(set)?;
-    let mut present: HashSet<i64> = HashSet::new();
-    let mut changed: Vec<(i64, TextHash, Vec<TextHash>)> = Vec::new();
-    for group in by_doc.chunk_by(|a, b| a.0 == b.0) {
-        let file_id = group[0].0;
-        present.insert(file_id);
-        let hashes: Vec<TextHash> = group.iter().map(|x| x.2).collect();
-        let sig = signature(&hashes);
-        if stored.get(&file_id) != Some(&sig) {
-            changed.push((file_id, sig, hashes));
+    let (mut changed, mut gone): (Vec<i64>, Vec<i64>) = (Vec::new(), Vec::new());
+    match only {
+        Some(ids) => {
+            for &id in ids {
+                let hashes = store.chunk_hashes(id)?;
+                if hashes.is_empty() {
+                    gone.push(id);
+                } else {
+                    changed.push(id);
+                }
+            }
+        }
+        None => {
+            let mut stored = store.doc_sigs(set)?;
+            let mut doc: (i64, Vec<TextHash>) = (0, Vec::new());
+            let mut end = |doc: &(i64, Vec<TextHash>)| {
+                if !doc.1.is_empty() && stored.remove(&doc.0) != Some(signature(&doc.1)) {
+                    changed.push(doc.0);
+                }
+            };
+            store.each_location(|file_id, _, h| {
+                if file_id != doc.0 {
+                    end(&doc);
+                    doc = (file_id, Vec::new());
+                }
+                doc.1.push(h);
+            })?;
+            end(&doc);
+            gone.extend(stored.into_keys());
         }
     }
-    drop(by_doc);
-    let gone: Vec<i64> = stored
-        .keys()
-        .filter(|id| !present.contains(id))
-        .copied()
-        .collect();
     let mut out = DocsUpdate::default();
-    for batch in changed.chunks(DOC_BATCH) {
+    for ids in changed.chunks(DOC_BATCH) {
         if stop.load(Ordering::Relaxed) {
             break;
+        }
+        let mut batch: Vec<(i64, TextHash, Vec<TextHash>)> = Vec::with_capacity(ids.len());
+        for &id in ids {
+            let hashes: Vec<TextHash> = store.chunk_hashes(id)?.into_iter().map(|c| c.1).collect();
+            batch.push((id, signature(&hashes), hashes));
         }
         // Each distinct text read once, in hash order (near-sequential in the WITHOUT ROWID
         // table, which matters on a spinning disk).
@@ -106,7 +124,7 @@ pub fn update_docs(store: &mut Store, set: i64, stop: &AtomicBool) -> Result<Doc
             }
         }
         let mut docs = Vec::with_capacity(batch.len());
-        for (file_id, sig, hashes) in batch {
+        for (file_id, sig, hashes) in &batch {
             let mut sum = vec![0f32; mean.len()];
             let mut n = 0usize;
             for h in hashes {
