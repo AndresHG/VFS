@@ -48,8 +48,9 @@ Reading `ai-scope.json` before each document (a file of a few hundred bytes, nex
 extraction of a document). One more pass over the queue table per content run while folders are
 chosen, and up to two per embedding run, each stopping at the first match; each also looks up
 the folder of every queued row. With 2 M files and 400,000 queued, none of them chosen, a pass
-takes 0.05–0.06 s on an SSD with a warm cache; a cold spinning disk was not measured. No new
-memory, disk or index size.
+takes 0.05–0.06 s: the same query run from a script on a simplified copy of the tables, on an SSD
+with a warm cache. The app itself and a cold spinning disk were not measured. No new memory, disk
+or index size.
 
 ## Decisions
 
