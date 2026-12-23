@@ -57,6 +57,8 @@ pub trait Events: Send + Sync {
     fn status(&self, status: &Status);
     /// One diagnostic record, with no file or folder name in it (R16).
     fn diag(&self, record: &str);
+    /// The folders chosen for the AI are read; the run goes on with the rest (VFS-68 R2).
+    fn chosen_read(&self) {}
 }
 
 /// The persisted switch and pause (R5, R8).
@@ -1110,6 +1112,10 @@ impl Gate for AppGate<'_> {
             (st.status.done, st.status.total) = self.counts;
         }
         set_phase(self.shared, Phase::Reading);
+    }
+
+    fn chosen_read(&mut self) {
+        self.shared.events.chosen_read();
     }
 
     fn after_document(&mut self, outcome: OutcomeKind, worker_ms: u64) {

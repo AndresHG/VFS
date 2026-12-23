@@ -246,6 +246,32 @@ fn a_new_set_is_not_complete_while_documents_wait() {
     assert_eq!(s.count(set_a).unwrap(), 0);
 }
 
+/// VFS-68 AC-2 (R3): a document read while the run goes on is not in the run's list, so that run
+/// is not complete although nothing waits when it ends; the next one is.
+#[test]
+fn a_document_read_meanwhile_leaves_the_set_incomplete() {
+    let a = Archive::new(&[(1, "Primer documento.")]);
+    vfs_content::testing::set_queued(&a.db, 2, true).unwrap();
+    let mut read = false;
+    let sum = run(
+        &a.db,
+        &ScopeState::All,
+        &mut Fake::new(model("a")),
+        &RunOptions { batch: 2 },
+        &AtomicBool::new(false),
+        &mut |_| {
+            if !std::mem::replace(&mut read, true) {
+                write_content(&a.db, &[(2, "Segundo documento.")]);
+                vfs_content::testing::set_queued(&a.db, 2, false).unwrap();
+            }
+            true
+        },
+    )
+    .unwrap();
+    assert!(read && !sum.complete, "{sum:?}");
+    assert!(embed(&a.db, &mut Fake::new(model("a"))).complete);
+}
+
 /// VFS-29 R6, R11: stored vectors read back as written: the sign bits around the set's mean,
 /// the int8 row and its scale, which rescore close to the float dot product; a read-only open
 /// sees them.

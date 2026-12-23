@@ -201,8 +201,8 @@ fn a_chat_on_one_document_searches_it_alone() {
     assert!(!a.reply.not_found);
 }
 
-/// VFS-49 AC-4 (R6, D2): «Todos sus documentos» retrieves with no filter at all; a folder
-/// scope retrieves inside that folder.
+/// VFS-49 AC-4 (R6, D2): with no folder picked in the Chat, it retrieves with no filter of its
+/// own; a folder scope retrieves inside that folder.
 #[test]
 fn the_scope_sets_the_filters() {
     let corpus = FakeCorpus::new(docs());

@@ -10,12 +10,14 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use rusqlite::{params, Connection, TransactionBehavior};
+use rusqlite::types::Value;
+use rusqlite::{params, params_from_iter, Connection, TransactionBehavior};
 use serde::Serialize;
 use vfs_core::content::ContentState;
 use vfs_core::db::ingest::FLAG_CLOUD_ONLY;
 use vfs_core::FileKind;
 
+use crate::ai_scope::{scope_clause, ScopeState};
 use crate::analyze::Analyzer;
 use crate::chunk::chunks;
 use crate::cloud;
@@ -642,6 +644,9 @@ pub trait Gate {
     /// Once the queue is rebuilt and the states mirrored, before the first document, with
     /// the number of documents queued (VFS-50 R4).
     fn run_started(&mut self, _queued: u64) {}
+    /// Every document of the folders chosen for the AI has been read and stored, and the run
+    /// goes on with the others (VFS-68 R2).
+    fn chosen_read(&mut self) {}
 }
 
 /// The gate of [`run`]: reads every document as soon as the last one is done.
@@ -652,6 +657,15 @@ impl Gate for NoGate {
         Admit::Read
     }
     fn after_document(&mut self, _outcome: OutcomeKind, _worker_ms: u64) {}
+}
+
+/// What a run reads first (VFS-68 R1): the filter of the folders chosen for the AI, as
+/// [`crate::ai_scope::scope_clause`] gives it; `None` when none is chosen or found.
+fn read_first(conn: &Connection, ai: &ScopeState) -> Result<Option<(String, Vec<Value>)>> {
+    match ai {
+        ScopeState::Chosen(s) => scope_clause(conn, s),
+        _ => Ok(None),
+    }
 }
 
 /// Runs the content indexer over `index_db` until the queue is empty, `stop` is set, or
@@ -716,17 +730,48 @@ pub fn run_with(
     let mut crashes = 0u32;
     // Keyset cursor over the queue: files passed over (offline root, gone from the index)
     // are not read again in this run.
-    let mut after: (i64, String) = (i64::MIN, String::new());
+    let start = (i64::MIN, String::new());
+    let mut after = start.clone();
+    // The chosen folders go first, then the whole queue (VFS-68 R1). A new pass starts from
+    // the top of the queue, which a stored document has left.
+    let data_dir = index_db.parent().unwrap_or(Path::new(""));
+    let mut ai = ScopeState::load(data_dir);
+    let mut first = read_first(&conn, &ai)?;
+    let mut new_pass = false;
+    let mut chosen_done = false;
     'outer: loop {
+        if std::mem::take(&mut new_pass) {
+            if let Err((reason, detail)) =
+                commit_batch(&mut conn, &mut batch, &analyzer, &mut sum, stop)
+            {
+                sum.stop(reason, detail);
+                break 'outer;
+            }
+            last_commit = Instant::now();
+            after = start.clone();
+            if std::mem::take(&mut chosen_done) {
+                gate.chosen_read();
+            }
+        }
         let todo: Vec<(i64, i64, String, i64, i64, i64, bool)> = {
-            let mut st = conn.prepare_cached(
+            // CROSS JOIN keeps the queue's order, so each pass reads the queue once.
+            let (join, only, extra) = match &first {
+                Some((sql, params)) => (
+                    " CROSS JOIN dirs d ON d.id = q.dir_id CROSS JOIN files f ON f.id = q.file_id",
+                    sql.as_str(),
+                    params.as_slice(),
+                ),
+                None => ("", "", &[][..]),
+            };
+            let mut st = conn.prepare_cached(&format!(
                 "SELECT q.file_id, q.dir_id, q.name, q.size, q.mtime,
                         coalesce((SELECT root_id FROM dirs WHERE id = q.dir_id), -1),
                         EXISTS (SELECT 1 FROM c.docs WHERE file_id = q.file_id)
-                 FROM c.queue q WHERE (q.dir_id, q.name) > (?1, ?2)
-                 ORDER BY q.dir_id, q.name LIMIT 256",
-            )?;
-            let rows = st.query_map(params![after.0, after.1], |r| {
+                 FROM c.queue q{join} WHERE (q.dir_id, q.name) > (?, ?){only}
+                 ORDER BY q.dir_id, q.name LIMIT 256"
+            ))?;
+            let place = [Value::Integer(after.0), Value::Text(after.1.clone())];
+            let rows = st.query_map(params_from_iter(place.iter().chain(extra)), |r| {
                 Ok((
                     r.get(0)?,
                     r.get(1)?,
@@ -740,9 +785,22 @@ pub fn run_with(
             rows.collect::<rusqlite::Result<_>>()?
         };
         if todo.is_empty() {
-            break;
+            if first.take().is_none() {
+                break;
+            }
+            new_pass = true;
+            chosen_done = true;
+            continue;
         }
         for (file_id, dir_id, name, size, mtime, root_id, is_retry) in todo {
+            // Another choice of folders takes effect at the next document (R1).
+            let now = ScopeState::load(data_dir);
+            if now != ai {
+                first = read_first(&conn, &now)?;
+                ai = now;
+                new_pass = true;
+                continue 'outer;
+            }
             after = (dir_id, name.clone());
             if stop.load(Ordering::Relaxed) || opts.max_files.is_some_and(|m| processed >= m) {
                 break 'outer;
