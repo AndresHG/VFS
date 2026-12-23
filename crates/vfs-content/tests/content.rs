@@ -952,6 +952,43 @@ fn ac20_five_crashes_in_a_row_stop_the_run() {
     assert_eq!(s.state("d.txt").0, QUEUED);
 }
 
+/// VFS-2 R3, R17 (#270): a document whose worker died is tried once more on a later run: it is
+/// read if the worker was only ended from outside.
+#[test]
+fn a_document_cut_by_a_dead_worker_is_read_on_a_later_run() {
+    let s = setup();
+    s.write("a/cortado.txt", "la cigüeña");
+    s.scan();
+    let mut o = s.opts();
+    o.worker.args = vec!["--test-hook=crash:cortado.txt".into()];
+    assert_eq!(s.run(&o).failed, 1);
+    assert!(vfs_content::indexer::has_retries(&s.db));
+    let retry = s.run(&s.opts());
+    assert_eq!((retry.files_opened, retry.indexed), (1, 1), "{retry:?}");
+    assert_eq!(s.names("cigüeña"), vec!["cortado.txt"]);
+}
+
+/// VFS-2 R3, R17 (#270): retries that crash again in a row do not stop the run, so the
+/// documents after them are read, and their failure is then final.
+#[test]
+fn crashing_retries_do_not_stop_the_run() {
+    let s = setup();
+    let mut o = s.opts();
+    for i in 1..=5 {
+        s.write(&format!("a/c{i}.txt"), "texto");
+        o.worker.args.push(format!("--test-hook=crash:c{i}.txt"));
+    }
+    s.write("a/d.txt", "después");
+    s.scan();
+    assert_eq!(s.run(&o).stopped, Some(StopReason::WorkerUnstable));
+    let retry = s.run(&o);
+    assert_eq!(retry.stopped, None, "{retry:?}");
+    assert_eq!((retry.files_opened, retry.failed), (6, 5), "{retry:?}");
+    assert_eq!(s.state("d.txt").0, INDEXED);
+    assert!(!vfs_content::indexer::has_retries(&s.db));
+    assert_eq!(s.run(&o).files_opened, 0);
+}
+
 /// VFS-2 AC-20: five consecutive timeouts are the documents' own failures and do not stop
 /// the run.
 #[test]
@@ -1226,6 +1263,36 @@ fn ac23_worker_runs_at_background_priority() {
     let _ = pid;
     drop(child.stdin.take());
     let _ = child.wait();
+}
+
+/// #270: on Windows the worker is started off this process's console, which is what keeps the
+/// app, with no console to share, from getting a window: it is absent from the console's list
+/// of processes.
+#[cfg(windows)]
+#[test]
+fn worker_opens_no_console_window() {
+    use windows_sys::Win32::System::Console::GetConsoleProcessList;
+    let s = setup();
+    let pidfile = s._tmp.path().join("worker.pid");
+    let mut config = s.opts().worker;
+    config.args = vec![format!("--test-hook=pidfile:{}", pidfile.display())];
+    let mut worker = vfs_content::supervisor::Supervisor::new(config);
+    worker.start(1 << 20).unwrap();
+    let pid: u32 = std::fs::read_to_string(&pidfile)
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    let mut pids = [0u32; 256];
+    // SAFETY: the pointer and the length describe a live local array.
+    let n = unsafe { GetConsoleProcessList(pids.as_mut_ptr(), pids.len() as u32) } as usize;
+    assert!(n <= pids.len(), "{n} processes on this console");
+    let attached = &pids[..n];
+    assert!(
+        attached.contains(&std::process::id()),
+        "the test needs a console of its own to compare with"
+    );
+    assert!(!attached.contains(&pid), "the worker is on this console");
 }
 
 /// VFS-2 AC-23: at most one document is open at a time: the open log never shows a second

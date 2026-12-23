@@ -24,9 +24,22 @@ use crate::store;
 use crate::supervisor::{Halt, StartError, Supervisor, WorkerConfig};
 use crate::Result;
 
-/// A file that timed out is tried once more on a later run before its failure is final: at
-/// background priority on a busy disk a healthy file can be starved past the limit.
-const TIMEOUT_ATTEMPTS: i64 = 2;
+/// A file that timed out or whose worker died is tried once more on a later run before its
+/// failure is final (VFS-2 R3): at background priority on a busy disk a healthy file can be
+/// starved past the limit, and a worker can be ended from outside (#270).
+const MAX_ATTEMPTS: i64 = 2;
+
+/// The rows of `docs` that wait for that one more try, with [`retry_params`].
+const RETRY_SQL: &str = "state = ?1 AND reason IN (?2, ?3) AND attempts < ?4";
+
+fn retry_params() -> impl rusqlite::Params {
+    (
+        ContentState::Failed as i64,
+        reason_str(&FailReason::Timeout),
+        reason_str(&FailReason::Crash),
+        MAX_ATTEMPTS,
+    )
+}
 
 /// Worker crashes in a row (each on a different file) that end a run (VFS-2 R17).
 const UNSTABLE_CRASHES: u32 = 5;
@@ -377,19 +390,16 @@ fn enqueue(
         ),
         params![doc, max_input as i64, FLAG_CLOUD_ONLY],
     )? as u64;
-    // Timeouts get one more try (stale rows were deleted above, so these are unchanged).
+    // Timeouts and crashes get one more try (stale rows were deleted above, so these are
+    // unchanged).
     let retries = tx.execute(
         &format!(
             "INSERT INTO c.queue(file_id, dir_id, name, size, mtime)
              SELECT d.file_id, d.dir_id, d.name, d.size, d.mtime
              FROM c.docs d JOIN files f ON f.id = d.file_id
-             WHERE d.state = ?1 AND d.reason = ?2 AND d.attempts < ?3 AND {root_ok}"
+             WHERE {RETRY_SQL} AND {root_ok}"
         ),
-        params![
-            ContentState::Failed as i64,
-            reason_str(&FailReason::Timeout),
-            TIMEOUT_ATTEMPTS
-        ],
+        retry_params(),
     )? as u64;
     tx.commit()?;
     Ok((queued + retries, unread))
@@ -409,7 +419,7 @@ fn mirror(conn: &mut Connection, offline: &HashSet<i64>) -> Result<()> {
         let hi = lo + MIRROR_WINDOW;
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         tx.execute(MIRROR_PROCESSED_SQL, params![lo, hi])?;
-        // After the processed states: a timeout waiting for its retry is in both and shows
+        // After the processed states: a document waiting for its retry is in both and shows
         // as queued.
         tx.execute(
             MIRROR_QUEUED_SQL,
@@ -708,10 +718,11 @@ pub fn run_with(
     // are not read again in this run.
     let mut after: (i64, String) = (i64::MIN, String::new());
     'outer: loop {
-        let todo: Vec<(i64, i64, String, i64, i64, i64)> = {
+        let todo: Vec<(i64, i64, String, i64, i64, i64, bool)> = {
             let mut st = conn.prepare_cached(
                 "SELECT q.file_id, q.dir_id, q.name, q.size, q.mtime,
-                        coalesce((SELECT root_id FROM dirs WHERE id = q.dir_id), -1)
+                        coalesce((SELECT root_id FROM dirs WHERE id = q.dir_id), -1),
+                        EXISTS (SELECT 1 FROM c.docs WHERE file_id = q.file_id)
                  FROM c.queue q WHERE (q.dir_id, q.name) > (?1, ?2)
                  ORDER BY q.dir_id, q.name LIMIT 256",
             )?;
@@ -723,6 +734,7 @@ pub fn run_with(
                     r.get(3)?,
                     r.get(4)?,
                     r.get(5)?,
+                    r.get(6)?,
                 ))
             })?;
             rows.collect::<rusqlite::Result<_>>()?
@@ -730,7 +742,7 @@ pub fn run_with(
         if todo.is_empty() {
             break;
         }
-        for (file_id, dir_id, name, size, mtime, root_id) in todo {
+        for (file_id, dir_id, name, size, mtime, root_id, is_retry) in todo {
             after = (dir_id, name.clone());
             if stop.load(Ordering::Relaxed) || opts.max_files.is_some_and(|m| processed >= m) {
                 break 'outer;
@@ -812,7 +824,13 @@ pub fn run_with(
                 continue;
             }
             processed += 1;
+            // A document that failed before says little about the worker, so a retry that
+            // crashes neither counts towards the crashes in a row nor resets them (R17).
             crashes = match resp.outcome {
+                Outcome::Failed {
+                    reason: FailReason::Crash,
+                    ..
+                } if is_retry => crashes,
                 Outcome::Failed {
                     reason: FailReason::Crash,
                     ..
@@ -883,9 +901,9 @@ pub fn passed_over_roots(index_db: &Path) -> Result<Vec<i64>> {
     Ok(ids)
 }
 
-/// Whether a document that timed out waits for its one more try (VFS-2 R3): only then does
-/// a look with no document changed have anything to read.
-pub fn has_timeout_retries(index_db: &Path) -> bool {
+/// Whether a failed document waits for its one more try (VFS-2 R3): only then does a look
+/// with no document changed have anything to read.
+pub fn has_retries(index_db: &Path) -> bool {
     let Ok(conn) = rusqlite::Connection::open_with_flags(
         store::store_path(index_db),
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
@@ -893,12 +911,8 @@ pub fn has_timeout_retries(index_db: &Path) -> bool {
         return false;
     };
     conn.query_row(
-        "SELECT EXISTS (SELECT 1 FROM docs WHERE state = ?1 AND reason = ?2 AND attempts < ?3)",
-        params![
-            ContentState::Failed as i64,
-            reason_str(&FailReason::Timeout),
-            TIMEOUT_ATTEMPTS
-        ],
+        &format!("SELECT EXISTS (SELECT 1 FROM docs WHERE {RETRY_SQL})"),
+        retry_params(),
         |r| r.get(0),
     )
     .unwrap_or(false)

@@ -49,7 +49,7 @@ read changed documents in calm moments, and show no «processing» for small upd
 - R5. WHILE the last run finished and no name change has been reported, THE service SHALL
   not recompute the documents signature, except when the set of roots or of roots passed
   over changed (a removed root reports no name change), and every 10 minutes while a
-  timed-out document waits for its one more try (VFS-2 R3).
+  document that timed out or whose worker died waits for its one more try (VFS-2 R3).
 - R6. WHEN an incremental pass ends on a root that is ready, THE indexer SHALL update the
   root's file count by the pass's added minus removed files and its folder count from the
   folder index, instead of recounting its files; the end of a full walk still recounts.
@@ -74,8 +74,8 @@ Tests cite these ids (`VFS-50 AC-<m>`) in their doc comments.
   event with phase `reading` or `waiting` is sent, and one event with phase `finished` and
   the new counts is sent at the end.
 - AC-6 (R4) Given 50 new documents, When the run starts, Then the status shows `reading`.
-- AC-7 (R5) Given a finished run and no timed-out document, When the service wakes with no
-  name change reported, Then the signature is not computed; When a root is removed, Then a
+- AC-7 (R5) Given a finished run and no document waiting for its retry, When the service
+  wakes with no name change reported, Then the signature is not computed; When a root is removed, Then a
   run starts.
 - AC-8 (R6) Given a ready root, When an incremental pass adds 3 files and removes 1, Then its
   file count grows by 2 without a recount, and a later full walk's recount agrees.

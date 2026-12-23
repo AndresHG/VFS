@@ -157,7 +157,10 @@ impl Supervisor {
     }
 
     fn spawn(&mut self, line_cap: usize) -> std::io::Result<()> {
-        let mut child = Command::new(&self.config.program)
+        let mut cmd = Command::new(&self.config.program);
+        #[cfg(windows)]
+        crate::process::hide_console(&mut cmd);
+        let mut child = cmd
             .args(&self.config.args)
             .env(MEM_CAP_ENV, self.config.mem_cap.to_string())
             .stdin(Stdio::piped())

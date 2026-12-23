@@ -1,6 +1,7 @@
 //! Process-level helpers shared by the worker processes VFS starts (the extraction worker,
 //! VFS-2 R5, and the embedding worker, VFS-29 R16): background priority, and on Windows a job
-//! object with a memory limit. No extractor dependency, so any worker binary can use them.
+//! object with a memory limit and no console window. No extractor dependency, so any worker
+//! binary can use them.
 
 /// Lowest CPU and I/O priority available without administrator rights, for the whole
 /// worker process (VFS-2 R5).
@@ -57,6 +58,16 @@ pub fn background_priority() -> (bool, i64) {
             && GetLastError() == ERROR_PROCESS_MODE_ALREADY_BACKGROUND;
         (class == IDLE_PRIORITY_CLASS && mode_on, class as i64)
     }
+}
+
+/// Keeps a worker from opening a black console window (#270): the workers are console
+/// programs and the desktop app has no console to lend them, so Windows would open one, and
+/// closing that window kills the worker.
+#[cfg(windows)]
+pub fn hide_console(cmd: &mut std::process::Command) {
+    use std::os::windows::process::CommandExt;
+    use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
+    cmd.creation_flags(CREATE_NO_WINDOW);
 }
 
 #[cfg(windows)]
