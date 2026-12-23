@@ -133,7 +133,7 @@ fn ooxml(path: &Path, bytes: Vec<u8>) -> R<String> {
         "docx" => vec!["word/document.xml".into()],
         "odt" | "odp" | "ods" => vec!["content.xml".into()],
         "pptx" => (0..zip.len())
-            .filter_map(|i| zip.by_index(i).ok().map(|f| f.name().to_string()))
+            .filter_map(|i| zip.by_index(i).ok()?.name().ok().map(|n| n.to_string()))
             .filter(|n| n.starts_with("ppt/slides/slide") && n.ends_with(".xml"))
             .collect(),
         _ => return Err(UNSUPPORTED.into()),
