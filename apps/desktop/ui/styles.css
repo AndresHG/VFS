@@ -1094,11 +1094,13 @@ dialog h2 { margin: 0; font-size: var(--t-title); }
 .offer-facts dd span { display: block; color: var(--ink-2); font-size: var(--t-meta); }
 .offer-note { color: var(--ink-2); font-size: var(--t-meta); }
 /* VFS-69: the model of search by meaning, in «Avanzado», and its question. */
-.model-opt { display: flex; align-items: center; gap: var(--s2); min-block-size: 2rem; font-weight: 700; }
+.model-opt { display: flex; align-items: center; gap: var(--s2); min-block-size: 2.75rem; font-weight: 700; }
 .model-opt input { flex: none; inline-size: 1.25rem; block-size: 1.25rem; margin: 0; accent-color: var(--accent); }
 .model-opt:has(:disabled) { color: var(--ink-2); }
-#model-section .model-text { margin: 0 0 var(--s2); padding-inline-start: calc(1.25rem + var(--s2)); }
-#model-status { margin-block-end: 0; }
+/* Each text close to its own option, apart from the next. */
+#settings #model-section .model-text { margin-block: calc(-1 * var(--s3)) var(--s2); padding-inline-start: calc(1.25rem + var(--s2)); }
+#settings #model-section #model-why { margin-block-start: calc(-1 * var(--s1)); }
+#model-status { scroll-margin-block-end: var(--s5); }
 .model-short { padding: var(--s2) var(--s3); border-radius: var(--radius); background: var(--warn-bg); color: var(--warn-ink); }
 .model-short span { display: block; }
 /* VFS-56: MCP in «Avanzado» and its two dialogs over Ajustes. */

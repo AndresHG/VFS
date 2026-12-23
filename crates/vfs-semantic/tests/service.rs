@@ -105,7 +105,7 @@ struct App {
     /// Embed only what the AI may read, as the app does (VFS-55 R5a).
     follow_ai_scope: bool,
     change_quiet: Duration,
-    /// More hooks for the worker of [`PRECISE`].
+    /// More hooks for the worker that prepares documents with [`PRECISE`].
     precise_hooks: &'static [&'static str],
 }
 
@@ -161,6 +161,7 @@ impl App {
         };
         let models: Vec<ModelSetup> = [LOCAL_MODEL, PRECISE].iter().map(setup).collect();
         let query = |m: &ModelSetup| WorkerConfig {
+            args: m.worker.args[..1].to_vec(),
             foreground: true,
             ..m.worker.clone()
         };
@@ -784,4 +785,29 @@ fn a_model_that_fails_its_trial_is_given_up() {
         svc.set_model(LOCAL_MODEL.name);
         assert_eq!(svc.status().settings.refused, None);
     }
+}
+
+/// VFS-69 AC-8 (R9): a graphics card that stops working once the documents are prepared stops
+/// only the new ones: the run says it failed and is tried again, the model stays chosen, and
+/// searches go on with the vectors there are.
+#[test]
+fn a_card_that_fails_later_leaves_searches_working() {
+    let mut app = App::new(8);
+    let svc = app.start("https://h/model");
+    svc.set_enabled(true);
+    svc.set_model(PRECISE.name);
+    wait_for(&svc, "prepared", |s| {
+        s.phase == Phase::Finished && svc.serves(PRECISE.name)
+    });
+    drop(svc);
+    app.precise_hooks = &["--test-hook=none"];
+    vfs_content::testing::write_doc(&app.db, 50, "Un documento nuevo.").unwrap();
+    let svc = app.start("https://h/model");
+    let st = wait_for(&svc, "failed", |s| matches!(s.phase, Phase::Failed { .. }));
+    assert!(st.searchable);
+    assert_eq!(st.settings.model.as_deref(), Some(PRECISE.name));
+    assert_eq!(st.settings.refused, None);
+    assert!(svc.serves(PRECISE.name));
+    let hits = svc.ranker().unwrap().rank("Documento 3.", 5).unwrap();
+    assert!(!hits.is_empty());
 }

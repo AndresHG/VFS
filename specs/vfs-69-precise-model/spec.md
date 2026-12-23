@@ -69,7 +69,8 @@ default, and nobody should end up with the heavy one without knowing its cost.
 | Vectors on disk, 334,000 chunks | about 145 MB | about 290 MB **[estimate]** |
 
 Checked end to end on an M1 Pro with the real files: download, signatures, trial, 60 texts on the
-card, the switch, and a search in 71 ms. Unknown: any speed with a real graphics card on Windows. R4 measures it on each computer.
+card, the switch, and a search in 71 ms. Unknown: any speed with a real graphics card on Windows.
+R4 measures it on each computer.
 
 ## Non-goals
 

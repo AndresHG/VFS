@@ -1,7 +1,7 @@
 // Pictures of every main screen before and after a change, for the ui-critic (VFS-62 R3): runs the
 // layout check of the base commit and of this checkout with VFS_UI_SHOTS, into <folder>/before and
 // <folder>/after, and lists which pictures changed, so only those need looking at. Both sides use
-// this checkout's ui-dev: only the UI itself can differ.
+// this checkout's checks; each UI has the fake backend written for it.
 // Run: node apps/desktop/ui-dev/shots.mjs <folder> [base]   (base: where the branch left origin/main)
 
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -35,6 +35,8 @@ try {
   const tools = join(old, 'apps/desktop/ui-dev');
   rmSync(tools, { recursive: true });
   cpSync(join(REPO, 'apps/desktop/ui-dev'), tools, { recursive: true });
+  // This checkout's fake backend may import what the older UI lacks, and then no page loads.
+  execFileSync('git', ['-C', old, 'checkout', '--', 'apps/desktop/ui-dev/fake-backend.js']);
   shoot(old, before);
 } finally {
   git('worktree', 'remove', '--force', old);

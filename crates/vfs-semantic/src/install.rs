@@ -91,8 +91,8 @@ const GEMMA_TOKENIZER_BYTES: u64 = 32_170_510;
 /// (`scripts/embed_worker.py` publishes the same ones).
 #[cfg(windows)]
 const GRAPHICS_LIBRARIES: &[(&str, u64)] = &[
-    ("webgpu_dawn.dll", 8_000_000),
-    ("dxcompiler.dll", 15_000_000),
+    ("webgpu_dawn.dll", 6_517_760),
+    ("dxcompiler.dll", 16_791_552),
 ];
 #[cfg(not(windows))]
 const GRAPHICS_LIBRARIES: &[(&str, u64)] = &[("libwebgpu_dawn.dylib", 9_144_808)];

@@ -336,6 +336,8 @@ test('the more precise model asks before anything changes', async () => {
   await inModelSection('&content=on&meaning=on');
   await until(`!document.getElementById('model-precise').disabled`, 'the choice');
   assert.equal(await evaluate(checked), 'model-light');
+  // Both options in sight and no more, where the line on how it goes would be cut.
+  await evaluate(`document.getElementById('model-precise-text').scrollIntoView({ block: 'end' })`);
   const ask = async (id) => {
     await evaluate(`document.getElementById('${id}').click()`);
     await until(`document.getElementById('confirm-model').open`, 'the question');
@@ -343,16 +345,18 @@ test('the more precise model asks before anything changes', async () => {
   await ask('model-precise');
   assert.equal(await textOf('confirm-model-title'), S.modelAskPrecise);
   assert.equal(await evaluate(`document.activeElement.id`), 'model-ask-no');
-  await key('Escape', 27);
+  await evaluate(`document.getElementById('model-ask-no').click()`);
   await until(`!document.getElementById('confirm-model').open && ${checked} === 'model-light'`, 'unchanged');
   assert.equal(await evaluate(`globalThis.vfsFakeModel`), undefined);
   await ask('model-precise');
   await evaluate(`document.getElementById('model-ask-yes').click()`);
   await until(`globalThis.vfsFakeModel === ${JSON.stringify(MeaningModel.PRECISE)} && ${checked} === 'model-precise'`, 'changed');
-  await until(`!document.getElementById('model-status').hidden`, 'how it goes');
+  await until(`(() => { const r = document.getElementById('model-status').getBoundingClientRect();
+    return r.height > 0 && document.elementFromPoint(r.left + 5, r.bottom - 5)?.id === 'model-status'; })()`, 'how it goes, in sight');
   // R6: the light set still serves, so going back prepares nothing.
   await ask('model-light');
   assert.equal(await textOf('model-ask-lead'), S.modelAskReady);
+  assert.equal(await textOf('model-ask-yes'), S.modelBackToLight);
   await evaluate(`document.getElementById('model-ask-yes').click()`);
   await until(`${checked} === 'model-light'`, 'back');
   await closeSettings();

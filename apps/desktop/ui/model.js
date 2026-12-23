@@ -13,7 +13,7 @@ export function modelQuestion({ S, N }, o, model) {
   const precise = model === MeaningModel.PRECISE;
   const title = precise ? S.modelAskPrecise : S.modelAskLight;
   const no = precise ? S.modelKeepLight : S.modelKeepPrecise;
-  if (o.ready) return { title, lead: S.modelAskReady, facts: [], short: [], note: '', yes: S.modelGoBack, no };
+  if (o.ready) return { title, lead: S.modelAskReady, facts: [], short: [], note: '', yes: precise ? S.modelBackToPrecise : S.modelBackToLight, no };
   let time = S.meaningOfferTimeUnknown;
   if (o.chunks) {
     const t = roughTime(o.secondsFast, o.secondsSlow);
@@ -29,7 +29,7 @@ export function modelQuestion({ S, N }, o, model) {
       [S.meaningOfferDownload, o.downloadBytes ? S.meaningOfferDownloadText(N.size(o.downloadBytes)) : S.meaningOfferDownloadDone, []],
       [S.meaningOfferTime, time, precise && o.chunks ? [S.modelTimeMeasured] : []],
       [S.meaningOfferMemory, S.modelMemory(N.size(o.ramBytes), N.size(o.searchRamBytes)), free(o.freeRamBytes)],
-      [S.modelDisk, S.modelDiskText(N.size(disk)), free(o.freeDiskBytes)],
+      [S.modelDisk, (o.downloadBytes ? S.modelDiskDownload : S.modelDiskText)(N.size(disk)), free(o.freeDiskBytes)],
     ],
     short: [
       lacks(o.freeRamBytes, o.ramBytes) ? S.modelShortMemory(N.size(o.ramBytes), N.size(o.freeRamBytes)) : '',
@@ -51,6 +51,7 @@ export function modelLines(L, st, graphics) {
   if (refused) status = S.modelRefused[refused];
   else if (!meaningOn(st)) status = S.modelNeedsMeaning;
   else if (model && st.phase.kind !== MeaningPhase.FINISHED) status = meaningStatusLine(L, st)?.text ?? '';
+  else if (model === MeaningModel.PRECISE) status = S.modelInUse;
   return { why, status };
 }
 
@@ -106,12 +107,15 @@ export function setupModel({ api, L, $, el, onStatus, onError }) {
   for (const [model, radio] of Object.entries(radios)) radio.addEventListener('change', () => ask(model));
   dialog.addEventListener('close', async () => {
     const model = asked;
-    if (dialog.returnValue === 'change') {
+    const changed = dialog.returnValue === 'change';
+    if (changed) {
       try { onStatus(await api.meaningSetModel(model)); } catch (err) { onError(err); }
     }
     asked = null;
     render();
     radios[radios[model].checked ? model : Object.keys(radios).find((m) => radios[m].checked)].focus();
+    // The line that says how it goes is new, below what was in sight.
+    if (changed) $('model-status').scrollIntoView({ block: 'nearest' });
   });
 
   return {

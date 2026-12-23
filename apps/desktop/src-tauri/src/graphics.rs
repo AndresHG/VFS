@@ -35,11 +35,22 @@ pub fn detect() -> Graphics {
     Graphics::Unsupported
 }
 
+/// Whether a DXGI adapter is Windows drawing with the processor. Without a driver the main one is
+/// the Basic Render Driver, which does not carry the flag; its vendor and device tell it.
+#[cfg(any(test, all(windows, target_arch = "x86_64")))]
+fn emulated(flags: u32, vendor: u32, device: u32) -> bool {
+    /// `DXGI_ADAPTER_FLAG_SOFTWARE`.
+    const SOFTWARE: u32 = 2;
+    const MICROSOFT: u32 = 0x1414;
+    const BASIC_RENDER_DRIVER: u32 = 0x8c;
+    flags & SOFTWARE != 0 || (vendor, device) == (MICROSOFT, BASIC_RENDER_DRIVER)
+}
+
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod windows_card {
     use std::ffi::c_void;
 
-    use windows::Win32::Graphics::Dxgi::{IDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE};
+    use windows::Win32::Graphics::Dxgi::IDXGIFactory1;
     use windows_core::{Interface, GUID, HRESULT};
     use windows_sys::Win32::System::LibraryLoader::{
         GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32,
@@ -89,9 +100,23 @@ mod windows_card {
             let mut cards = (0..).map_while(|i| factory.EnumAdapters1(i).ok());
             Some(cards.any(|card| {
                 card.GetDesc1()
-                    .is_ok_and(|d| d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 == 0)
+                    .is_ok_and(|d| !super::emulated(d.Flags, d.VendorId, d.DeviceId))
                     && device(card.as_raw(), LEVEL_11_0, &DEVICE, std::ptr::null_mut()).is_ok()
             }))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::emulated;
+
+    /// VFS-69 AC-2 (R2): a software renderer counts as no card, also the one Windows shows as the
+    /// main adapter when the driver is missing.
+    #[test]
+    fn a_software_renderer_is_no_card() {
+        assert!(emulated(2, 0x1414, 0x8c));
+        assert!(emulated(0, 0x1414, 0x8c));
+        assert!(!emulated(0, 0x10de, 0x2684));
     }
 }
