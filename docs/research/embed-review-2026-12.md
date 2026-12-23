@@ -19,6 +19,8 @@ Search as the app does it: 1-bit rows centred on the set's mean, int8 rescore, a
 out of the fusion when no document has every word (VFS-29 D17, D19). Expected document in the
 top 5. 29b's 36 meaning-only queries plus 72 new ones, two more per target, written before any
 candidate was run; two of them were reworded afterwards for the public-repo wording check.
+The harness scales the int8 rows per dimension and the app per vector: scored the app's way,
+e5-small keeps its figures and EmbeddingGemma 2 finds 66 instead of 65.
 
 | Model | Spanish (of 78) | English (of 30) | Keyword (of 45) | Gains / losses against e5-small | Sign test |
 |---|---|---|---|---|---|
@@ -101,7 +103,8 @@ graphics card. Memory is private commit; the first two rows ran on an AMD EPYC 9
 | EmbeddingGemma 2, int8 arithmetic | 1,447 ms (11×) | 252 MB, without tokenizer | ≥ 0.9998 |
 | the same on WebGPU, emulated graphics, 5 texts | not meaningful (28 s wall) | 511 MB | ≥ 0.9994 |
 
-- **The shipped model's memory on Windows matches the Mac's** (89 against 85 MB); its first start
+- **The shipped model's memory on Windows matches the Mac's** (89 MB
+  against 85, the shipped worker with its tokenizer in both); its first start
   peaks at 372 MB while it converts the model, and gives it back.
 - **WebGPU loads and gives the right vectors on Windows** through Direct3D 12's software
   renderer. That proves the path, not its speed. It adds two libraries, 23 MB.

@@ -10,7 +10,8 @@ A case is a search and the file name of the document it should have found. Cases
 public. `run` opens the app's content.db read-only and ranks the chunks of the expected
 documents among a fixed sample of the other documents, by meaning only and as the app does
 (bench.shipped_rank). It writes nothing and prints case numbers and counts, never a search or
-a name, so its output can be pasted into a public place.
+a name, so its output can be pasted into a public place; `list` prints both, so its output
+cannot.
 """
 
 import argparse
@@ -57,7 +58,7 @@ def cmd_add(a):
     HOME.mkdir(mode=0o700, parents=True, exist_ok=True)
     with CASES.open("a", encoding="utf-8") as f:
         f.write(json.dumps({"q": a.query, "want": names.pop()}, ensure_ascii=False) + "\n")
-    print(f"Case {len(load_cases())} saved in {CASES}")
+    print(f"Case {len(load_cases())} saved")
 
 
 def cmd_list(_):

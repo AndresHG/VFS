@@ -182,7 +182,8 @@ def dense_rank(docs, names, q, k=K, mean=0.0):
 
 def shipped_rank(docs, names, q, k=K):
     """As shipped since 29c (VFS-29 D19): dense_rank with each vector's sign bits taken after
-    subtracting the mean of the first MEAN_TEXTS texts."""
+    subtracting the mean of the first MEAN_TEXTS texts. One difference: the int8 rows here share
+    a scale per dimension, the app's have one per vector; it moves a model by at most one hit."""
     return dense_rank(docs, names, q, k, mean=docs[:MEAN_TEXTS].mean(0))
 
 
