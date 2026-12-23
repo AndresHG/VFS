@@ -119,6 +119,7 @@ for (const viewport of VIEWPORTS) {
       await assertRingClear(`start view, ${where}`);
       // VFS-56 R4: the Buscador | Chat switch keeps a small margin inside the top bar, also on a
       // short window (0.6.1 feedback: it touched the bar's top edge).
+      await until(`!document.getElementById('views').hidden`, 'the Buscador | Chat switch');
       const gaps = await evaluate(`(() => {
         const bar = document.querySelector('.appbar').getBoundingClientRect();
         const tabs = document.querySelector('.views-tabs').getBoundingClientRect();

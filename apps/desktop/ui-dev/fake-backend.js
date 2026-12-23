@@ -521,6 +521,12 @@ function fakeAi(mode) {
         for (const cb of textCbs) cb({ askId, text: word });
       }
     }
+    // For tests: an answer held open stays so until it is released or cancelled, so a slow
+    // machine cannot miss it.
+    while (globalThis.vfsFakeHoldAnswer) {
+      await sleep(20);
+      if (cancelled.has(askId)) throw { code: AiErrorCode.CANCELLED, message: 'cancelled' };
+    }
   };
   const contrato = { fileId: 101, name: 'Contrato alquiler.pdf', pages: [2], text: 'La parte arrendataria entrega en este acto la cantidad de 1.200 euros en concepto de fianza.' };
   const recibo = { fileId: 102, name: 'Recibo fianza.docx', pages: [], text: 'Recibí 1.200 euros por transferencia, en concepto de fianza del piso de la calle Mayor.' };

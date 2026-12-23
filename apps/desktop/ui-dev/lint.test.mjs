@@ -96,7 +96,7 @@ const SCREENS = {
     await until(`document.getElementById('ai-notice').open`, 'the first-use notice');
     await check('first-use notice');
     await evaluate(`document.querySelector('#ai-notice button[value=ok]').click()`);
-    await until(`document.querySelector('.chat-turn-meta')`, 'the answer');
+    await until(`document.querySelector('.chat-turn-meta') && !document.getElementById('chat-send').hidden`, 'the answer, and the send button back');
     await evaluate(`document.querySelectorAll('details').forEach((d) => { d.open = true; })`);
     await evaluate(`document.querySelectorAll('.chat-tool[aria-expanded=false]').forEach((b) => b.click())`);
     await check('answer');

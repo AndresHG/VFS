@@ -696,15 +696,18 @@ test('the model pick is saved and locked while answering', async () => {
     assert.deepEqual(opts, ['Haiku · más barato', 'Sonnet · unas 20 veces más caro']);
     assert.equal(await b.evaluate(`document.getElementById('ai-model').value`), ModelTier.CHEAP);
     await b.choose('ai-model', ModelTier.MID);
+    await b.evaluate(`globalThis.vfsFakeHoldAnswer = true`);
     await send(b, '¿fianza?');
     await acceptNotice(b);
     await b.until(`document.getElementById('ai-model').disabled
       && !document.getElementById('chat-cancel').hidden && document.getElementById('chat-send').hidden`, 'locked while answering');
+    await b.evaluate(`globalThis.vfsFakeHoldAnswer = false`);
     await b.until(`document.querySelector('.chat-turn-meta')`, 'the answer');
     await b.until(`!document.getElementById('ai-model').disabled`, 'unlocked after');
     assert.equal(await b.evaluate(`globalThis.vfsFakeAnswerModel`), 'claude-sonnet-5-5', 'the saved pick reached the ask');
 
     // «Cancelar» stops the stream: the turn says so and the controls come back.
+    await b.evaluate(`globalThis.vfsFakeHoldAnswer = true`);
     await send(b, '¿y otra cosa?');
     await b.until(`document.querySelectorAll('.chat-turn').length === 2
       && document.querySelectorAll('.chat-turn')[1].querySelector('.ai-stream')?.textContent`, 'streaming');
@@ -724,6 +727,7 @@ test('a new chat stops the answer still streaming', async () => {
   try {
     await b.load('&ai=ok');
     await openChat(b);
+    await b.evaluate(`globalThis.vfsFakeHoldAnswer = true`);
     await send(b, '¿fianza?');
     await acceptNotice(b);
     await b.until(`document.querySelector('.chat-turn .ai-stream')?.textContent`, 'streaming');

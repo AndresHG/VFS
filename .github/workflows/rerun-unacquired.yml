@@ -1,0 +1,28 @@
+# Runs again a ci job that GitHub cancelled because no machine took it, twice at most; never one
+# that failed (scripts/rerun_unacquired.py). `workflow_run` uses main's copy of this file and of
+# the script, so no pull request's code runs with this token.
+name: rerun-unacquired
+
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+
+permissions:
+  actions: write
+  checks: read
+  contents: read
+
+jobs:
+  rerun:
+    if: github.event.workflow_run.conclusion != 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 scripts/rerun_unacquired.py "$RUN_ID"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
