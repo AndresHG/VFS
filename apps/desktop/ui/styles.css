@@ -1080,7 +1080,9 @@ dialog h2 { margin: 0; font-size: var(--t-title); }
    Its text scrolls between the title and the buttons, both always in sight. */
 #confirm-meaning { width: min(36rem, calc(100% - 2rem)); max-block-size: calc(100% - 2rem); }
 #confirm-meaning[open] { display: flex; flex-direction: column; }
-#confirm-meaning-desc { min-block-size: 0; overflow-y: auto; overscroll-behavior: contain; }
+/* Room around it for its focus ring. */
+#confirm-meaning-desc { min-block-size: 0; overflow-y: auto; overscroll-behavior: contain; margin: var(--s2) calc(-1 * var(--s2)) 0; padding-inline: var(--s2); }
+#meaning-offer-lead { margin-block-start: var(--s1); }
 #meaning-action { justify-self: start; margin-block-start: var(--s2); }
 #confirm-meaning dd::first-letter { text-transform: uppercase; }
 #confirm-meaning .confirm-actions { flex-wrap: wrap; }
@@ -1577,12 +1579,13 @@ dialog h2 { margin: 0; font-size: var(--t-title); }
 .chat-composer-bar { display: flex; align-items: center; gap: var(--s2); }
 .chat-composer-bar .btn { flex: none; }
 .chat-select { min-inline-size: 0; }
-.chat-composer-gap { flex: 1; }
 .chat-select select {
   min-block-size: 2.25rem; max-inline-size: min(16rem, 100%); padding: 0 var(--s3); text-overflow: ellipsis;
   border: 1px solid var(--line); border-radius: 999px; background: var(--sunk); color: var(--ink); font-size: var(--t-meta);
 }
-.chat-model select { background: transparent; border-color: transparent; color: var(--ink-2); }
+/* The model gives way first, down to its shortest label. */
+.chat-model { flex-shrink: 1000; min-inline-size: 10rem; margin-inline-start: auto; }
+.chat-model select { padding-inline-start: var(--s1); background: transparent; border-color: transparent; color: var(--ink-2); }
 .chat-send { inline-size: var(--target); padding: 0; border-radius: 999px; justify-content: center; }
 .chat-send[hidden], #chat-cancel[hidden] { display: none; }
 .chat-meta { margin: var(--s1) auto 0; max-inline-size: 48rem; color: var(--ink-2); font-size: var(--t-small); font-weight: 400; text-align: center; }

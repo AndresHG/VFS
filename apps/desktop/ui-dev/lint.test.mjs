@@ -100,7 +100,7 @@ const SCREENS = {
     await evaluate(`document.querySelectorAll('details').forEach((d) => { d.open = true; })`);
     await evaluate(`document.querySelectorAll('.chat-tool[aria-expanded=false]').forEach((b) => b.click())`);
     await check('answer');
-    // Whatever the labels beside it, the send button ends its row.
+    // Whatever the labels beside it (VFS-64), the send button ends its row.
     assert.ok(await evaluate(`Math.abs(document.getElementById('chat-send').getBoundingClientRect().right - document.querySelector('.chat-composer-bar').getBoundingClientRect().right) < 2 && document.getElementById('chat-send').offsetTop < document.getElementById('chat-scope').offsetTop + document.getElementById('chat-scope').offsetHeight`), 'the send button ends the line of the selects');
     // A narrow window folds the chat list behind «Chats».
     if (await evaluate(`!!document.getElementById('chat-side-toggle').offsetParent`)) {
