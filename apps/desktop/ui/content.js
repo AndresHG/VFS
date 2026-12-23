@@ -101,38 +101,86 @@ export function contentStatusLine({ S, N }, st) {
   }
 }
 
-/** What the meaning part of the Ajustes section offers (VFS-29 R7). */
-export const MeaningAction = Object.freeze({ PAUSE: 'pause', RESUME: 'resume' });
+/** What the meaning part of the Ajustes section offers (VFS-29 R7, VFS-63 R3). */
+export const MeaningAction = Object.freeze({ PAUSE: 'pause', RESUME: 'resume', CHOOSE: 'choose', RETRY: 'retry' });
 
 /** Search by meaning is switched on in status `st` (a `meaning_status` answer, or null). */
 export function meaningOn(st) {
   return !!st?.settings?.enabled;
 }
 
-/** The confirmation's sentence before anything is downloaded (VFS-29 R1a). `o` is
- *  `meaning_offer`'s answer: {downloadBytes, chunks, secondsFast, secondsSlow, ramBytes,
- *  searchRamBytes, idleMinutes}. */
-export function meaningOfferText({ S, N }, o) {
-  const t = roughTime(o.secondsFast, o.secondsSlow);
-  const time = S.timeRange[t.unit](N.count(t.lo), N.count(t.hi));
-  return S.meaningConfirmBody(N.size(o.downloadBytes), time, N.size(o.ramBytes), N.size(o.searchRamBytes), N.count(o.idleMinutes));
+/** Chosen folders the confirmation names; the rest are counted. */
+const OFFER_FOLDERS = 3;
+
+/** `st` (a `content_status` answer) still has documents to read. */
+function stillReading(st) {
+  return contentOn(st) && st.done < st.total;
 }
 
-/** The line under the switch for status `st` (VFS-29 R1a, R7): {text, action} or null. */
-export function meaningStatusLine({ S, N }, st) {
+/**
+ * The confirmation before anything is downloaded (VFS-29 R1a, VFS-63 R1, R2): {title, lead,
+ * facts: [[label, text, lines]], note, choose, yes}; `yes` is '' with no folder chosen, when
+ * there is nothing to prepare yet. `o` is `meaning_offer`'s answer: {downloadBytes,
+ * foldersChosen, documents, totalDocuments, chunks, secondsFast, secondsSlow, ramBytes,
+ * searchRamBytes, idleMinutes}; `folders` the chosen folders' names; `content` the content
+ * status; `unreadable` says the choice could not be read.
+ */
+export function meaningOffer({ S, N }, o, { folders = [], content = null, unreadable = false } = {}) {
+  if (!o.foldersChosen) {
+    return {
+      title: S.meaningOfferNoneTitle, lead: unreadable ? S.scopeUnreadable : S.meaningOfferNoneLead,
+      facts: [], note: S.meaningOfferNoneNote, choose: S.meaningChoose, yes: '',
+    };
+  }
+  const installed = !o.downloadBytes;
+  let time = S.meaningOfferTimeUnknown;
+  if (o.documents) {
+    const t = roughTime(o.secondsFast, o.secondsSlow);
+    const range = S.timeRange[t.unit](N.count(t.lo), N.count(t.hi));
+    time = installed ? S.meaningOfferTimeAgain(range) : S.meaningOfferTimeText(range);
+  }
+  const named = folders.slice(0, OFFER_FOLDERS);
+  if (folders.length > named.length) named.push(S.meaningOfferMore(N.count(folders.length - named.length)));
+  return {
+    title: S.meaningConfirmTitle,
+    lead: S.meaningOfferLead,
+    facts: [
+      [S.meaningOfferDocs, S.meaningOfferDocsText(S.scopeDocs(N.count(o.documents)), N.count(o.totalDocuments)), named],
+      [S.meaningOfferDownload, installed ? S.meaningOfferDownloadDone : S.meaningOfferDownloadText(N.size(o.downloadBytes)), []],
+      [S.meaningOfferTime, time, []],
+      [S.meaningOfferMemory, S.meaningOfferMemoryText(N.size(o.ramBytes), N.size(o.searchRamBytes), N.count(o.idleMinutes)), []],
+    ],
+    note: [stillReading(content) ? S.meaningOfferReading(N.count(content.done), N.count(content.total)) : '', S.meaningOfferPrivate]
+      .filter(Boolean).join(' '),
+    choose: S.meaningOfferChange,
+    yes: installed ? S.meaningConfirmYesAgain : S.meaningConfirmYes,
+  };
+}
+
+/** The line under the switch for status `st` (VFS-29 R1a, R7; VFS-63 R3, R5): {text, action}
+ *  or null. `content` is the content status; `unreadable` as in `meaningOffer`. */
+export function meaningStatusLine({ S, N }, st, { content = null, unreadable = false } = {}) {
   if (!meaningOn(st)) return null;
   const { kind, reason } = st.phase;
   switch (kind) {
     case MeaningPhase.DOWNLOADING:
       return { text: S.meaningDownloading(N.size(st.phase.done), N.size(st.phase.total)), action: MeaningAction.PAUSE };
-    case MeaningPhase.NO_CONTENT:
-      return { text: S.meaningNoContent, action: null };
+    case MeaningPhase.NO_FOLDERS:
+      return { text: unreadable ? S.scopeUnreadable : S.meaningNoFolders, action: MeaningAction.CHOOSE };
+    case MeaningPhase.NO_CONTENT: {
+      if (!stillReading(content) || !content.done) return { text: S.meaningNoContent, action: null };
+      const say = st.searchable ? S.meaningMoreWhenRead : S.meaningUntilRead;
+      const parts = [say(N.count(content.done), N.count(content.total))];
+      if (content.phase.kind === ContentPhase.PAUSED) parts.push(S.meaningReadingPaused);
+      return { text: parts.join(' '), action: null };
+    }
     case MeaningPhase.PAUSED:
       return { text: S.meaningPaused, action: MeaningAction.RESUME };
     case MeaningPhase.FINISHED:
-      return { text: S.meaningFinished, action: null };
+      return st.searchable ? { text: S.meaningFinished, action: null }
+        : { text: S.meaningNothingRead, action: MeaningAction.CHOOSE };
     case MeaningPhase.FAILED:
-      return { text: S.meaningFailed, action: null };
+      return { text: S.meaningFailed, action: MeaningAction.RETRY };
     case MeaningPhase.EMBEDDING:
     case MeaningPhase.WAITING: {
       const parts = [st.total ? S.meaningEmbedding(N.count(st.done), N.count(st.total)) : S.meaningPreparing];

@@ -27,10 +27,10 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest, macos-latest]
-    # GitHub cancels macos-latest and macos-15 jobs for want of a free Apple silicon machine, so the
-    # macOS job runs on xcode-27, also Apple silicon (macos-15-intel has no ONNX Runtime build). Back to
+    # GitHub cancels macos-latest, macos-15 and xcode-27 jobs for want of a free machine, so the macOS
+    # job runs on macos-26, also Apple silicon (macos-15-intel has no ONNX Runtime build). Back to
     # matrix.os once macos-latest starts jobs again. The name stays: the ruleset of main requires it.
-    runs-on: ${{ matrix.os == 'macos-latest' && 'xcode-27' || matrix.os }}
+    runs-on: ${{ matrix.os == 'macos-latest' && 'macos-26' || matrix.os }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

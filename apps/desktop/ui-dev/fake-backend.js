@@ -81,7 +81,7 @@ function fakeScope() {
     counts: counts(saved),
   });
   const parentOf = (d) => dirs.find((p) => p.rel === d.rel.split('/').slice(0, -1).join('/') && p !== d);
-  return {
+  const api = {
     async aiScopeGet() { await sleep(20); return view(); },
     async aiScopePreview(scope) { return counts(scope); },
     async aiScopeSave(scope) { saved = clone(scope); return view(); },
@@ -133,6 +133,7 @@ function fakeScope() {
     },
     async aiScopeFolderDocs(paths) { return paths.map(under); },
   };
+  return { api, chosen: () => view().file === ScopeFile.CHOSEN };
 }
 
 /** `?scenario=` values (see the header). */
@@ -397,19 +398,23 @@ function fakeContent(mode, files, calls, meaningSt, still) {
   };
 }
 /** VFS-29: search by meaning: a download, then the passages prepared, then ready. `on` starts
- *  it ready. Content hits from it carry `byMeaning` on every third hit while ready. */
-function fakeMeaning(mode) {
+ *  it ready; `nofolders` starts it on with no folder chosen (VFS-63), `failed` after a failed run (VFS-64). Content hits from it carry `byMeaning` on every third hit while ready. */
+function fakeMeaning(mode, scope) {
   const st = {
-    settings: { enabled: mode === 'on', paused: false },
-    phase: { kind: mode === 'on' ? MeaningPhase.FINISHED : MeaningPhase.OFF },
+    settings: { enabled: ['on', 'nofolders', 'failed'].includes(mode), paused: false },
+    phase: { kind: mode === 'on' ? MeaningPhase.FINISHED : mode === 'failed' ? MeaningPhase.FAILED : mode === 'nofolders' ? MeaningPhase.NO_FOLDERS : MeaningPhase.OFF },
     done: 0, total: 0, secondsLeft: null, searchable: mode === 'on',
   };
   const cbs = new Set();
   const emit = () => { for (const cb of cbs) cb(structuredClone(st)); };
   const total = 3400;
   let downloaded = 0;
-  setInterval(() => {
-    if (!st.settings.enabled || st.settings.paused || st.phase.kind === MeaningPhase.FINISHED) return;
+  setInterval(async () => {
+    if (!st.settings.enabled || st.settings.paused || [MeaningPhase.FINISHED, MeaningPhase.FAILED].includes(st.phase.kind)) return;
+    if (!(await scope()).counts.visible) { // VFS-63: nothing chosen, nothing downloaded
+      if (st.phase.kind !== MeaningPhase.NO_FOLDERS) { st.phase = { kind: MeaningPhase.NO_FOLDERS }; emit(); }
+      return;
+    }
     if (downloaded < 158e6) {
       downloaded = Math.min(158e6, downloaded + 20e6);
       st.phase = { kind: MeaningPhase.DOWNLOADING, done: downloaded, total: 158e6 };
@@ -428,7 +433,7 @@ function fakeMeaning(mode) {
   const status = () => {
     if (!st.settings.enabled) st.phase = { kind: MeaningPhase.OFF };
     else if (st.settings.paused) st.phase = { kind: MeaningPhase.PAUSED };
-    else if (st.phase.kind === MeaningPhase.OFF || st.phase.kind === MeaningPhase.PAUSED) st.phase = { kind: MeaningPhase.EMBEDDING };
+    else if ([MeaningPhase.OFF, MeaningPhase.PAUSED, MeaningPhase.FAILED].includes(st.phase.kind)) st.phase = { kind: MeaningPhase.EMBEDDING };
     emit();
     return structuredClone(st);
   };
@@ -439,9 +444,11 @@ function fakeMeaning(mode) {
       async onMeaningStatus(cb) { cbs.add(cb); return () => cbs.delete(cb); },
       async meaningOffer() {
         await sleep(40);
-        return { downloadBytes: 158e6, chunks: total, secondsFast: Math.round(total * 0.09), secondsSlow: Math.round(total * 0.23), ramBytes: 100 * 2 ** 20, searchRamBytes: 60 * 2 ** 20, idleMinutes: 5 };
+        const { file, counts: c } = await scope();
+        return { downloadBytes: downloaded ? 0 : 158e6, foldersChosen: file === ScopeFile.CHOSEN, documents: c.visible, totalDocuments: c.total,
+          chunks: c.visible * 10, secondsFast: c.secondsFast, secondsSlow: c.secondsSlow, ramBytes: 100 * 2 ** 20, searchRamBytes: 60 * 2 ** 20, idleMinutes: 5 };
       },
-      async meaningSetEnabled(on) { st.settings.enabled = on; if (on) st.settings.paused = false; return status(); },
+      async meaningSetEnabled(on) { globalThis.vfsFakeMeaningOn = on; st.settings.enabled = on; if (on) st.settings.paused = false; return status(); },
       async meaningSetPaused(p) { st.settings.paused = p; return status(); },
       async meaningWarm() {},
       // VFS-53: two related documents, the first in the same folder as document 1.
@@ -491,6 +498,8 @@ function fakeAi(mode) {
     }],
   };
   const textCbs = new Set();
+  const folders = fakeScope();
+  let asks = 0;
   const cancelled = new Set();
   // VFS-49: chats in memory, as ai.db keeps them; one saved chat from yesterday to list.
   const chats = new Map();
@@ -577,7 +586,8 @@ function fakeAi(mode) {
       key: k ? { state: KeyState.SAVED, ...k } : { state: KeyState.NONE },
       capNano: st.capNano,
       monthNano: st.records.reduce((n, r) => n + r.costNano, 0),
-      store: true,
+      store: mode !== 'latestore' || ++asks > 3, // VFS-64: `?ai=latestore`, there after a few asks
+      foldersChosen: mode !== 'noscope' || folders.chosen(), // VFS-64: `?ai=noscope`, none until saved
     });
   };
   const save = (provider, key, place) => {
@@ -607,7 +617,7 @@ function fakeAi(mode) {
     async aiSetCap(capNano) { st.capNano = capNano; return status(); },
     async aiRecords() { await sleep(30); return clone(st.records); },
     async aiClearRecords() { st.records = []; },
-    ...fakeScope(),
+    ...folders.api,
     async onAnswerText(cb) { textCbs.add(cb); return () => textCbs.delete(cb); },
     async aiChatSend(askId, chatId, scope, question, confirmed) {
       // VFS-47 AC-2: the answer model the shell would pick from the saved settings, for tests.
@@ -618,7 +628,7 @@ function fakeAi(mode) {
       globalThis.vfsFakeLastScope = scope;
       if (chatId != null && !chats.has(chatId)) throw { code: AiErrorCode.NO_CHAT, message: 'chat not found' };
       if (mode === 'cap' && !confirmed) throw { code: AiErrorCode.CAP_REACHED, message: 'spent 5000000000 of 5000000000' };
-      if (mode === 'noscope') throw { code: AiErrorCode.SCOPE_EMPTY, message: 'no folders chosen' };
+      if (mode === 'noscope' && !folders.chosen()) throw { code: AiErrorCode.SCOPE_EMPTY, message: 'no folders chosen' };
       const a = answers[mode] || answers.ok;
       const follow = chatId != null && chats.get(chatId).turns.length > 0;
       const shown = follow
@@ -733,7 +743,8 @@ export function createFakeBackend(params) {
   };
   const updateCbs = new Set();
   const fakeCalls = { searchSources: 0, contentSearch: 0, contentOffer: 0, reveal: 0, openProjectPage: 0, lastProjectPage: null };
-  const meaning = fakeMeaning(params.get('meaning'));
+  const ai = fakeAi(params.get('ai') || '');
+  const meaning = fakeMeaning(params.get('meaning'), () => ai.aiScopeGet());
   const content = fakeContent(params.get('content'), corpus.files, fakeCalls, meaning.st, params.has('still'));
   const bookmarkCbs = new Set();
   // VFS-44: Firefox holds the sample bookmarks; Chrome is installed and holds none.
@@ -1078,7 +1089,7 @@ export function createFakeBackend(params) {
     fakeCalls,
     /** Tests: the index-change event the indexer sends while it scans. */
     fakeIndexChanged() { for (const cb of changedCbs) cb(); },
-    ...fakeAi(params.get('ai') || ''),
+    ...ai,
 
     async getProgress() { await sleep(20); return progress(); },
     async rescan(id) {

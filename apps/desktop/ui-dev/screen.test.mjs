@@ -150,8 +150,11 @@ test('every button and field has an accessible name', () => {
     pause: /pause\.textContent = actions\.paused \? S\.resume : S\.pause/,
     // VFS-21: shown only with an action, whose text it carries.
     'update-action': /action\.hidden = !view\.action;\s*action\.textContent = view\.action/,
-    // VFS-29: shown only with an action, «Pausar» or «Reanudar».
-    'meaning-action': /action\.hidden = !line\?\.action;\s*action\.textContent = line\?\.action === MeaningAction\.RESUME \? S\.meaningResume : S\.meaningPause/,
+    // VFS-29: shown only with an action: «Pausar», «Reanudar», «Elegir carpetas…» or «Reintentar».
+    'meaning-action': /action\.hidden = !line\?\.action;\s*action\.textContent = \{\s*\[MeaningAction\.CHOOSE\]: S\.meaningChoose, \[MeaningAction\.RESUME\]: S\.meaningResume, \[MeaningAction\.RETRY\]: S\.contentRetry,\s*\}\[line\?\.action\] \?\? S\.meaningPause/,
+    // VFS-63: the confirmation's buttons, from its view; «Activar» hides without a text.
+    'meaning-offer-choose': /\$\('meaning-offer-choose'\)\.textContent = view\.choose/,
+    'meaning-offer-yes': /\$\('meaning-offer-yes'\)\.textContent = view\.yes;\s*\$\('meaning-offer-yes'\)\.hidden = !view\.yes/,
   };
   for (const m of html.matchAll(/<button\b([^>]*)>([\s\S]*?)<\/button>/g)) {
     const [, attrs, inner] = m;

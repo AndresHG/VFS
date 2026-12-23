@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use vfs_content::ai_scope::AiScope;
 use vfs_content::pace::PaceConfig;
 use vfs_content::service::{Probes, WaitKind};
 use vfs_core::probes::CpuSample;
@@ -41,15 +42,33 @@ impl Probes for FakeProbes {
 }
 
 /// Serves the files; fails the first `fail_first` requests.
-struct Server(HashMap<String, Vec<u8>>, std::sync::atomic::AtomicUsize);
+struct Server {
+    files: HashMap<String, Vec<u8>>,
+    fail_first: std::sync::atomic::AtomicUsize,
+    endless: bool,
+}
+
+/// A download that never ends.
+struct Endless;
+
+impl Read for Endless {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        std::thread::sleep(Duration::from_millis(5));
+        buf[0] = b'x';
+        Ok(1)
+    }
+}
 
 impl Fetch for Server {
     fn get(&self, url: &str) -> std::io::Result<Box<dyn Read + Send>> {
-        if self.1.load(Ordering::SeqCst) > 0 {
-            self.1.fetch_sub(1, Ordering::SeqCst);
+        if self.endless {
+            return Ok(Box::new(Endless));
+        }
+        if self.fail_first.load(Ordering::SeqCst) > 0 {
+            self.fail_first.fetch_sub(1, Ordering::SeqCst);
             return Err(std::io::Error::other("unreachable for now"));
         }
-        match self.0.get(url) {
+        match self.files.get(url) {
             Some(b) => Ok(Box::new(std::io::Cursor::new(b.clone()))),
             None => Err(std::io::Error::other(format!("404 {url}"))),
         }
@@ -67,11 +86,13 @@ struct App {
     log: Arc<std::sync::Mutex<Vec<Status>>>,
     /// Requests the server fails before it answers.
     fail_first: usize,
+    endless_download: bool,
     /// Raise `busy`, once, when this many texts are embedded (a pace wait part way through a
     /// run).
     busy_after: Option<u64>,
     /// Embed only what the AI may read, as the app does (VFS-55 R5a).
     follow_ai_scope: bool,
+    change_quiet: Duration,
 }
 
 impl App {
@@ -90,8 +111,10 @@ impl App {
             busy: Arc::new(AtomicBool::new(false)),
             log: Arc::default(),
             fail_first: 0,
+            endless_download: false,
             busy_after: None,
             follow_ai_scope: false,
+            change_quiet: Duration::from_millis(100),
         }
     }
 
@@ -131,14 +154,15 @@ impl App {
                 name_wait: Duration::from_millis(50),
                 ..PaceConfig::default()
             },
-            change_quiet: Duration::from_millis(100),
+            change_quiet: self.change_quiet,
             retry_first: Duration::from_millis(100),
             follow_ai_scope: self.follow_ai_scope,
         };
-        let server = Server(
-            HashMap::from([("https://h/model".to_string(), b"model".to_vec())]),
-            std::sync::atomic::AtomicUsize::new(self.fail_first),
-        );
+        let server = Server {
+            files: HashMap::from([("https://h/model".to_string(), b"model".to_vec())]),
+            fail_first: std::sync::atomic::AtomicUsize::new(self.fail_first),
+            endless: self.endless_download,
+        };
         let log = Arc::clone(&self.log);
         let busy = Arc::clone(&self.busy);
         let busy_after = self.busy_after;
@@ -225,31 +249,179 @@ fn switched_on_it_downloads_embeds_and_serves() {
     );
 }
 
-/// VFS-55 AC-11 (R5a): following the AI scope, as the app does, with no folder chosen the
-/// run embeds nothing.
+/// Adds the folder `name` to the index, with `docs` read documents in it, and gives its path.
+fn index_folder(app: &App, name: &str, docs: usize) -> String {
+    use vfs_core::db::{self, ingest};
+    let root = app.data.join(name).to_string_lossy().into_owned();
+    vfs_core::Vfs::open(&app.db).unwrap().shutdown();
+    let mut conn = db::open_rw(&app.db).unwrap();
+    let tx = conn.transaction().unwrap();
+    let root_id = ingest::insert_root(&tx, name, &root).unwrap();
+    let sql = "SELECT id FROM dirs WHERE root_id = ?1";
+    let top: i64 = tx.query_row(sql, [root_id], |r| r.get(0)).unwrap();
+    let mut files = Vec::new();
+    for i in 0..docs {
+        let file = format!("{i}.txt");
+        let f = ingest::NewFile {
+            name: &file,
+            size: 1,
+            mtime: 1,
+            lossy: false,
+        };
+        ingest::insert_file(&tx, top, &f).unwrap();
+        files.push((tx.last_insert_rowid(), file));
+    }
+    tx.commit().unwrap();
+    for (id, file) in files {
+        let text = format!("El texto {file} de {name}.");
+        vfs_content::testing::write_doc_at(&app.db, id, top, &file, &text).unwrap();
+    }
+    root
+}
+
+/// Saves the folders the AI may read and tells the service, as the app does.
+fn choose(app: &App, svc: &MeaningService, include: &[&String]) {
+    let scope = AiScope {
+        include: include.iter().map(|s| s.to_string()).collect(),
+        ..AiScope::default()
+    };
+    vfs_content::ai_scope::save(&app.data, &scope).unwrap();
+    svc.notify_scope_changed();
+}
+
+fn stored(app: &App) -> usize {
+    let store = vfs_semantic::store::Store::open(&app.db).unwrap();
+    let set = store.search_set().unwrap().expect("a complete set").0;
+    store.hashes(set).unwrap().len()
+}
+
+/// VFS-55 AC-11 (R5a), VFS-63 AC-3 (R3), AC-4 (R4): following the AI scope, as the app does,
+/// with no folder chosen nothing is downloaded, embedded or served and the status says why;
+/// choosing one starts a run at once, without the wait for content indexing to settle.
 #[test]
-fn it_embeds_only_what_the_ai_may_read() {
+fn with_no_folder_chosen_it_waits_for_one() {
     let app = App {
         follow_ai_scope: true,
-        ..App::new(3)
+        change_quiet: Duration::from_secs(600),
+        ..App::new(0)
     };
+    let root = index_folder(&app, "datos", 1);
     let svc = app.start("https://h/model");
     svc.set_enabled(true);
-    let s = wait_for(&svc, "finished", |s| s.phase == Phase::Finished);
-    assert_eq!((s.done, s.total), (0, 0), "{s:?}");
-    let store = vfs_semantic::store::Store::open(&app.db).unwrap();
-    assert!(store.locations().unwrap().is_empty());
-    // A scope change starts a run (R5a).
-    let before = app.log.lock().unwrap().len();
-    svc.notify_scope_changed();
+    let s = wait_for(&svc, "no folders", |s| s.phase == Phase::NoFolders);
+    assert_eq!((s.done, s.total, s.searchable), (0, 0, false), "{s:?}");
+    assert!(svc.ranker().is_none());
+    assert!(!service::model_dir(&app.data).exists(), "no download");
+    svc.notify_content_changed(); // new text reported too: it does not delay the choice
+    choose(&app, &svc, &[&root]);
+    wait_for(&svc, "finished", |s| s.phase == Phase::Finished);
+    assert!(service::model_dir(&app.data).join("model.onnx").is_file());
+    choose(&app, &svc, &[]);
+    wait_for(&svc, "no folders again", |s| {
+        s.phase == Phase::NoFolders && !s.searchable
+    });
     let t = Instant::now();
-    while app.log.lock().unwrap().len() == before {
-        assert!(
-            t.elapsed() < Duration::from_secs(30),
-            "no run after the scope changed"
-        );
+    while stored(&app) > 0 {
+        assert!(t.elapsed() < Duration::from_secs(60), "the vectors stay");
         std::thread::sleep(Duration::from_millis(20));
     }
+}
+
+/// VFS-63 AC-3 (R3): a choice that cannot be read, and one emptied while documents wait to be
+/// read, stop serving at once, also after a restart, although the vectors are kept on disk;
+/// they serve again with the choice.
+#[test]
+fn without_a_choice_the_kept_vectors_do_not_serve() {
+    let app = App {
+        follow_ai_scope: true,
+        ..App::new(0)
+    };
+    let root = index_folder(&app, "datos", 2);
+    let svc = app.start("https://h/model");
+    choose(&app, &svc, &[&root]);
+    svc.set_enabled(true);
+    let ready = |s: &Status| s.phase == Phase::Finished && s.searchable;
+    wait_for(&svc, "finished", ready);
+
+    vfs_content::testing::set_queued(&app.db, 1, true).unwrap();
+    choose(&app, &svc, &[]);
+    assert!(svc.ranker().is_none(), "emptied");
+    wait_for(&svc, "no folders", |s| s.phase == Phase::NoFolders);
+    vfs_content::testing::set_queued(&app.db, 1, false).unwrap();
+
+    choose(&app, &svc, &[&root]);
+    wait_for(&svc, "finished again", ready);
+    let file = app.data.join(vfs_content::ai_scope::SCOPE_FILE);
+    std::fs::write(&file, "{").unwrap();
+    svc.notify_scope_changed();
+    assert!(svc.ranker().is_none(), "unreadable");
+    wait_for(&svc, "unreadable", |s| s.phase == Phase::NoFolders);
+    drop(svc);
+    let svc = app.start("https://h/model");
+    assert!(svc.ranker().is_none(), "unreadable after a restart");
+    assert_eq!(stored(&app), 2, "the vectors are kept");
+    choose(&app, &svc, &[&root]);
+    assert!(svc.ranker().is_some(), "chosen again");
+}
+
+/// VFS-63 AC-5 (R5): chosen folders with no read document finish without serving, which the
+/// status line tells apart from being ready.
+#[test]
+fn chosen_folders_with_no_document_do_not_serve() {
+    let app = App {
+        follow_ai_scope: true,
+        ..App::new(0)
+    };
+    index_folder(&app, "otros", 2);
+    let empty = index_folder(&app, "vacia", 0);
+    let svc = app.start("https://h/model");
+    choose(&app, &svc, &[&empty]);
+    svc.set_enabled(true);
+    let s = wait_for(&svc, "finished", |s| s.phase == Phase::Finished);
+    assert!(!s.searchable && svc.ranker().is_none(), "{s:?}");
+}
+
+/// VFS-63 AC-4 (R4): removing the folders ends a download in flight.
+#[test]
+fn removing_the_folders_ends_the_download() {
+    let app = App {
+        follow_ai_scope: true,
+        endless_download: true,
+        ..App::new(0)
+    };
+    let root = index_folder(&app, "datos", 1);
+    let svc = app.start("https://h/model");
+    choose(&app, &svc, &[&root]);
+    svc.set_enabled(true);
+    let downloading = |s: &Status| matches!(s.phase, Phase::Downloading { .. });
+    wait_for(&svc, "downloading", downloading);
+    choose(&app, &svc, &[]);
+    wait_for(&svc, "no folders", |s| s.phase == Phase::NoFolders);
+}
+
+/// VFS-63 AC-4 (R4): another choice ends the run in flight; the next one embeds the folders
+/// chosen now and not the rest of the old ones.
+#[test]
+fn another_choice_ends_the_run_in_flight() {
+    let app = App {
+        follow_ai_scope: true,
+        busy_after: Some(1),
+        ..App::new(0)
+    };
+    let many = index_folder(&app, "muchos", 100);
+    let few = index_folder(&app, "pocos", 3);
+    let svc = app.start("https://h/model");
+    choose(&app, &svc, &[&many]);
+    svc.set_enabled(true);
+    wait_for(&svc, "part way", |s| {
+        s.done > 0 && matches!(s.phase, Phase::Waiting { .. })
+    });
+    choose(&app, &svc, &[&few]);
+    app.busy.store(false, Ordering::Relaxed);
+    wait_for(&svc, "finished", |s| s.phase == Phase::Finished);
+    assert_eq!(stored(&app), 3);
+    let log = app.log.lock().unwrap();
+    assert!(log.iter().all(|s| s.done < 100), "the old run went on");
 }
 
 /// VFS-29 AC-4 (R4): with the switch on, a document content indexing reads later is

@@ -904,9 +904,9 @@ progress:not([value])::-webkit-progress-bar { background: transparent; }
 
 .toast {
   position: fixed;
-  inset-inline: 0;
-  bottom: 5rem;
-  margin-inline: auto;
+  inset: auto 0 5rem;
+  margin: 0 auto;
+  border: 0;
   width: fit-content;
   max-width: min(40rem, calc(100% - 2rem));
   padding: var(--s3) var(--s4);
@@ -1076,6 +1076,23 @@ dialog h2 { margin: 0; font-size: var(--t-title); }
 .confirm p { margin: var(--s3) 0 0; }
 .confirm-path { font-weight: 700; overflow-wrap: anywhere; }
 .confirm-actions { display: flex; justify-content: flex-end; gap: var(--s3); margin-top: var(--s5); }
+/* VFS-63: the confirmation of search by meaning: a fact per row, the folder choice at the left.
+   Its text scrolls between the title and the buttons, both always in sight. */
+#confirm-meaning { width: min(36rem, calc(100% - 2rem)); max-block-size: calc(100% - 2rem); }
+#confirm-meaning[open] { display: flex; flex-direction: column; }
+/* Room around it for its focus ring. */
+#confirm-meaning-desc { min-block-size: 0; overflow-y: auto; overscroll-behavior: contain; margin: var(--s2) calc(-1 * var(--s2)) 0; padding-inline: var(--s2); }
+#meaning-offer-lead { margin-block-start: var(--s1); }
+#meaning-action { justify-self: start; margin-block-start: var(--s2); }
+#confirm-meaning dd::first-letter { text-transform: uppercase; }
+#confirm-meaning .confirm-actions { flex-wrap: wrap; }
+#meaning-offer-choose:not(.btn-primary) { margin-inline-end: auto; }
+#meaning-offer-choose.btn-primary { order: 1; }
+.offer-facts { display: grid; grid-template-columns: max-content 1fr; gap: var(--s2) var(--s4); margin: var(--s4) 0 0; }
+.offer-facts dt { font-weight: 700; }
+.offer-facts dd { margin: 0; min-inline-size: 0; overflow-wrap: anywhere; }
+.offer-facts dd span { display: block; color: var(--ink-2); font-size: var(--t-meta); }
+.offer-note { color: var(--ink-2); font-size: var(--t-meta); }
 /* VFS-56: MCP in «Avanzado» and its two dialogs over Ajustes. */
 .mcp-actions { display: flex; flex-wrap: wrap; gap: var(--s2); margin-block-start: var(--s2); }
 .mcp-dialog { width: min(40rem, calc(100% - 2rem)); max-block-size: calc(100% - 2rem); overflow-y: auto; }
@@ -1238,7 +1255,7 @@ dialog h2 { margin: 0; font-size: var(--t-title); }
 .about-facts > div:last-child { border-block-end: 0; }
 .about-facts dt { color: var(--ink-2); }
 .about-facts dd { margin: 0; font-weight: 700; }
-.about-privacy { margin: 0; color: var(--ink-2); font-size: var(--t-meta); text-align: center; }
+.about-privacy { margin: 0; color: var(--ink-2); font-size: var(--t-meta); text-align: center; text-wrap: balance; }
 /* Narrow or large text: the section list becomes a wrapping row above the section (R1). */
 @media (max-width: 44rem) {
   .settings[open] { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
@@ -1550,7 +1567,7 @@ dialog h2 { margin: 0; font-size: var(--t-title); }
 
 .chat-composer {
   flex: none; inline-size: 100%; max-inline-size: 48rem; margin: 0 auto; box-sizing: border-box;
-  display: grid; gap: var(--s2); padding: var(--s3) var(--s3) var(--s2) var(--s4);
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s2); padding: var(--s3) var(--s3) var(--s2) var(--s4);
   border: 1px solid var(--line-strong); border-radius: calc(var(--radius) * 1.4); background: var(--surface);
 }
 .chat-composer:focus-within { border-color: var(--focus); }
@@ -1558,23 +1575,30 @@ dialog h2 { margin: 0; font-size: var(--t-title); }
   font: inherit; font-size: var(--t-search); line-height: 1.4; resize: none;
   border: 0; outline: 0; background: transparent; color: var(--ink); max-block-size: 12rem;
 }
-.chat-composer-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
-.chat-composer-gap { flex: 1; }
+/* One line: the selects give way, so the send button stays at the end. */
+.chat-composer-bar { display: flex; align-items: center; gap: var(--s2); }
+.chat-composer-bar .btn { flex: none; }
+.chat-select { min-inline-size: 0; }
 .chat-select select {
-  min-block-size: 2.25rem; max-inline-size: 16rem; padding: 0 var(--s3);
+  min-block-size: 2.25rem; max-inline-size: min(16rem, 100%); padding: 0 var(--s3); text-overflow: ellipsis;
   border: 1px solid var(--line); border-radius: 999px; background: var(--sunk); color: var(--ink); font-size: var(--t-meta);
 }
-.chat-model select { background: transparent; border-color: transparent; color: var(--ink-2); }
+/* The model gives way first, down to its shortest label. */
+.chat-model { flex-shrink: 1000; min-inline-size: 10rem; margin-inline-start: auto; }
+.chat-model select { padding-inline-start: var(--s1); background: transparent; border-color: transparent; color: var(--ink-2); }
 .chat-send { inline-size: var(--target); padding: 0; border-radius: 999px; justify-content: center; }
 .chat-send[hidden], #chat-cancel[hidden] { display: none; }
 .chat-meta { margin: var(--s1) auto 0; max-inline-size: 48rem; color: var(--ink-2); font-size: var(--t-small); font-weight: 400; text-align: center; }
 .chat-meta:empty { display: none; }
 
-.chat-setup { margin: auto; max-inline-size: 36rem; padding: var(--s5) var(--gutter); display: grid; gap: var(--s3); }
+.chat-setup { margin: auto; min-block-size: 0; overflow-y: auto; max-inline-size: 36rem; padding: var(--s5) var(--gutter); display: grid; gap: var(--s3); }
 .chat-setup h2 { margin: 0; font-size: var(--t-title); }
 .chat-setup p { margin: 0; color: var(--ink-2); text-wrap: pretty; }
-.chat-setup .btn { justify-self: start; }
-.chat-setup-note[hidden] { display: none; }
+.chat-setup-steps { margin: 0; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: var(--radius); }
+.chat-setup-step { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2) var(--s4); padding: var(--s3) var(--s4); }
+.chat-setup-step + .chat-setup-step { border-block-start: 1px solid var(--line); }
+.chat-setup-step > span:first-child { flex: 1 1 14rem; }
+.chat-setup-done { color: var(--ink-2); font-weight: 700; }
 
 /* Narrow windows: the chat list folds behind «Chats» (VFS-49 R2). */
 @container chat (width < 44rem) {

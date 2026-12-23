@@ -255,8 +255,7 @@
       <div id="chat-setup" class="chat-setup" hidden>
         <h2 data-s="chatSetupTitle"></h2>
         <p data-s="chatSetupBody"></p>
-        <p id="chat-setup-store" class="chat-setup-note" data-s="chatSetupStore" hidden></p>
-        <button id="chat-setup-open" class="btn btn-primary" type="button" data-s="chatSetupButton"></button>
+        <ol id="chat-setup-steps" class="chat-setup-steps"></ol>
       </div>
       <div id="chat-body" class="chat-body">
         <div class="chat-scroll" id="chat-scroll">
@@ -273,7 +272,6 @@
           <div class="chat-composer-bar">
             <label class="chat-select"><span class="visually-hidden" data-s="chatScopeLabel"></span>
               <select id="chat-scope"></select></label>
-            <span class="chat-composer-gap"></span>
             <label class="chat-select chat-model"><span class="visually-hidden" data-s="aiModelLabel"></span>
               <select id="ai-model"></select></label>
             <button id="chat-send" class="btn btn-primary chat-send" type="submit">
@@ -287,7 +285,7 @@
   </section>
 
   <p id="announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></p>
-  <div id="toast" class="toast" role="status" hidden></div>
+  <div id="toast" class="toast" role="status" popover="manual" hidden></div>
 
   <dialog id="folders" class="drawer" aria-labelledby="folders-title" closedby="closerequest" data-light-dismiss>
     <div class="drawer-head">
@@ -394,7 +392,7 @@
              available only while content search is on. Turning it on asks first (R1a). -->
         <section class="setting" aria-labelledby="meaning-set-title">
           <h3 id="meaning-set-title" data-s="meaningSetTitle"></h3>
-          <label class="toggle"><input type="checkbox" id="meaning-on"> <span data-s="meaningToggle"></span></label>
+          <label class="toggle"><input type="checkbox" id="meaning-on" disabled> <span data-s="meaningToggle"></span></label>
           <p class="bookmarks-intro bookmarks-status" data-s="meaningIntro"></p>
           <p class="setting-example"><span class="example-label" data-s="exampleLabel"></span>
             <span class="example-q" data-s="meaningExampleQuery"></span>
@@ -403,7 +401,7 @@
             <span class="example-note" data-s="meaningExampleNote"></span></p>
           <p class="bookmarks-status" id="meaning-needs-content" data-s="meaningNeedsContent" hidden></p>
           <p class="bookmarks-status" id="meaning-status" role="status" hidden></p>
-          <button id="meaning-action" class="btn btn-quiet" type="button" hidden></button>
+          <button id="meaning-action" class="btn" type="button" hidden></button>
         </section>
       </div>
       <div id="spanel-ai" class="spanel" role="tabpanel" aria-labelledby="stab-ai" hidden>
@@ -650,10 +648,17 @@
 
   <dialog id="confirm-meaning" class="confirm" aria-labelledby="confirm-meaning-title" aria-describedby="confirm-meaning-desc">
     <h2 id="confirm-meaning-title" data-s="meaningConfirmTitle"></h2>
-    <p id="confirm-meaning-desc"></p>
+    <!-- VFS-63 R1, R2: what it will prepare and what that takes; the folder choice opens over
+         it and its numbers follow. With no folder chosen there is nothing to turn on yet. -->
+    <div id="confirm-meaning-desc" role="group" aria-labelledby="confirm-meaning-title" tabindex="0">
+      <p id="meaning-offer-lead"></p>
+      <dl id="meaning-offer-facts" class="offer-facts"></dl>
+      <p id="meaning-offer-note" class="offer-note"></p>
+    </div>
     <form method="dialog" class="confirm-actions">
+      <button id="meaning-offer-choose" class="btn" type="button"></button>
       <button class="btn" value="cancel" autofocus data-s="cancel"></button>
-      <button class="btn btn-primary" value="enable" data-s="meaningConfirmYes"></button>
+      <button id="meaning-offer-yes" class="btn btn-primary" value="enable"></button>
     </form>
   </dialog>
 

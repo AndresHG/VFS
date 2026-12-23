@@ -44,7 +44,8 @@ test('the layout check finds each defect', async () => {
       <div style="padding: 1px"><div id="stick" style="width: 200px; border-radius: 16px; background: silver"><div style="background: black; color: white; padding: 8px 16px">Footer</div></div></div>
       <div style="padding: 1px"><div id="concentric" style="width: 200px; border-radius: 16px; background: silver"><div style="border-radius: 16px; background: black; color: white; padding: 8px 16px">Same</div></div></div>
       <div id="ring" style="padding: 8px"><input style="display: block; padding: 0 8px; outline: 3px solid blue; outline-offset: 2px"><button style="display: block; margin-top: 1px">Filter</button></div>
-      <div id="apart" style="padding: 8px"><input style="display: block; padding: 0 8px; outline: 3px solid blue; outline-offset: 2px"><button style="display: block; margin-top: 12px">Filter</button></div>\`;
+      <div id="apart" style="padding: 8px"><input style="display: block; padding: 0 8px; outline: 3px solid blue; outline-offset: 2px"><button style="display: block; margin-top: 12px">Filter</button></div>
+      <dialog id="titled" open aria-labelledby="titled-h" style="position: static; margin: 0; height: 60px; overflow-y: auto; padding: 8px; border: 0"><h2 id="titled-h" style="margin: 0; font-size: 16px">Turn it on?</h2><p style="height: 200px"></p></dialog>\`;
     document.body.append(f);
   })()`);
   const rules = async (id) => [...new Set((await lint(page, `#${id}`)).map((l) => l.split(':')[0]))];
@@ -66,6 +67,9 @@ test('the layout check finds each defect', async () => {
   assert.deepEqual(await rules('concentric'), []);
   assert.deepEqual(await rules('ring'), ['ring'], 'a focus ring over the control below');
   assert.deepEqual(await rules('apart'), []);
+  assert.deepEqual(await rules('titled'), []);
+  await evaluate(`document.getElementById('titled').scrollTop = 80`);
+  assert.deepEqual(await rules('titled'), ['title'], 'a window scrolled past its title');
 });
 
 /** Each screen: opens itself from a fresh load on Buscador, calling `check()` once per view. */
@@ -96,11 +100,21 @@ const SCREENS = {
     await evaluate(`document.querySelectorAll('details').forEach((d) => { d.open = true; })`);
     await evaluate(`document.querySelectorAll('.chat-tool[aria-expanded=false]').forEach((b) => b.click())`);
     await check('answer');
+    // Whatever the labels beside it (VFS-64), the send button ends its row.
+    assert.ok(await evaluate(`Math.abs(document.getElementById('chat-send').getBoundingClientRect().right - document.querySelector('.chat-composer-bar').getBoundingClientRect().right) < 2 && document.getElementById('chat-send').offsetTop < document.getElementById('chat-scope').offsetTop + document.getElementById('chat-scope').offsetHeight`), 'the send button ends the line of the selects');
     // A narrow window folds the chat list behind «Chats».
     if (await evaluate(`!!document.getElementById('chat-side-toggle').offsetParent`)) {
       await evaluate(`document.getElementById('chat-side-toggle').click()`);
       await check('chat list open');
     }
+  },
+  /** VFS-64 R2: what the Chat still needs. */
+  async 'Chat setup'(check) {
+    await evaluate(`import('/ui/api.js').then(({ api }) => api.aiDeleteKey('anthropic')).then(() => true)`);
+    await evaluate(`document.getElementById('open-settings').click()`); // reads the status again
+    await until(`document.querySelector('.chat-setup-step .btn-primary')`, 'the steps');
+    await evaluate(`document.getElementById('settings').close(); document.getElementById('view-chat').click()`);
+    await check();
   },
   async Ajustes(check) {
     await evaluate(`document.getElementById('open-settings').click()`);
@@ -109,6 +123,27 @@ const SCREENS = {
       await evaluate(`document.getElementById('stab-${tab}').click()`);
       await check(tab);
     }
+  },
+  /** VFS-63 R1–R3: the confirmation without and with folders chosen, and the card with none. */
+  async 'search by meaning'(check) {
+    const save = (include) => evaluate(`import('/ui/api.js').then(({ api }) => api.aiScopeSave({ include: ${JSON.stringify(include)}, exclude: [], names: [], types: [] })).then(() => true)`);
+    const confirmation = async (view) => {
+      await evaluate(`document.getElementById('open-settings').click()`);
+      await evaluate(`document.getElementById('stab-documents').click()`);
+      await until(`!document.getElementById('meaning-on').disabled`, 'the switch');
+      await evaluate(`document.getElementById('meaning-on').click()`);
+      await until(`document.getElementById('confirm-meaning').open`, 'the confirmation');
+      await check(view);
+    };
+    await confirmation('no folders');
+    await evaluate(`document.getElementById('confirm-meaning').close(); document.getElementById('settings').close()`);
+    await save(['Facturas', 'Trabajo', '2023', '2024/Facturas'].map((d) => `/Users/ana/Documentos/${d}`));
+    await confirmation('folders chosen');
+    await save([]);
+    await evaluate(`document.getElementById('confirm-meaning').close('enable')`);
+    await until(`document.getElementById('meaning-action').dataset.action === 'choose'`, 'the card asking for folders');
+    await evaluate(`document.getElementById('meaning-action').scrollIntoView({ block: 'end' })`);
+    await check('card with no folders');
   },
 };
 

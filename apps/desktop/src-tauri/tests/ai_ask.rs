@@ -75,6 +75,10 @@ fn hit(id: i64, name: &str, page: Option<u32>, meta: bool) -> ContentHit {
 }
 
 impl Corpus for TwoDocs {
+    fn readable(&self) -> vfs_content::Result<()> {
+        Ok(())
+    }
+
     fn retrieve(
         &self,
         _: &Query,

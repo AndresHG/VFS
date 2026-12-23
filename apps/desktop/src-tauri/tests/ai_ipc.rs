@@ -121,6 +121,7 @@ fn saved_key_shows_only_its_last_four() {
     let st = h.invoke("ai_status", json!({})).unwrap();
     assert_eq!(st["settings"]["enabled"], false, "AI is off by default");
     assert_eq!(st["key"]["state"], "none");
+    assert_eq!(st["foldersChosen"], false); // VFS-64 R2
 
     h.invoke(
         "ai_set_settings",

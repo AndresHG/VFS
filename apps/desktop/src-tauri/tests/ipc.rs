@@ -470,9 +470,17 @@ fn content_searches_use_the_ranker_when_meaning_is_on() {
     .unwrap();
     std::fs::write(
         dir.join(vfs_semantic::service::SETTINGS_FILE),
-        r#"{"enabled":true}"#,
+        // Paused: a run would drop these vectors, whose document is in no chosen folder.
+        r#"{"enabled":true,"paused":true}"#,
     )
     .unwrap();
+
+    // With no folder chosen for it, meaning would not serve (VFS-63 R3).
+    let scope = vfs_content::ai_scope::AiScope {
+        include: vec![dir.to_string_lossy().into_owned()],
+        ..Default::default()
+    };
+    vfs_content::ai_scope::save(&dir, &scope).unwrap();
 
     init_core(app.handle(), &db).expect("init core");
     let st = invoke(&webview, "meaning_status", json!({})).unwrap();

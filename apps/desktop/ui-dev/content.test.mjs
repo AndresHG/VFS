@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import {
   CONTENT_DEBOUNCE_MS, ContentAction, TimeUnit, contentQueryDue, unreadLabel, contentStatusLine, createContentSearch, hitPage,
   offerDue, offerText, roughTime, sectionNotes, snippetRuns, unreadCandidates,
-  MeaningAction, meaningOfferText, meaningOn, meaningStatusLine,
+  MeaningAction, meaningOffer, meaningOn, meaningStatusLine,
 } from '../ui/content.js';
 import { CATALOGS, Lang, localeFor } from '../ui/strings.js';
 import { ContentPhase, ContentStop, ContentWait, FileKind, MeaningPhase, MeaningUse, RootStatus, Source, UnreadReason } from '../ui/contract.js';
@@ -272,18 +272,32 @@ const meaning = (kind, extra = {}) => ({
   phase: { kind, ...(extra.phase || {}) },
 });
 
-/** VFS-29 R1a, R15: the confirmation gives the download size, the time for this archive as a
- *  range, the memory needed while preparing and while searching, and when the search memory is
- *  released, before anything is downloaded. */
-test('search by meaning asks first, with the size, the time and the memory', () => {
-  const offer = { downloadBytes: 158e6, chunks: 540_000, secondsFast: 48_600, secondsSlow: 124_200, ramBytes: 700 * 2 ** 20, searchRamBytes: 570 * 2 ** 20, idleMinutes: 5 };
-  const text = meaningOfferText(L, offer);
-  assert.match(text, /descargará el modelo \(.*MB\)/);
-  assert.match(text, /entre 14 y 35 horas/);
-  assert.match(text, /Mientras prepara necesita unos 700 MB de memoria; al buscar, unos 570 MB, que se liberan tras 5 minutos sin buscar\./);
-  assert.match(meaningOfferText(localeFor(Lang.EN, 'en-GB'), offer), /while you search, about 570 MB, released after 5 minutes without a search\./);
-  assert.match(text, /Nada sale de este equipo/);
-  assert.match(html, /<dialog id="confirm-meaning"[\s\S]*?value="enable" data-s="meaningConfirmYes"/);
+const offer = {
+  downloadBytes: 158e6, foldersChosen: true, documents: 96, totalDocuments: 1200, chunks: 540_000, secondsFast: 48_600,
+  secondsSlow: 124_200, ramBytes: 700 * 2 ** 20, searchRamBytes: 570 * 2 ** 20, idleMinutes: 5,
+};
+const factText = (view) => view.facts.map(([label, text]) => `${label}: ${text}`).join('\n');
+
+/** VFS-29 R1a, R15, VFS-63 AC-1 (R1): the confirmation names the folders and documents it will
+ *  prepare, the download size, the time for them, the memory needed while preparing and while
+ *  searching, and when the search memory is released, before anything is downloaded. */
+test('search by meaning asks first, with the folders, the size, the time and the memory', () => {
+  const view = meaningOffer(L, offer, { folders: ['Salud', 'Seguros', 'Actas', 'Notas', 'Casa'] });
+  assert.match(factText(view), /96 documentos de 1\.200 ya leídos/);
+  assert.deepEqual(view.facts[0][2], ['Salud', 'Seguros', 'Actas', 'y 2 más']);
+  assert.match(factText(view), /Descarga: .*MB, una sola vez/);
+  assert.match(factText(view), /entre 14 y 35 horas/);
+  assert.match(factText(view), /Unos 700 MB mientras prepara y unos 570 MB al buscar, que se liberan tras 5 minutos/);
+  assert.match(factText(meaningOffer(localeFor(Lang.EN, 'en-GB'), offer)), /about 570 MB while you search, released after 5 minutes/);
+  assert.equal(view.yes, S.meaningConfirmYes);
+  assert.match(view.note, /^Todo se hace en este equipo/);
+  const reading = { settings: { enabled: true }, phase: { kind: ContentPhase.READING }, done: 403, total: 1200 };
+  assert.match(meaningOffer(L, offer, { content: reading }).note, /403 de 1\.200/);
+  // Chosen folders not read yet: no made-up time. The model kept from before: nothing to download.
+  assert.match(factText(meaningOffer(L, { ...offer, documents: 0, secondsFast: 0, secondsSlow: 0 })), new RegExp(S.meaningOfferTimeUnknown));
+  const again = meaningOffer(L, { ...offer, downloadBytes: 0 });
+  assert.match(factText(again), new RegExp(S.meaningOfferDownloadDone));
+  assert.equal(again.yes, S.meaningConfirmYesAgain);
   // On only once confirmed: the switch goes back until the dialog says «enable».
   assert.match(mainJs, /meaningToggle\.checked = false; \/\/ on only once confirmed/);
   assert.match(mainJs, /meaningDialog\.returnValue === 'enable'\) meaningCall\(\(\) => api\.meaningSetEnabled\(true\)\)/);
@@ -313,8 +327,28 @@ test('the meaning status line follows the service', () => {
   const wait = meaningStatusLine(L, meaning(MeaningPhase.WAITING, { done: 10, total: 30, phase: { reason: ContentWait.DISK_BUSY } }));
   assert.match(wait.text, /el disco está ocupado/);
   assert.deepEqual(meaningStatusLine(L, meaning(MeaningPhase.PAUSED)), { text: S.meaningPaused, action: MeaningAction.RESUME });
-  assert.deepEqual(meaningStatusLine(L, meaning(MeaningPhase.FINISHED)), { text: S.meaningFinished, action: null });
+  assert.deepEqual(meaningStatusLine(L, meaning(MeaningPhase.FINISHED, { searchable: true })), { text: S.meaningFinished, action: null });
   assert.equal(meaningStatusLine(L, meaning(MeaningPhase.FAILED, { phase: { detail: 'x' } })).text, S.meaningFailed);
+  assert.equal(meaningStatusLine(L, meaning(MeaningPhase.FAILED)).action, MeaningAction.RETRY); // VFS-64 R4
+  for (const kind of Object.values(MeaningPhase).filter((k) => k !== MeaningPhase.OFF)) {
+    assert.ok(meaningStatusLine(L, meaning(kind))?.text, `a line for ${kind}`);
+  }
+});
+
+/** VFS-63 AC-3 (R3), AC-5 (R5): no folder chosen says so and offers the choice; while the
+ *  archive is still being read the line says what the wait is for and whether it serves already. */
+test('the meaning status line says what is missing', () => {
+  const none = meaning(MeaningPhase.NO_FOLDERS);
+  assert.deepEqual(meaningStatusLine(L, none), { text: S.meaningNoFolders, action: MeaningAction.CHOOSE });
+  assert.equal(meaningStatusLine(L, none, { unreadable: true }).text, S.scopeUnreadable);
+  const reading = (kind, done) => ({ content: { settings: { enabled: true }, phase: { kind }, done, total: 1200 } });
+  assert.deepEqual(meaningStatusLine(L, meaning(MeaningPhase.FINISHED)), { text: S.meaningNothingRead, action: MeaningAction.CHOOSE });
+  const waiting = meaning(MeaningPhase.NO_CONTENT);
+  assert.equal(meaningStatusLine(L, waiting, reading(ContentPhase.READING, 0)).text, S.meaningNoContent);
+  assert.equal(meaningStatusLine(L, waiting, reading(ContentPhase.READING, 403)).text, S.meaningUntilRead('403', '1.200'));
+  assert.match(meaningStatusLine(L, waiting, reading(ContentPhase.PAUSED, 403)).text, /en pausa\.$/);
+  const serves = meaning(MeaningPhase.NO_CONTENT, { searchable: true });
+  assert.equal(meaningStatusLine(L, serves, reading(ContentPhase.READING, 403)).text, S.meaningMoreWhenRead('403', '1.200'));
 });
 
 /** VFS-29 AC-10 (R12), AC-11 (R13): a hit found by meaning alone says «relacionado por tema»;

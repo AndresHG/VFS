@@ -411,6 +411,7 @@ fn ask_inner(
     on_event: &mut dyn FnMut(AnswerEvent),
     diag: &mut Diag,
 ) -> Result<Asked, AskError> {
+    corpus.readable()?;
     check_cap(db, opts)?;
     let models = models_for(opts.provider);
     let rq = RewriteRequest {
@@ -534,6 +535,10 @@ struct InFile<'a> {
 }
 
 impl Corpus for InFile<'_> {
+    fn readable(&self) -> vfs_content::Result<()> {
+        self.corpus.readable()
+    }
+
     fn retrieve(
         &self,
         query: &Query,
@@ -590,6 +595,10 @@ impl LocalCorpus<'_> {
 }
 
 impl Corpus for LocalCorpus<'_> {
+    fn readable(&self) -> vfs_content::Result<()> {
+        self.ai.filter().map(|_| ())
+    }
+
     fn retrieve(
         &self,
         query: &Query,

@@ -4,14 +4,25 @@
 // subset (VFS-28 R7a, R8, VFS-59): nothing here builds HTML from answer, passage or title text;
 // every string goes through textContent or a text node.
 
+import { SettingsTab } from './choices.js';
 import { relatedBox, relatedToggle } from './related.js';
 import { AiErrorCode, KeyState, Provider } from './contract.js';
 import { aiErrorText, formatUsd, providerName } from './ai.js';
 import { answerSource, parseMarkdown, plainText, renderMarkdown } from './markdown.js';
 
-/** The chat can answer: AI on, a key saved and a content store (VFS-28 R5, VFS-49 R12). */
+/** What the chat needs before it can answer, each done or with the tab of Ajustes that does it
+ *  (VFS-28 R5, VFS-49 R12, VFS-64 R2): [{done, tab}], the AI and its key, search inside
+ *  documents, and the folders the AI may read. */
+export function chatNeeds(status) {
+  return [
+    { done: Boolean(status?.settings.enabled && status.key.state === KeyState.SAVED), tab: SettingsTab.AI },
+    { done: Boolean(status?.store), tab: SettingsTab.DOCUMENTS },
+    { done: Boolean(status?.foldersChosen), tab: SettingsTab.SCOPE },
+  ];
+}
+
 export function chatReady(status) {
-  return Boolean(status?.settings.enabled && status.key.state === KeyState.SAVED && status.store);
+  return chatNeeds(status).every((n) => n.done);
 }
 
 /** VFS-47: the answer tier the model selector picks. UI-only (the shell stores it as
@@ -201,7 +212,24 @@ export function setupChat({
     $('chat-setup').hidden = ready;
     $('chat-body').hidden = !ready;
     if (!status) return;
-    $('chat-setup-store').hidden = Boolean(status.store);
+    // VFS-64 R2: each step says it is done, or opens the tab that does it; the first one left
+    // is the main button.
+    const needs = chatNeeds(status);
+    const next = needs.findIndex((n) => !n.done);
+    $('chat-setup-steps').replaceChildren(...needs.map((need, i) => {
+      const [text, action] = S.chatSetupSteps[need.tab];
+      const li = el('li', 'chat-setup-step');
+      li.append(el('span', null, text));
+      if (need.done) {
+        li.append(el('span', 'chat-setup-done', S.chatSetupDone));
+      } else {
+        const open = el('button', i === next ? 'btn btn-primary' : 'btn', action);
+        open.type = 'button';
+        open.addEventListener('click', () => openAiSettings(need.tab));
+        li.append(open);
+      }
+      return li;
+    }));
     // VFS-47 R1, R2, R5: the active provider's models, the saved tier selected.
     model.replaceChildren(...modelChoices(S, status.settings.provider).map((c) => {
       const o = el('option', null, c.label);
@@ -212,7 +240,6 @@ export function setupChat({
   }
 
   model.addEventListener('change', () => setCheap(model.value === ModelTier.CHEAP));
-  $('chat-setup-open').addEventListener('click', () => openAiSettings());
 
   /* ------------------------------------------------------------ the chat list */
 
@@ -645,10 +672,11 @@ export function setupChat({
       }
     } catch (err) {
       item.body.replaceChildren(el('p', 'ai-error', aiErrorText(S, err, aiStatus()?.settings.provider)));
+      if (item.li.isConnected) input.value ||= question; // VFS-64 R3: not typed twice, nor put in another chat
       if (err?.code === AiErrorCode.SCOPE_EMPTY) { // VFS-55 R1: straight to choosing the folders
         const choose = el('button', 'btn', S.chatScopeOpen);
         choose.type = 'button';
-        choose.addEventListener('click', () => openAiSettings('stab-scope')); // VFS-56 R7
+        choose.addEventListener('click', () => openAiSettings(SettingsTab.SCOPE)); // VFS-56 R7
         item.body.append(choose);
       }
       if (err?.code === AiErrorCode.NO_CHAT) { await loadChats(); }

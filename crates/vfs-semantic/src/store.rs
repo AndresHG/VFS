@@ -161,6 +161,15 @@ impl Store {
             .optional()?)
     }
 
+    /// Whether a set holds any vector.
+    pub fn has_vectors(&self, set: i64) -> Result<bool> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM vectors WHERE set_id = ?1)",
+            [set],
+            |r| r.get(0),
+        )?)
+    }
+
     /// Hashes stored in a set.
     pub fn hashes(&self, set: i64) -> Result<HashSet<TextHash>> {
         let mut st = self

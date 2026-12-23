@@ -406,3 +406,31 @@ fn a_deleted_chat_leaves_no_text_behind() {
         assert!(!found, "the deleted chat's text is still in {file}");
     }
 }
+
+/// VFS-64 AC-1 (R1): with no folder chosen a question fails before any request, so nothing is
+/// paid for.
+#[test]
+fn a_question_with_no_folders_calls_no_model() {
+    let mut corpus = FakeCorpus::new(docs());
+    corpus.no_folders = true;
+    let (_d, mut db) = db();
+    let mock = MockServer::start(vec![anthropic_rewrite(&rewrite(&["fianza"]))]);
+    let model = model_at(Provider::Anthropic, &mock);
+    let err = ask::chat_turn(
+        model.as_ref(),
+        &corpus,
+        &mut db,
+        "¿Cuánto pagué de fianza?",
+        &[],
+        &Scope::All,
+        &opts(),
+        &CancelToken::new(),
+        &mut |_| {},
+    )
+    .unwrap_err();
+    assert!(matches!(
+        err,
+        ask::AskError::Content(vfs_content::Error::ScopeEmpty)
+    ));
+    assert!(mock.requests().is_empty(), "no request was sent");
+}

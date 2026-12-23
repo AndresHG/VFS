@@ -2,7 +2,7 @@
 // "índice" or "reindexar" (VFS-1 decision 16). Functions take already-formatted values. Every
 // key exists in `strings.en.js` too (ui-dev/strings.test.mjs).
 
-import { DateChoice, LanguageChoice, SizeChoice, SourceChoice, TimeUnit } from './choices.js';
+import { DateChoice, LanguageChoice, SettingsTab, SizeChoice, SourceChoice, TimeUnit } from './choices.js';
 import {
   BookmarkRoot, Browser, ErrorCode, FileKind, LinkKind, PatternReason, ReadState, RootStatus, SortOrder, UnreadableReason,
   ContentStop, ContentWait, UnreadReason, Provider, AiErrorCode, FolderState, ScopeType,
@@ -149,6 +149,7 @@ export const es = {
   // folder chosen, and the invitation while content search is off.
   emptyDocumentsShort: 'Escribe al menos 3 letras para buscar dentro de los documentos.',
   searchNames: 'Buscar en los nombres',
+  searchDocuments: 'Buscar dentro de los documentos',
   documentsBookmarkFolder: 'Las carpetas de marcadores no tienen documentos',
   removeFolder: 'Quitar la carpeta',
   documentsOffTitle: 'La búsqueda dentro de los documentos está desactivada',
@@ -338,6 +339,7 @@ export const es = {
   contentDelete: 'Borrar lo leído de los documentos',
   contentDeleteTitle: '¿Borrar lo leído de los documentos?',
   contentDeleteBody: 'Se borra el texto que VFS ha leído de sus documentos y se desactiva la búsqueda dentro de ellos. Sus documentos no se tocan y la búsqueda por nombre sigue igual.',
+  contentDeleteMeaning: 'También se desactiva la búsqueda por significado.',
   contentDeleteConfirm: 'Borrar',
   contentDeleted: 'Se ha borrado lo leído de los documentos.',
   contentOffer: (docs, time, disk) => `¿Buscar también dentro de los documentos? VFS puede leer el texto de ${docs} documentos para encontrarlos por una palabra que contengan. Tardará ${time} con el equipo sin usar, más mientras lo use, y ocupará ${disk} en el disco.`,
@@ -384,16 +386,44 @@ export const es = {
   // VFS-29: search by meaning, below the content switch.
   meaningSetTitle: 'Búsqueda por significado',
   meaningToggle: 'Buscar también por significado',
-  meaningIntro: 'Encuentra documentos que hablan de lo mismo aunque usen otras palabras. VFS descarga un modelo de lenguaje que trabaja en este equipo; nada sale de él.',
+  meaningIntro: 'Encuentra documentos que hablan de lo mismo aunque usen otras palabras. VFS descarga un modelo de lenguaje que trabaja en este equipo; nada sale de él. Prepara solo las carpetas elegidas en «Qué puede leer la IA».',
   meaningExampleQuery: 'gastos médicos',
   meaningExampleFile: 'Factura dentista 2023.pdf',
   meaningExampleNote: 'aunque no diga «gastos» ni «médicos»',
   meaningNeedsContent: 'Primero active la búsqueda dentro de los documentos.',
+  meaningOffToo: 'También se ha desactivado la búsqueda por significado, que la necesita.',
   meaningConfirmTitle: '¿Activar la búsqueda por significado?',
-  meaningConfirmBody: (size, time, ram, searchRam, minutes) => `VFS descargará el modelo (${size}) y preparará sus documentos en segundo plano. Para este archivo tardará ${time} con el equipo sin usar, más mientras lo use. Mientras prepara necesita unos ${ram} de memoria; al buscar, unos ${searchRam}, que se liberan tras ${minutes} minutos sin buscar. Nada sale de este equipo.`,
+  // VFS-63 R1, R2: the confirmation, a fact per row, for the folders chosen.
+  meaningOfferLead: 'Encuentra documentos que hablan de lo mismo aunque usen otras palabras.',
+  meaningOfferDocs: 'Qué prepara',
+  meaningOfferDocsText: (docs, n) => `${docs} de ${n} ya leídos`,
+  meaningOfferMore: (n) => `y ${n} más`,
+  meaningOfferDownload: 'Descarga',
+  meaningOfferDownloadText: (size) => `${size}, una sola vez`,
+  meaningOfferDownloadDone: 'Ya está descargado',
+  meaningOfferTime: 'Tiempo aproximado',
+  meaningOfferTimeText: (time) => `${time} con el equipo sin usar; más mientras lo use`,
+  meaningOfferTimeAgain: (time) => `${time} con el equipo sin usar, o menos si ya se preparó una parte`,
+  meaningOfferTimeUnknown: 'Se sabrá cuando se lean los documentos de esas carpetas',
+  meaningOfferMemory: 'Memoria',
+  meaningOfferMemoryText: (ram, searchRam, minutes) => `Unos ${ram} mientras prepara y unos ${searchRam} al buscar, que se liberan tras ${minutes} minutos sin buscar`,
+  meaningOfferReading: (done, total) => `Todavía se están leyendo documentos (${done} de ${total}): podrá usarla cuando termine la lectura, y el tiempo puede aumentar.`,
+  meaningOfferPrivate: 'Todo se hace en este equipo. Puede pausarla o desactivarla cuando quiera.',
+  meaningOfferChange: 'Cambiar carpetas…',
+  meaningOfferNoneTitle: 'Primero, elija qué carpetas preparar',
+  meaningOfferNoneLead: 'La búsqueda por significado encuentra documentos que hablan de lo mismo aunque usen otras palabras. Para no cargar su equipo, prepara solo las carpetas que usted elija. Puede empezar por una pequeña y añadir más después.',
+  meaningOfferNoneNote: 'Es la misma lista que «Qué puede leer la IA»: si usa el Chat o conecta otra aplicación de IA, también podrán leer estas carpetas. Elegirlas no envía nada por sí solo.',
+  meaningChoose: 'Elegir carpetas…',
   meaningConfirmYes: 'Descargar y activar',
+  meaningConfirmYesAgain: 'Activar',
   meaningDownloading: (done, total) => `Descargando el modelo: ${done} de ${total}`,
   meaningNoContent: 'Esperando a que se lea el texto de los documentos.',
+  // VFS-63 R3, R5: no folder chosen; and what waits for the reading of the whole archive.
+  meaningNoFolders: 'Falta elegir qué carpetas preparar; hasta entonces se busca solo por palabras.',
+  meaningNothingRead: 'Las carpetas elegidas no tienen documentos con texto que preparar.',
+  meaningUntilRead: (done, total) => `Preparado lo leído hasta ahora. Podrá usarla cuando termine la lectura de documentos (${done} de ${total}).`,
+  meaningMoreWhenRead: (done, total) => `Ya puede usarla. Se completará cuando termine la lectura de documentos (${done} de ${total}).`,
+  meaningReadingPaused: 'La lectura está en pausa.',
   meaningPreparing: 'Preparando la búsqueda por significado…',
   meaningEmbedding: (done, total) => `Preparando la búsqueda por significado: ${done} de ${total} fragmentos`,
   meaningPaused: 'Búsqueda por significado en pausa.',
@@ -446,7 +476,7 @@ export const es = {
   aboutLicenseName: 'PolyForm Shield 1.0.0',
   aboutSource: 'Código fuente',
   aboutSourceOpen: 'Ver en GitHub',
-  aboutPrivacy: 'Sus archivos nunca salen de su ordenador.',
+  aboutPrivacy: 'VFS trabaja en su ordenador. Solo salen fragmentos de sus documentos si usted pregunta en el Chat o conecta otra aplicación de IA, y solo de las carpetas que haya elegido.',
   languageLabel: 'Idioma',
   languageOptions: {
     [LanguageChoice.SYSTEM]: 'El del sistema', [LanguageChoice.ES]: 'Español',
@@ -517,7 +547,7 @@ export const es = {
 
   // VFS-55: «Qué puede leer la IA» (variant D).
   scopeTitle: 'Qué puede leer la IA',
-  scopeIntro: 'Decide qué documentos puede leer la IA: el Chat de VFS y las aplicaciones de IA conectadas por MCP, aunque el Chat esté apagado. Los nombres y las carpetas se siguen encontrando en el buscador.',
+  scopeIntro: 'Decide qué documentos puede leer la IA: el Chat de VFS y las aplicaciones de IA conectadas por MCP, aunque el Chat esté apagado. La búsqueda por significado prepara estos mismos documentos. Los nombres y las carpetas se siguen encontrando en el buscador.',
   // VFS-56 R7: the IA section's line and its button to «Qué puede leer la IA».
   scopeSummary: (folders, x, y, types) => `${folders} · ${x} de ${y} documentos · ${types}`,
   scopeChoose: 'Elegir…',
@@ -547,7 +577,7 @@ export const es = {
   scopeNamed: (name) => `Todas las carpetas llamadas «${name}»`,
   scopeFolders: (n) => (n === '1' ? '1 carpeta' : `${n} carpetas`),
   scopeResetTitle: '¿Empezar de cero?',
-  scopeResetBody: 'La IA dejará de leer todas las carpetas elegidas. Sus archivos no cambian.',
+  scopeResetBody: 'La IA dejará de leer todas las carpetas elegidas y se borrará lo preparado para la búsqueda por significado, que habría que preparar de nuevo. Sus archivos no cambian.',
   scopeSaved: 'Guardado: la IA lee lo que ha elegido.',
   scopePickTitle: 'Añadir carpetas para la IA',
   scopeTabSearch: 'Buscar carpeta',
@@ -634,9 +664,14 @@ export const es = {
   chatClearBody: 'Se borrarán de este ordenador todos los chats y sus respuestas. «Qué se ha enviado» y el gasto del mes no cambian. No se puede deshacer.',
   chatClearedAll: 'Chats borrados.',
   chatSetupTitle: 'Pregunte a sus documentos',
-  chatSetupBody: 'El chat responde con lo que dicen sus archivos y enlaza cada respuesta al documento del que sale. Nunca busca en internet. Necesita una clave de IA suya (Anthropic u OpenAI): sus archivos se quedan en este ordenador y solo se envían su pregunta y los fragmentos que hacen falta para responder.',
-  chatSetupStore: 'También hace falta la búsqueda en el contenido de los documentos, en Ajustes › Documentos.',
-  chatSetupButton: 'Configurar la IA',
+  chatSetupBody: 'El chat responde con lo que dicen sus archivos y enlaza cada respuesta al documento del que sale. Nunca busca en internet. Sus archivos se quedan en este ordenador: solo se envían a la IA su pregunta y los fragmentos que hacen falta para responder.',
+  // VFS-64 R2: what the Chat needs, by the tab of Ajustes that does it: [text, button].
+  chatSetupSteps: {
+    [SettingsTab.AI]: ['Active la IA con su clave, de Anthropic u OpenAI.', 'Configurar la IA'],
+    [SettingsTab.DOCUMENTS]: ['Active la búsqueda dentro de los documentos.', 'Ir a Documentos'],
+    [SettingsTab.SCOPE]: ['Elija qué carpetas puede leer la IA.', 'Elegir carpetas'],
+  },
+  chatSetupDone: 'Hecho',
   chatEmptyTitle: '¿Qué quiere saber de sus documentos?',
   chatEmptyBody: 'Responde solo con lo que hay en sus documentos y cita el documento exacto. No busca en internet.',
   chatDocTitle: (name) => `Pregunte sobre «${name}»`,
@@ -645,7 +680,7 @@ export const es = {
   chatInputLabel: 'Su pregunta',
   chatPlaceholder: 'Pregunte algo sobre sus documentos…',
   chatScopeLabel: 'Fuentes',
-  chatScopeAll: 'Todos sus documentos',
+  chatScopeAll: 'Carpetas elegidas',
   chatScopeFolder: (name) => `Carpeta: ${name}`,
   chatScopeOnly: (name) => `Solo: ${name}`,
   chatSend: 'Enviar',

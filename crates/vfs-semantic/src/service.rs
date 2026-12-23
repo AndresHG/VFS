@@ -14,6 +14,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
+use vfs_content::ai_scope::ScopeState;
 use vfs_content::pace::{Decision, Pace, PaceConfig, Readings};
 use vfs_content::service::{Probes, WaitKind};
 
@@ -64,6 +65,9 @@ pub enum Phase {
     },
     /// Content search is off or has stored no text yet: nothing to embed.
     NoContent,
+    /// No folder is chosen in «Qué puede leer la IA», or the choice cannot be read: nothing to
+    /// embed until the user chooses (VFS-63 R3).
+    NoFolders,
     Embedding,
     /// Waiting between batches, with the reason (VFS-27 R7).
     Waiting {
@@ -139,6 +143,10 @@ struct State {
     status: Status,
     poked: bool,
     changed_at: Option<Instant>,
+    /// The user changed what the AI may read: the next run starts at once.
+    scope_changed: bool,
+    /// The run in flight has no folder to embed: its status stays `NoFolders` (VFS-63 R3).
+    unchosen: bool,
     shutdown: bool,
 }
 
@@ -148,8 +156,11 @@ struct Shared {
     on_status: Box<dyn Fn(&Status) + Send + Sync>,
     state: Mutex<State>,
     wake: Condvar,
-    /// Stops the download or run in flight (pause, switch off, shutdown).
+    /// Paused, switched off or shutting down.
     stop: AtomicBool,
+    /// Ends the download or run in flight: raised after `stop`, and alone when the folder
+    /// choice changes (VFS-63 R4). Only the thread lowers it, in [`Shared::rearm`].
+    interrupt: AtomicBool,
     index: MeaningIndex,
 }
 
@@ -170,7 +181,7 @@ impl MeaningService {
         on_status: Box<dyn Fn(&Status) + Send + Sync>,
     ) -> MeaningService {
         let settings = load_settings(&cfg.data_dir);
-        let searchable = searchable(&cfg.index_db);
+        let searchable = searchable(&cfg);
         let index = MeaningIndex::new(cfg.index_db.clone(), cfg.query.clone());
         let svc = MeaningService {
             shared: Arc::new(Shared {
@@ -188,10 +199,13 @@ impl MeaningService {
                     },
                     poked: true,
                     changed_at: None,
+                    scope_changed: false,
+                    unchosen: false,
                     shutdown: false,
                 }),
                 wake: Condvar::new(),
                 stop: AtomicBool::new(false),
+                interrupt: AtomicBool::new(false),
                 index,
             }),
             probes: Mutex::new(Some(probes)),
@@ -227,7 +241,7 @@ impl MeaningService {
     /// «Búsqueda por significado» (R1). On: the download and the embedding start (R1a);
     /// off: they stop, and the rows and workers are released.
     pub fn set_enabled(&self, on: bool) {
-        self.shared.stop.store(!on, Ordering::SeqCst);
+        self.shared.set_stop(!on);
         self.change(|st| {
             st.status.settings.enabled = on;
             if on {
@@ -252,7 +266,7 @@ impl MeaningService {
         }
         // The stop flag is raised here and lowered only here or on switching on, never by
         // the thread, so a pause or switch-off cannot slip past a run that is starting.
-        self.shared.stop.store(paused, Ordering::SeqCst);
+        self.shared.set_stop(paused);
         self.change(|st| st.status.settings.paused = paused);
     }
 
@@ -267,9 +281,21 @@ impl MeaningService {
     }
 
     /// What the AI may read changed (VFS-55 R5a): a run embeds what the scope now shows and
-    /// drops what it no longer shows, as after new text.
+    /// drops what it no longer shows. The user is waiting for it, so it ends the download or
+    /// run in flight, whose stored batches are kept, and does not wait for content indexing to
+    /// settle (VFS-63 R4). With no folder left, searches stop using it now (R3).
     pub fn notify_scope_changed(&self) {
-        self.notify_content_changed();
+        let searchable = searchable(&self.shared.cfg);
+        self.shared.set(|s| s.searchable = searchable);
+        if !searchable {
+            self.shared.index.release();
+        }
+        let mut st = self.shared.lock();
+        st.scope_changed = true;
+        st.poked = true;
+        drop(st);
+        self.shared.interrupt.store(true, Ordering::SeqCst);
+        self.shared.wake.notify_all();
     }
 
     /// After an update that failed to install: undoes [`MeaningService::shutdown`] and starts
@@ -283,7 +309,7 @@ impl MeaningService {
 
     /// Ends the thread and the worker; true when it ended within `wait`.
     pub fn shutdown(&self, wait: Duration) -> bool {
-        self.shared.stop.store(true, Ordering::SeqCst);
+        self.shared.set_stop(true);
         {
             let mut st = self.shared.lock();
             st.shutdown = true;
@@ -320,7 +346,7 @@ impl MeaningService {
         let Some(probes) = self.probes.lock().unwrap_or_else(|e| e.into_inner()).take() else {
             return;
         };
-        self.shared.stop.store(false, Ordering::SeqCst);
+        self.shared.set_stop(false);
         self.shared.lock().shutdown = false;
         let shared = Arc::clone(&self.shared);
         *guard = Some(std::thread::spawn(move || run_loop(&shared, probes)));
@@ -364,10 +390,30 @@ impl Shared {
             // switched off, the status stays Off (R1).
             if !st.status.settings.enabled {
                 st.status.phase = Phase::Off;
+            } else if st.unchosen
+                && !matches!(st.status.phase, Phase::Paused | Phase::Failed { .. })
+            {
+                st.status.phase = Phase::NoFolders;
             }
             st.status.clone()
         };
         (self.on_status)(&status);
+    }
+
+    fn set_stop(&self, on: bool) {
+        self.stop.store(on, Ordering::SeqCst);
+        if on {
+            self.interrupt.store(true, Ordering::SeqCst);
+        }
+    }
+
+    /// Lowers the interruption before new work. `stop` is read after, and [`Shared::set_stop`]
+    /// raises it before, so a pause meanwhile still interrupts.
+    fn rearm(&self) {
+        self.interrupt.store(false, Ordering::SeqCst);
+        if self.stop.load(Ordering::SeqCst) {
+            self.interrupt.store(true, Ordering::SeqCst);
+        }
     }
 
     /// Whether the thread should end or hold (switch off, pause, shutdown).
@@ -376,35 +422,46 @@ impl Shared {
         st.shutdown || !st.status.settings.enabled || st.status.settings.paused
     }
 
-    /// Sleeps up to `d`, ending early when poked or stopped; true when it should go on.
+    /// Sleeps up to `d`, ending early when poked or interrupted; true when it should go on.
     fn sleep(&self, d: Duration) -> bool {
         let st = self.lock();
         let (st, _) = self
             .wake
-            .wait_timeout_while(st, d, |s| !s.poked && !self.stop.load(Ordering::Relaxed))
+            .wait_timeout_while(st, d, |s| {
+                !s.poked && !self.interrupt.load(Ordering::Relaxed)
+            })
             .unwrap_or_else(|e| e.into_inner());
         drop(st);
-        !self.stop.load(Ordering::Relaxed)
+        !self.interrupt.load(Ordering::Relaxed)
     }
 }
 
-fn searchable(index_db: &Path) -> bool {
-    matches!(
-        Store::open_ro(index_db)
-            .ok()
-            .flatten()
-            .map(|s| s.search_set()),
-        Some(Ok(Some(_)))
-    )
+/// Folders are chosen and there is a complete vector set with something in it: an empty one
+/// would load the query model for nothing (VFS-63 R3). Vectors kept for a choice that cannot be
+/// read (VFS-55 R5a) serve again once it can.
+fn searchable(cfg: &ServiceConfig) -> bool {
+    if nothing_chosen(&ai_scope(cfg)) {
+        return false;
+    }
+    let Ok(Some(store)) = Store::open_ro(&cfg.index_db) else {
+        return false;
+    };
+    match store.search_set() {
+        Ok(Some((set, _))) => store.has_vectors(set).unwrap_or(false),
+        _ => false,
+    }
 }
 
 /// The service thread: download, then embed, then wait for new text; until switched off.
 fn run_loop(shared: &Shared, mut probes: Box<dyn Probes>) -> Box<dyn Probes> {
     let mut retry = shared.cfg.retry_first;
     loop {
+        shared.rearm(); // before the choice is read below
         {
             let mut st = shared.lock();
             st.poked = false;
+            st.scope_changed = false;
+            st.unchosen = false;
             if st.shutdown || !st.status.settings.enabled {
                 return probes;
             }
@@ -422,15 +479,28 @@ fn run_loop(shared: &Shared, mut probes: Box<dyn Probes>) -> Box<dyn Probes> {
                 // Nothing runs until content indexing reports new text or the user acts; a
                 // report that came while the run went on (its pace waits clear the poke) is
                 // acted on now, since the run read the archive before it.
-                let reported_meanwhile = shared.lock().changed_at.is_some_and(|t| t >= started);
+                let reported_meanwhile = {
+                    let st = shared.lock();
+                    st.scope_changed || st.changed_at.is_some_and(|t| t >= started)
+                };
                 if !reported_meanwhile {
                     wait_poke(shared, None);
                 }
-                // New text reported: let content indexing settle first (VFS-50).
+                // New text reported: let content indexing settle first (VFS-50). The poke is
+                // cleared before each sleep, which it would otherwise end at once, over and
+                // over.
                 loop {
-                    let quiet_for = shared.lock().changed_at.map(|t| t.elapsed());
+                    let (quiet_for, scope_changed) = {
+                        let mut st = shared.lock();
+                        st.poked = false;
+                        (st.changed_at.map(|t| t.elapsed()), st.scope_changed)
+                    };
                     match quiet_for {
-                        Some(e) if e < shared.cfg.change_quiet && !shared.holding() => {
+                        Some(e)
+                            if e < shared.cfg.change_quiet
+                                && !scope_changed
+                                && !shared.holding() =>
+                        {
                             if !shared.sleep(shared.cfg.change_quiet - e) {
                                 break;
                             }
@@ -473,16 +543,39 @@ fn wait_poke(shared: &Shared, d: Option<Duration>) {
 enum Step {
     /// Everything there is embedded (or nothing to embed).
     Done,
-    /// Paused, switched off or shut down part way.
+    /// Paused, switched off, shut down or given another choice of folders part way.
     Held,
     Failed(String),
+}
+
+/// What the runs may embed now (VFS-55 R5a).
+fn ai_scope(cfg: &ServiceConfig) -> ScopeState {
+    if cfg.follow_ai_scope {
+        ScopeState::load(&cfg.data_dir)
+    } else {
+        ScopeState::All
+    }
+}
+
+fn nothing_chosen(ai: &ScopeState) -> bool {
+    matches!(ai, ScopeState::Empty | ScopeState::Unreadable)
 }
 
 /// One pass: the download if needed, then an embedding run.
 fn step(shared: &Shared, probes: &mut dyn Probes) -> Step {
     let cfg = &shared.cfg;
     let dir = &cfg.worker.model_dir;
-    if !install::installed(dir, &cfg.downloads) {
+    // VFS-63 R3: with nothing to embed the model is not downloaded; a run only drops the
+    // vectors an earlier choice left.
+    let ai = ai_scope(cfg);
+    let unchosen = nothing_chosen(&ai);
+    if unchosen {
+        shared.lock().unchosen = true;
+        shared.set(|s| s.phase = Phase::NoFolders);
+        if !crate::store::exists(&cfg.index_db) {
+            return Step::Done;
+        }
+    } else if !install::installed(dir, &cfg.downloads) {
         let total = install::download_bytes(&cfg.downloads);
         shared.set(|s| s.phase = Phase::Downloading { done: 0, total });
         let mut last = Instant::now();
@@ -490,7 +583,7 @@ fn step(shared: &Shared, probes: &mut dyn Probes) -> Step {
             dir,
             &cfg.downloads,
             &*shared.fetch,
-            &shared.stop,
+            &shared.interrupt,
             &mut |done, total| {
                 if last.elapsed() > Duration::from_millis(500) {
                     last = Instant::now();
@@ -527,18 +620,12 @@ fn step(shared: &Shared, probes: &mut dyn Probes) -> Step {
         s.total = 0;
         s.seconds_left = None;
     });
-    // VFS-55 R5a: read on each run, so a scope change applies to the next one.
-    let ai = if cfg.follow_ai_scope {
-        vfs_content::ai_scope::ScopeState::load(&cfg.data_dir)
-    } else {
-        vfs_content::ai_scope::ScopeState::All
-    };
     let result = crate::run(
         &cfg.index_db,
         &ai,
         &mut embedder,
         &RunOptions::default(),
-        &shared.stop,
+        &shared.interrupt,
         &mut |p| {
             let took = batch_started.elapsed();
             pace.finished(Instant::now(), took);
@@ -574,15 +661,16 @@ fn step(shared: &Shared, probes: &mut dyn Probes) -> Step {
     );
     drop(embedder);
     drop(worker);
+    // A run ended part way stored batches too, and the next one may have none left to store.
+    if matches!(&result, Ok(sum) if sum.embedded > 0 || sum.dropped > 0) {
+        shared.index.reload();
+    }
     match result {
         Err(e) => Step::Failed(e.to_string()),
         Ok(sum) if sum.error.is_some() => Step::Failed(sum.error.unwrap_or_default()),
         Ok(sum) if sum.stopped => Step::Held,
         Ok(sum) => {
-            let searchable = searchable(&cfg.index_db);
-            if sum.embedded > 0 || sum.dropped > 0 {
-                shared.index.reload();
-            }
+            let searchable = searchable(cfg);
             shared.set(|s| {
                 s.phase = if sum.complete {
                     Phase::Finished
@@ -599,7 +687,7 @@ fn step(shared: &Shared, probes: &mut dyn Probes) -> Step {
 
 /// Waits until the pace rules let the next batch run (VFS-27 R7), showing why it waits;
 /// `on_long_wait` runs once a wait has lasted [`KILL_WORKER_AFTER`]. False when the service
-/// is paused, switched off or stopped meanwhile.
+/// is paused, switched off, stopped or interrupted meanwhile.
 fn pace_wait(
     shared: &Shared,
     pace: &mut Pace,
@@ -609,7 +697,7 @@ fn pace_wait(
 ) -> bool {
     let mut waited = Duration::ZERO;
     loop {
-        if shared.holding() || shared.stop.load(Ordering::Relaxed) {
+        if shared.holding() || shared.interrupt.load(Ordering::Relaxed) {
             return false;
         }
         // Embedding reads the app data drive (content.db, vectors.db).

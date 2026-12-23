@@ -18,6 +18,8 @@
 //   behind a round shape or sticks out of it.
 // - `ring`: a control's focus ring lies over another control (VFS-60: the search box's ring over
 //   the filters). It focuses each control in turn, then gives the focus back.
+// - `title`: an open window's title is out of its sight (VFS-63: the focused button scrolled the
+//   confirmation past its question).
 // Not covered: colour contrast, columns that do not line up, and WebKit-only layout (the tests
 // run Chrome): the ui-critic agent looks for those (VFS-62).
 
@@ -194,6 +196,13 @@ export const LINT = `(root) => {
       if (behind && diff > SLACK) { report('corner', p, 'square behind ' + name(el)); break; }
       if (bg(el) && diff < -1 && !clipsX(p)) { report('corner', el, 'sticks out of ' + name(p)); break; }
     }
+  }
+
+  const titled = root.closest('dialog[open][aria-labelledby]');
+  const title = titled && document.getElementById(titled.getAttribute('aria-labelledby'));
+  if (title && shown(title)) {
+    const t = title.getBoundingClientRect(), d = titled.getBoundingClientRect();
+    if (t.top < d.top - SLACK || t.bottom > d.bottom + SLACK) report('title', title, 'out of sight');
   }
 
   // ring: last, because focus can change the page.
