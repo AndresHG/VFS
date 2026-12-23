@@ -201,6 +201,8 @@ test('search by meaning asks for folders first and its numbers follow them', asy
   const b = await startBrowser();
   try {
     await b.load('&ai=ok&content=on');
+    // Off limits until the first status: a click in between was lost.
+    assert.equal(await b.evaluate(`fetch(location.pathname).then((r) => r.text()).then((t) => new DOMParser().parseFromString(t, 'text/html').getElementById('meaning-on').disabled)`), true);
     await b.evaluate(`document.getElementById('open-settings').click()`);
     await b.evaluate(`document.getElementById('stab-documents').click()`);
     await b.until(`!document.getElementById('meaning-on').disabled`, 'the switch');
