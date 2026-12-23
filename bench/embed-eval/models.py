@@ -101,16 +101,6 @@ MODELS = {
         "dim": 768,
         "licence": "Apache-2.0",
     },
-    "embeddinggemma-2-int8": {
-        "repo": "onnx-community/embeddinggemma-2-ONNX",
-        "files": ["onnx/model_quantized.onnx", "tokenizer.json", "onnx/model_quantized.onnx_data"],
-        "kind": TRANSFORMER,
-        "pooling": SENTENCE,
-        "prefix": ("task: search result | query: ", "title: none | text: "),
-        "empty_inputs": ("image_features", "video_features", "audio_features"),
-        "dim": 768,
-        "licence": "Apache-2.0",
-    },
 }
 
 

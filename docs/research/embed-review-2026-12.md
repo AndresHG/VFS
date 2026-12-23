@@ -74,12 +74,12 @@ on the same M1 Pro, one text at a time.
 
 | | Graphics card | Processor, 2 threads |
 |---|---|---|
-| Quality, top 5 (es / en / keyword) | 65 / 27 / 45, same as q4 | cosine with q4 ≥ 0.9998 on 12 texts |
-| Quality at 256 dimensions | 60 / 27 / 45 | not run |
+| Quality, top 5 (es / en / keyword) | 65 / 27 / 45, same as q4 (not in the results file) | cosine with q4 ≥ 0.9998 on 12 texts |
+| Quality at 256 dimensions | 60 / 27 / 45 (not in the results file) | not run |
 | Time per text | 85 ms over the 3,640-text corpus (mean 1,000 characters); 175 ms on full chunks with the Mac busy | 1,270 ms CPU on full chunks |
 | CPU per text | 8–18 ms | 1,270 ms |
 | Memory, without tokenizer | about 430 MB, 34 MB of it Python | 230 MB |
-| First pass, 334,000 chunks | 13–16 h **[estimate]** | 2–4 days **[estimate]** |
+| First pass on the M1 Pro, a real archive of 334,000 chunks | 13–16 h **[estimate]** | 2–4 days **[estimate]** |
 
 - **The processor alone is not a fair fallback**: 6× the work of e5-small.
 - **The graphics card frees the processor, not the memory**: about 6× e5-small's 69 MB.
@@ -104,8 +104,8 @@ graphics card. Memory is private commit; the first two rows ran on an AMD EPYC 9
 | the same on WebGPU, emulated graphics, 5 texts | not meaningful (28 s wall) | 511 MB | ≥ 0.9994 |
 
 - **The shipped model's memory on Windows matches the Mac's** (89 MB
-  against 85, the shipped worker with its tokenizer in both); its first start
-  peaks at 372 MB while it converts the model, and gives it back.
+  against 85 on the M1 Pro, the shipped worker with its tokenizer in both, after its first
+  start); its first start peaks at 372 MB while it converts the model, and gives it back.
 - **WebGPU loads and gives the right vectors on Windows** through Direct3D 12's software
   renderer. That proves the path, not its speed. It adds two libraries, 23 MB.
 - **The path also starts without a graphics card**, 28 s a text: an option would have to detect
