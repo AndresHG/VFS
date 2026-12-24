@@ -7660,7 +7660,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "vfs-ai"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "apple-native-keyring-store",
  "chrono",
@@ -7682,7 +7682,7 @@ dependencies = [
 
 [[package]]
 name = "vfs-bookmarks"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "log",
  "lz4_flex",
@@ -7696,7 +7696,7 @@ dependencies = [
 
 [[package]]
 name = "vfs-cli"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "chrono",
  "clap",
@@ -7717,7 +7717,7 @@ dependencies = [
 
 [[package]]
 name = "vfs-content"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "flate2",
  "libc",
@@ -7737,7 +7737,7 @@ dependencies = [
 
 [[package]]
 name = "vfs-core"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "dunce",
  "libc",
@@ -7755,7 +7755,7 @@ dependencies = [
 
 [[package]]
 name = "vfs-desktop"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "chrono",
  "dunce",
@@ -7793,7 +7793,7 @@ dependencies = [
 
 [[package]]
 name = "vfs-mcp"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "chrono",
  "percent-encoding",
@@ -7808,7 +7808,7 @@ dependencies = [
 
 [[package]]
 name = "vfs-semantic"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "base64 0.22.1",
  "blake3",
