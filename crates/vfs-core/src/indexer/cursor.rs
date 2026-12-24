@@ -27,6 +27,11 @@ pub(crate) trait History {
     /// The directories under `root`'s volume that changed after `cursor`. Paths may lie
     /// outside `root`; the caller filters them.
     fn replay(&self, root: &Path, cursor: &str) -> Replayed;
+    /// Whether a change can reach the history some time after it was made, so a replay may
+    /// miss the latest ones and is owed a second one (VFS-70 R2).
+    fn records_late(&self) -> bool {
+        false
+    }
 }
 
 /// The operating system's change history.
@@ -39,6 +44,11 @@ impl History for OsHistory {
 
     fn replay(&self, root: &Path, cursor: &str) -> Replayed {
         imp::replay(root, cursor)
+    }
+
+    /// FSEvents does; the NTFS journal has each change before the call that made it returns.
+    fn records_late(&self) -> bool {
+        cfg!(target_os = "macos")
     }
 }
 
@@ -243,7 +253,8 @@ mod imp {
     struct Collected {
         paths: Vec<PathBuf>,
         lost: Option<String>,
-        done: bool,
+        /// Event id of `HistoryDone`: how far the delivered history reaches.
+        done: Option<u64>,
     }
 
     struct Shared {
@@ -257,25 +268,26 @@ mod imp {
         n: usize,
         paths: *mut c_void,
         flags: *const u32,
-        _ids: *const u64,
+        ids: *const u64,
     ) {
         // SAFETY: `info` is the `Shared` that `replay` keeps alive until the stream is
-        // invalidated; without `UseCFTypes`, `paths` is an array of `n` C strings and `flags`
-        // has `n` entries.
-        let (shared, paths, flags) = unsafe {
+        // invalidated; without `UseCFTypes`, `paths` is an array of `n` C strings; `flags`
+        // and `ids` have `n` entries.
+        let (shared, paths, flags, ids) = unsafe {
             (
                 &*(info as *const Shared),
                 std::slice::from_raw_parts(paths as *const *const c_char, n),
                 std::slice::from_raw_parts(flags, n),
+                std::slice::from_raw_parts(ids, n),
             )
         };
         let mut st = shared.state.lock().unwrap_or_else(|e| e.into_inner());
-        for (&path, &flag) in paths.iter().zip(flags) {
+        for ((&path, &flag), &id) in paths.iter().zip(flags).zip(ids) {
             if flag & FSE_HISTORY_DONE != 0 {
-                st.done = true;
+                st.done = Some(id);
                 continue;
             }
-            if st.done {
+            if st.done.is_some() {
                 continue;
             }
             // SAFETY: each path is a NUL-terminated C string owned by FSEvents.
@@ -294,10 +306,8 @@ mod imp {
         if store_uuid(root).as_deref() != Some(uuid) {
             return Err("event store changed".into());
         }
-        // SAFETY: plain C call. Taken before the stream exists, so every event up to it is
-        // part of the history the stream delivers before `HistoryDone`.
-        let now = unsafe { FSEventsGetCurrentEventId() };
-        if since > now {
+        // SAFETY: plain C call.
+        if since > unsafe { FSEventsGetCurrentEventId() } {
             return Err("cursor ahead of the event store".into());
         }
         let shared = Shared {
@@ -346,7 +356,7 @@ mod imp {
             let deadline = Instant::now() + HISTORY_TIMEOUT;
             if started {
                 let mut st = shared.state.lock().unwrap_or_else(|e| e.into_inner());
-                while !st.done && st.lost.is_none() {
+                while st.done.is_none() && st.lost.is_none() {
                     let left = deadline.saturating_duration_since(Instant::now());
                     if left.is_zero() {
                         break;
@@ -371,10 +381,12 @@ mod imp {
         if let Some(lost) = st.lost {
             return Err(lost);
         }
-        if !st.done {
+        let Some(done) = st.done else {
             return Err("history did not finish in time".into());
-        }
-        Ok((st.paths, fsevents_cursor(uuid, now)))
+        };
+        // Never the current event id: changes below it can still be on their way to the event
+        // store, and a cursor past them would skip them for good (VFS-70 R1).
+        Ok((st.paths, fsevents_cursor(uuid, done.max(since))))
     }
 }
 
@@ -710,5 +722,28 @@ mod tests {
             assert_eq!(flag & FSE_LOST != 0, lost, "{flag:#x}");
         }
         assert_eq!(FSE_LOST & FSE_HISTORY_DONE, 0);
+    }
+
+    /// VFS-70 AC-1 (R1): the cursor a replay returns is how far the delivered history reaches,
+    /// never the current event id: here it has nothing to deliver, and the changes made
+    /// elsewhere meanwhile must not move it as if it had.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_replay_never_moves_the_cursor_past_what_it_delivered() {
+        let settle = || std::thread::sleep(std::time::Duration::from_millis(1500));
+        let id = |cursor: &str| parse_fsevents(cursor).unwrap().1;
+        let (quiet, busy) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let root = dunce::canonicalize(quiet.path()).unwrap();
+        settle();
+        let start = OsHistory.current(&root).unwrap();
+        for i in 0..50 {
+            std::fs::write(busy.path().join(format!("{i}")), b"x").unwrap();
+        }
+        settle();
+        let current = OsHistory.current(&root).unwrap();
+        assert!(id(&current) > id(&start));
+        let (_, next) = OsHistory.replay(&root, &start).unwrap();
+        assert!(id(&next) >= id(&start), "{next} is before {start}");
+        assert!(id(&next) < id(&current), "{next} is not before {current}");
     }
 }

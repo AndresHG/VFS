@@ -83,7 +83,7 @@ fn args<'a>(cmd: Cmd, db: &'a Path, tree: &'a Path) -> Vec<&'a OsStr> {
 }
 
 /// The full recovery contract after any interruption: the index opens (recovering if it
-/// must), keeps its root, passes the structural checks, and one more run brings it to
+/// must), keeps its root, passes the structural checks, and running again brings it to
 /// exactly the disk with nothing pending.
 fn check_and_converge(s: &Setup, context: &str) {
     let vfs = vfs_core::Vfs::open(&s.db).unwrap_or_else(|e| panic!("{context}: open: {e}"));
@@ -95,7 +95,7 @@ fn check_and_converge(s: &Setup, context: &str) {
         "{context}: the root list did not survive"
     );
     check_structure(&s.db, 200, context);
-    run_until_idle(&s.db, &[&s.tree], CONVERGE);
+    run_until_matches(&s.db, &root, &s.tree, CONVERGE);
     check_structure(&s.db, 500, &format!("{context}, after convergence"));
     assert_nothing_pending(&s.db, context);
     assert_matches_disk(&raw_conn(&s.db), &root, &s.tree, context);
@@ -109,7 +109,8 @@ fn converge_searchable(s: &Setup, context: &str) {
         .query_row("PRAGMA integrity_check", [], |r| r.get(0))
         .unwrap();
     assert_eq!(verdict, "ok", "{context}: integrity_check");
-    run_until_idle(&s.db, &[&s.tree], CONVERGE);
+    let root = stored_root(&s.tree);
+    run_until_matches(&s.db, &root, &s.tree, CONVERGE);
     let vfs = vfs_core::Vfs::open(&s.db).unwrap();
     for text in ["factura", "notaria", "cadiz 1", "fcatura", "x"] {
         let q = vfs_core::SearchQuery {
@@ -125,7 +126,6 @@ fn converge_searchable(s: &Setup, context: &str) {
     }
     drop(vfs);
     assert_nothing_pending(&s.db, context);
-    let root = stored_root(&s.tree);
     assert_matches_disk(&raw_conn(&s.db), &root, &s.tree, context);
 }
 

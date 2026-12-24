@@ -208,6 +208,34 @@ pub fn index_snapshot(conn: &Connection, root_path: &str) -> Snapshot {
 pub fn assert_matches_disk(conn: &Connection, root_path: &str, root: &Path, context: &str) {
     let disk = disk_truth(root);
     let index = index_snapshot(conn, root_path);
+    if let Some(diff) = difference(&disk, &index) {
+        panic!("{context}: index != disk {diff}");
+    }
+}
+
+/// Runs the indexer until idle and, where the system records changes late, again while the
+/// index lags behind the disk or has folders pending: a run may end before a change made just
+/// before it reaches the history, or as it arrives, but a later one must still apply it
+/// (VFS-70 AC-3).
+pub fn run_until_matches(db: &Path, root_path: &str, root: &Path, timeout: Duration) {
+    // Seconds on a busy Mac; a change still missing after this is taken as lost.
+    let settled = Instant::now() + Duration::from_secs(60);
+    loop {
+        run_until_idle(db, &[root], timeout);
+        if !cfg!(target_os = "macos") || Instant::now() > settled {
+            return;
+        }
+        let conn = raw_conn(db);
+        let index = index_snapshot(&conn, root_path);
+        if pending(&conn) == 0 && difference(&disk_truth(root), &index).is_none() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+}
+
+/// The first differences between the disk and the index, if any.
+fn difference(disk: &Snapshot, index: &Snapshot) -> Option<String> {
     if disk != index {
         let missing: Vec<_> = disk
             .files
@@ -229,16 +257,17 @@ pub fn assert_matches_disk(conn: &Connection, root_path: &str, root: &Path, cont
             .filter(|(k, v)| index.files.get(*k).is_some_and(|s| s != *v))
             .take(5)
             .collect();
-        panic!(
-            "{context}: index != disk ({} vs {} files, {} vs {} dirs)\n missing files {missing:?}\n \
+        return Some(format!(
+            "({} vs {} files, {} vs {} dirs)\n missing files {missing:?}\n \
              extra files {extra:?}\n missing dirs {dmissing:?}\n extra dirs {dextra:?}\n \
              wrong sizes {sizes:?}",
             index.files.len(),
             disk.files.len(),
             index.dirs.len(),
             disk.dirs.len()
-        );
+        ));
     }
+    None
 }
 
 /// A plain read-write connection that applies no migration, for checking invariants.
@@ -441,11 +470,12 @@ pub fn check_structure(db: &Path, sample: usize, context: &str) {
 
 /// No folder waits to be listed.
 pub fn assert_nothing_pending(db: &Path, context: &str) {
-    let pending = count(
-        &raw_conn(db),
-        "SELECT COUNT(*) FROM dirs WHERE scan_state <> 0",
-    );
-    assert_eq!(pending, 0, "{context}: folders left pending");
+    let left = pending(&raw_conn(db));
+    assert_eq!(left, 0, "{context}: folders left pending");
+}
+
+fn pending(conn: &Connection) -> i64 {
+    count(conn, "SELECT COUNT(*) FROM dirs WHERE scan_state <> 0")
 }
 
 /// Root paths as stored.

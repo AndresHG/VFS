@@ -136,8 +136,8 @@ struct Compaction {
 /// A slice of compaction is followed by this many times its duration of rest (VFS-40 R2).
 const COMPACT_REST_FACTOR: u32 = 3;
 
-/// A replay owed to a root after watcher overflows: the burst's first overflow and when it
-/// is due (VFS-26 R2).
+/// A replay owed to a root after watcher overflows, or after a replay that may have missed
+/// the latest changes (VFS-70 R2): the burst's first overflow and when it is due (VFS-26 R2).
 #[derive(Clone, Copy, Debug)]
 struct ReplayDue {
     first: Instant,
@@ -1288,8 +1288,8 @@ struct Worker {
     /// a full walk stores another (VFS-9 R6).
     lost: HashMap<i64, Option<String>>,
     timing: Timing,
-    /// Roots whose history is to be replayed after a watcher overflow (VFS-26 R2); their
-    /// cursor is frozen meanwhile.
+    /// Roots whose history is to be replayed, after a watcher overflow (VFS-26 R2) or once
+    /// more after the first replay (VFS-70 R2); their cursor is frozen meanwhile.
     replay_due: HashMap<i64, ReplayDue>,
     /// Compaction under way, if any (VFS-40).
     compaction: Option<Compaction>,
@@ -1648,6 +1648,11 @@ impl Worker {
         for &id in &ids {
             self.events_lost(id);
         }
+        for (id, _) in root_paths(&self.conn)? {
+            if !ids.contains(&id) && !is_paused(&self.conn, id)? {
+                self.replay_again(id);
+            }
+        }
         if Instant::now() >= self.catchup_at {
             self.owe_catchup(&ids);
         } else {
@@ -1662,6 +1667,16 @@ impl Worker {
     fn owe_catchup(&mut self, ids: &[i64]) {
         for &id in ids {
             self.owed.insert(id, false);
+        }
+    }
+
+    /// After a replay that may have missed the latest changes, made before the watch was
+    /// armed, owes `root_id` another one (VFS-70 R2).
+    fn replay_again(&mut self, root_id: i64) {
+        if self.history.records_late() {
+            let first = Instant::now();
+            let at = first + self.timing.replay_quiet;
+            self.replay_due.insert(root_id, ReplayDue { first, at });
         }
     }
 
@@ -1728,8 +1743,9 @@ impl Worker {
         }
     }
 
-    /// Replays the history of every root whose overflow replay is due (VFS-26 R3); a replay
-    /// that cannot run or fails falls back to the lost-events walk (R4).
+    /// Replays the history of every root whose replay is due, after an overflow (VFS-26 R3) or a
+    /// start or resume (VFS-70 R2); one that cannot run or fails falls back to the lost-events
+    /// walk (VFS-26 R4).
     fn run_due_replays(&mut self) {
         let now = Instant::now();
         let due: Vec<i64> = self
@@ -1748,14 +1764,14 @@ impl Worker {
             let ms = started.elapsed().as_millis();
             match outcome {
                 Ok(Some(folders)) => self.sched.diag.emit(&format!(
-                    "overflow_replay root={id} folders={folders} ms={ms} result=replayed"
+                    "history_replay root={id} folders={folders} ms={ms} result=replayed"
                 )),
                 Ok(None) | Err(_) => {
                     if let Err(e) = outcome {
                         log::warn!("indexer: replay of root {id}: {e}");
                     }
                     self.sched.diag.emit(&format!(
-                        "overflow_replay root={id} folders=0 ms={ms} result=lost"
+                        "history_replay root={id} folders=0 ms={ms} result=lost"
                     ));
                     self.events_lost(id);
                     self.request(&[id], true);
@@ -1822,7 +1838,10 @@ impl Worker {
         self.sync_watches();
         let outcome = self.replay_root(root_id);
         let result = match outcome {
-            Ok(Some(folders)) => format!("folders={folders} result=replayed"),
+            Ok(Some(folders)) => {
+                self.replay_again(root_id);
+                format!("folders={folders} result=replayed")
+            }
             Ok(None) | Err(_) => {
                 if let Err(e) = outcome {
                     log::warn!("indexer: replay of root {root_id}: {e}");
