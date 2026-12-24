@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use base64::Engine as _;
 use sha2::{Digest, Sha256};
 
-use crate::LOCAL_MODEL;
+use crate::{Graph, ModelId, LOCAL_MODEL, PRECISE_MODEL};
 
 /// How a downloaded file is checked.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,6 +77,26 @@ const E5_TOKENIZER_SHA256: &str =
     "0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39";
 const E5_TOKENIZER_BYTES: u64 = 17_082_730;
 
+/// Hugging Face revision of EmbeddingGemma 2's ONNX files the digests below belong to.
+const GEMMA_REVISION: &str = "daa72c51243991dfcaf9f9137d2c573d8f7790c0";
+const GEMMA_MODEL_SHA256: &str = "f9eeba97acddf139b8ee2ddf04bc30dceafa88de93fadf74d7644e0d61a477a9";
+const GEMMA_MODEL_BYTES: u64 = 490_742;
+const GEMMA_DATA_SHA256: &str = "c3975f2d1ab7a1878ae31a7d7a9b7804a827aff3800b60dfceafce21cac3df49";
+const GEMMA_DATA_BYTES: u64 = 174_028_800;
+const GEMMA_TOKENIZER_SHA256: &str =
+    "4d777ef5bdc1aa36227abdfb77c3e49e7b9c892d16e1b6bda41c393504828be4";
+const GEMMA_TOKENIZER_BYTES: u64 = 32_170_510;
+
+/// The libraries the graphics worker loads from its own folder, and about how large they are
+/// (`scripts/embed_worker.py` publishes the same ones).
+#[cfg(windows)]
+const GRAPHICS_LIBRARIES: &[(&str, u64)] = &[
+    ("webgpu_dawn.dll", 6_517_760),
+    ("dxcompiler.dll", 16_791_552),
+];
+#[cfg(not(windows))]
+const GRAPHICS_LIBRARIES: &[(&str, u64)] = &[("libwebgpu_dawn.dylib", 9_144_808)];
+
 /// The worker's size in a release build (22.4 MB on macOS arm64, 29c), until the release
 /// gives the real one.
 pub const WORKER_BYTES_ESTIMATE: u64 = 23_000_000;
@@ -86,52 +106,101 @@ pub fn worker_file() -> String {
     format!("vfs-embed{}", std::env::consts::EXE_SUFFIX)
 }
 
-/// The release asset of the worker for this platform, e.g. `vfs-embed-windows-x86_64.exe`.
-pub fn worker_asset() -> String {
-    format!(
-        "vfs-embed-{}-{}{}",
-        std::env::consts::OS,
-        std::env::consts::ARCH,
-        std::env::consts::EXE_SUFFIX
-    )
+/// The release asset for this platform that is installed as `file`, e.g.
+/// `vfs-embed-windows-x86_64.exe`; those of the graphics worker say so (VFS-69 R8).
+pub fn worker_asset(file: &str, graphics: bool) -> String {
+    let platform = format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH);
+    if !graphics {
+        format!("vfs-embed-{platform}{}", std::env::consts::EXE_SUFFIX)
+    } else if file == worker_file() {
+        format!(
+            "vfs-embed-graphics-{platform}{}",
+            std::env::consts::EXE_SUFFIX
+        )
+    } else {
+        format!("vfs-embed-graphics-{platform}-{file}")
+    }
 }
 
-/// The files of the default local model (D16): `release_base` is this version's release
-/// download URL, ending in `/`; `pubkey` is the updater's public key.
-pub fn local_model(release_base: &str, pubkey: &str) -> Vec<Download> {
-    let hf = format!("https://huggingface.co/intfloat/multilingual-e5-small/resolve/{E5_REVISION}");
-    let asset = worker_asset();
-    // The worker first: if this platform has no worker in the release, nothing larger is
-    // fetched in vain.
-    vec![
+/// The files of `model` (D16, VFS-69 D7): `release_base` is this version's release download
+/// URL, ending in `/`; `pubkey` is the updater's public key.
+pub fn downloads(model: &ModelId, release_base: &str, pubkey: &str) -> Vec<Download> {
+    let released = |file: String| {
+        let asset = worker_asset(&file, model.graphics);
         Download {
-            file: worker_file(),
             url: format!("{release_base}{asset}"),
             check: Check::Signed {
                 sig_url: format!("{release_base}{asset}.sig"),
                 pubkey: pubkey.into(),
             },
             bytes: None,
-            executable: true,
+            executable: file == worker_file(),
             becomes: None,
-        },
-        Download {
-            file: LOCAL_MODEL.model_file.into(),
-            url: format!("{hf}/onnx/model_qint8_avx512_vnni.onnx"),
-            check: Check::Sha256(E5_MODEL_SHA256),
-            bytes: Some(E5_MODEL_BYTES),
-            executable: false,
-            becomes: Some(LOCAL_MODEL.mapped_file.into()),
-        },
-        Download {
-            file: LOCAL_MODEL.tokenizer_file.into(),
-            url: format!("{hf}/tokenizer.json"),
-            check: Check::Sha256(E5_TOKENIZER_SHA256),
-            bytes: Some(E5_TOKENIZER_BYTES),
-            executable: false,
-            becomes: None,
-        },
-    ]
+            file,
+        }
+    };
+    // The worker first: if this platform has no worker in the release, nothing larger is
+    // fetched in vain.
+    let mut files = vec![released(worker_file())];
+    if model.graphics {
+        files.extend(GRAPHICS_LIBRARIES.iter().map(|&(file, bytes)| Download {
+            bytes: Some(bytes),
+            ..released(file.into())
+        }));
+    }
+    let pinned = |file: &str, url: String, sha256, bytes| Download {
+        file: file.into(),
+        url,
+        check: Check::Sha256(sha256),
+        bytes: Some(bytes),
+        executable: false,
+        becomes: (file == model.model_file).then(|| model.mapped_file.into()),
+    };
+    let hf = "https://huggingface.co";
+    if *model == PRECISE_MODEL {
+        let hf = format!("{hf}/onnx-community/embeddinggemma-2-ONNX/resolve/{GEMMA_REVISION}");
+        let Graph::Sentence { data_file, .. } = model.graph else {
+            unreachable!("its weights are in a file of their own")
+        };
+        files.extend([
+            pinned(
+                model.model_file,
+                format!("{hf}/onnx/{}", model.model_file),
+                GEMMA_MODEL_SHA256,
+                GEMMA_MODEL_BYTES,
+            ),
+            pinned(
+                data_file,
+                format!("{hf}/onnx/{data_file}"),
+                GEMMA_DATA_SHA256,
+                GEMMA_DATA_BYTES,
+            ),
+            pinned(
+                model.tokenizer_file,
+                format!("{hf}/tokenizer.json"),
+                GEMMA_TOKENIZER_SHA256,
+                GEMMA_TOKENIZER_BYTES,
+            ),
+        ]);
+    } else {
+        debug_assert_eq!(*model, LOCAL_MODEL);
+        let hf = format!("{hf}/intfloat/multilingual-e5-small/resolve/{E5_REVISION}");
+        files.extend([
+            pinned(
+                model.model_file,
+                format!("{hf}/onnx/model_qint8_avx512_vnni.onnx"),
+                E5_MODEL_SHA256,
+                E5_MODEL_BYTES,
+            ),
+            pinned(
+                model.tokenizer_file,
+                format!("{hf}/tokenizer.json"),
+                E5_TOKENIZER_SHA256,
+                E5_TOKENIZER_BYTES,
+            ),
+        ]);
+    }
+    files
 }
 
 /// Bytes to download, for the size shown before asking (R1a).

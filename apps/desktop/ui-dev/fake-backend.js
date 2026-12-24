@@ -30,7 +30,7 @@
 // and the project pages opened from «Acerca de» (VFS-45 AC-6, AC-7). The app version is 0.6.1.
 
 import {
-  BookmarkRoot, Browser, ContentPhase, ContentStop, DriveKind, MeaningPhase, MeaningUse, ErrorCode, FileKind, PatternReason, IndexerState, LinkKind, MatchKind,
+  BookmarkRoot, Browser, ContentPhase, ContentStop, DriveKind, Graphics, MeaningModel, MeaningPhase, MeaningUse, ErrorCode, FileKind, PatternReason, IndexerState, LinkKind, MatchKind,
   ReadState, RevealOutcome, RootStatus, Scope, SortOrder, Source, SuggestionKind, TruncatedBy, UnreadableReason, UnreadReason,
   AiErrorCode, KeyFallback, KeyPlace, KeyState, Provider, FolderState, ScopeFile,
 } from '../ui/contract.js';
@@ -399,9 +399,9 @@ function fakeContent(mode, files, calls, meaningSt, still) {
 }
 /** VFS-29: search by meaning: a download, then the passages prepared, then ready. `on` starts
  *  it ready; `nofolders` starts it on with no folder chosen (VFS-63), `failed` after a failed run (VFS-64). Content hits from it carry `byMeaning` on every third hit while ready. */
-function fakeMeaning(mode, scope) {
+function fakeMeaning(mode, scope, { graphics, short }) {
   const st = {
-    settings: { enabled: ['on', 'nofolders', 'failed'].includes(mode), paused: false },
+    settings: { enabled: ['on', 'nofolders', 'failed'].includes(mode), paused: false, model: null, refused: null },
     phase: { kind: mode === 'on' ? MeaningPhase.FINISHED : mode === 'failed' ? MeaningPhase.FAILED : mode === 'nofolders' ? MeaningPhase.NO_FOLDERS : MeaningPhase.OFF },
     done: 0, total: 0, secondsLeft: null, searchable: mode === 'on',
   };
@@ -409,15 +409,17 @@ function fakeMeaning(mode, scope) {
   const emit = () => { for (const cb of cbs) cb(structuredClone(st)); };
   const total = 3400;
   let downloaded = 0;
+  let serving = mode === 'on' ? MeaningModel.LIGHT : null;
   setInterval(async () => {
     if (!st.settings.enabled || st.settings.paused || [MeaningPhase.FINISHED, MeaningPhase.FAILED].includes(st.phase.kind)) return;
     if (!(await scope()).counts.visible) { // VFS-63: nothing chosen, nothing downloaded
       if (st.phase.kind !== MeaningPhase.NO_FOLDERS) { st.phase = { kind: MeaningPhase.NO_FOLDERS }; emit(); }
       return;
     }
-    if (downloaded < 158e6) {
-      downloaded = Math.min(158e6, downloaded + 20e6);
-      st.phase = { kind: MeaningPhase.DOWNLOADING, done: downloaded, total: 158e6 };
+    const size = st.settings.model === MeaningModel.PRECISE ? 242e6 : 158e6;
+    if (downloaded < size) {
+      downloaded = Math.min(size, downloaded + 20e6);
+      st.phase = { kind: MeaningPhase.DOWNLOADING, done: downloaded, total: size };
     } else if (st.done < total) {
       st.total = total;
       st.done = Math.min(total, st.done + 200);
@@ -426,6 +428,7 @@ function fakeMeaning(mode, scope) {
     } else {
       st.phase = { kind: MeaningPhase.FINISHED };
       st.secondsLeft = null;
+      serving = st.settings.model ?? MeaningModel.LIGHT;
       st.searchable = true;
     }
     emit();
@@ -442,11 +445,23 @@ function fakeMeaning(mode, scope) {
     api: {
       async meaningStatus() { return structuredClone(st); },
       async onMeaningStatus(cb) { cbs.add(cb); return () => cbs.delete(cb); },
-      async meaningOffer() {
+      // VFS-69: `?graphics=missing` has no card; `?short` lacks memory and disk.
+      async meaningGraphics() { return graphics ?? Graphics.USABLE; },
+      async meaningSetModel(name) {
+        globalThis.vfsFakeModel = name;
+        Object.assign(st.settings, { model: name, refused: null });
+        if (serving === name) st.phase = { kind: MeaningPhase.FINISHED };
+        else { downloaded = 0; st.done = 0; st.phase = { kind: MeaningPhase.EMBEDDING }; }
+        return status();
+      },
+      async meaningOffer(model) {
         await sleep(40);
+        const precise = (model ?? st.settings.model) === MeaningModel.PRECISE;
         const { file, counts: c } = await scope();
-        return { downloadBytes: downloaded ? 0 : 158e6, foldersChosen: file === ScopeFile.CHOSEN, documents: c.visible, totalDocuments: c.total,
-          chunks: c.visible * 10, secondsFast: c.secondsFast, secondsSlow: c.secondsSlow, ramBytes: 100 * 2 ** 20, searchRamBytes: 60 * 2 ** 20, idleMinutes: 5 };
+        return { ready: serving === (model ?? st.settings.model ?? MeaningModel.LIGHT),
+          diskBytes: c.visible * 10 * (precise ? 864 : 432), freeDiskBytes: short ? 90 * 2 ** 20 : 210 * 2 ** 30, freeRamBytes: short ? 300 * 2 ** 20 : 6 * 2 ** 30,
+          downloadBytes: precise ? 242e6 : downloaded ? 0 : 158e6, foldersChosen: file === ScopeFile.CHOSEN, documents: c.visible, totalDocuments: c.total,
+          chunks: c.visible * 10, secondsFast: c.secondsFast, secondsSlow: c.secondsSlow, ramBytes: (precise ? 460 : 100) * 2 ** 20, searchRamBytes: (precise ? 150 : 60) * 2 ** 20, idleMinutes: 5 };
       },
       async meaningSetEnabled(on) { globalThis.vfsFakeMeaningOn = on; st.settings.enabled = on; if (on) st.settings.paused = false; return status(); },
       async meaningSetPaused(p) { st.settings.paused = p; return status(); },
@@ -750,7 +765,7 @@ export function createFakeBackend(params) {
   const updateCbs = new Set();
   const fakeCalls = { searchSources: 0, contentSearch: 0, contentOffer: 0, reveal: 0, openProjectPage: 0, lastProjectPage: null };
   const ai = fakeAi(params.get('ai') || '');
-  const meaning = fakeMeaning(params.get('meaning'), () => ai.aiScopeGet());
+  const meaning = fakeMeaning(params.get('meaning'), () => ai.aiScopeGet(), { graphics: params.get('graphics'), short: params.has('short') });
   const content = fakeContent(params.get('content'), corpus.files, fakeCalls, meaning.st, params.has('still'));
   const bookmarkCbs = new Set();
   // VFS-44: Firefox holds the sample bookmarks; Chrome is installed and holds none.

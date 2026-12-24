@@ -1078,14 +1078,14 @@ dialog h2 { margin: 0; font-size: var(--t-title); }
 .confirm-actions { display: flex; justify-content: flex-end; gap: var(--s3); margin-top: var(--s5); }
 /* VFS-63: the confirmation of search by meaning: a fact per row, the folder choice at the left.
    Its text scrolls between the title and the buttons, both always in sight. */
-#confirm-meaning { width: min(36rem, calc(100% - 2rem)); max-block-size: calc(100% - 2rem); }
-#confirm-meaning[open] { display: flex; flex-direction: column; }
+.confirm-facts { width: min(36rem, calc(100% - 2rem)); max-block-size: calc(100% - 2rem); }
+.confirm-facts[open] { display: flex; flex-direction: column; }
 /* Room around it for its focus ring. */
-#confirm-meaning-desc { min-block-size: 0; overflow-y: auto; overscroll-behavior: contain; margin: var(--s2) calc(-1 * var(--s2)) 0; padding-inline: var(--s2); }
+.confirm-scroll { min-block-size: 0; overflow-y: auto; overscroll-behavior: contain; margin: var(--s2) calc(-1 * var(--s2)) 0; padding-inline: var(--s2); }
 #meaning-offer-lead { margin-block-start: var(--s1); }
 #meaning-action { justify-self: start; margin-block-start: var(--s2); }
-#confirm-meaning dd::first-letter { text-transform: uppercase; }
-#confirm-meaning .confirm-actions { flex-wrap: wrap; }
+.confirm-facts dd::first-letter { text-transform: uppercase; }
+.confirm-facts .confirm-actions { flex-wrap: wrap; }
 #meaning-offer-choose:not(.btn-primary) { margin-inline-end: auto; }
 #meaning-offer-choose.btn-primary { order: 1; }
 .offer-facts { display: grid; grid-template-columns: max-content 1fr; gap: var(--s2) var(--s4); margin: var(--s4) 0 0; }
@@ -1093,6 +1093,16 @@ dialog h2 { margin: 0; font-size: var(--t-title); }
 .offer-facts dd { margin: 0; min-inline-size: 0; overflow-wrap: anywhere; }
 .offer-facts dd span { display: block; color: var(--ink-2); font-size: var(--t-meta); }
 .offer-note { color: var(--ink-2); font-size: var(--t-meta); }
+/* VFS-69: the model of search by meaning, in «Avanzado», and its question. */
+.model-opt { display: flex; align-items: center; gap: var(--s2); min-block-size: 2.75rem; font-weight: 700; }
+.model-opt input { flex: none; inline-size: 1.25rem; block-size: 1.25rem; margin: 0; accent-color: var(--accent); }
+.model-opt:has(:disabled) { color: var(--ink-2); }
+/* Each text close to its own option, apart from the next. */
+#settings #model-section .model-text { margin-block: calc(-1 * var(--s3)) var(--s2); padding-inline-start: calc(1.25rem + var(--s2)); }
+#settings #model-section #model-why { margin-block-start: calc(-1 * var(--s1)); }
+#model-status { scroll-margin-block-end: var(--s5); }
+.model-short { padding: var(--s2) var(--s3); border-radius: var(--radius); background: var(--warn-bg); color: var(--warn-ink); }
+.model-short span { display: block; }
 /* VFS-56: MCP in «Avanzado» and its two dialogs over Ajustes. */
 .mcp-actions { display: flex; flex-wrap: wrap; gap: var(--s2); margin-block-start: var(--s2); }
 .mcp-dialog { width: min(40rem, calc(100% - 2rem)); max-block-size: calc(100% - 2rem); overflow-y: auto; }

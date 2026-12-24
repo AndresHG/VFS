@@ -106,6 +106,12 @@ pub fn free_space(path: &Path) -> Option<u64> {
     imp::free_space(path)
 }
 
+/// Bytes of memory programs can still take without the system swapping; `None` when it cannot be
+/// read (VFS-69 R3).
+pub fn free_memory() -> Option<u64> {
+    imp::free_memory()
+}
+
 #[cfg(windows)]
 mod imp {
     use std::os::windows::ffi::OsStrExt;
@@ -157,6 +163,16 @@ mod imp {
             busy: total.saturating_sub(v(idle)),
             total,
         })
+    }
+
+    pub(super) fn free_memory() -> Option<u64> {
+        use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+        let mut m = MEMORYSTATUSEX {
+            dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: `m` is live with its size set, as the call requires.
+        (unsafe { GlobalMemoryStatusEx(&mut m) } != 0).then_some(m.ullAvailPhys)
     }
 
     pub(super) fn free_space(path: &Path) -> Option<u64> {
@@ -237,14 +253,18 @@ mod imp {
         fn host_statistics(host: u32, flavor: i32, info: *mut u32, count: *mut u32) -> i32;
     }
 
-    pub(super) fn cpu_ticks() -> Option<CpuTicks> {
+    /// The host port, a send right to this host, asked for once and kept.
+    fn host() -> u32 {
         static HOST: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
-        // SAFETY: the host port is a send right to this host, asked for once and kept.
-        let host = *HOST.get_or_init(|| unsafe { mach_host_self() });
+        // SAFETY: no arguments.
+        *HOST.get_or_init(|| unsafe { mach_host_self() })
+    }
+
+    pub(super) fn cpu_ticks() -> Option<CpuTicks> {
         let mut t = [0u32; CPU_STATE_MAX as usize];
         let mut count = CPU_STATE_MAX;
         // SAFETY: `t` holds HOST_CPU_LOAD_INFO_COUNT natural_t values, as `count` says.
-        if unsafe { host_statistics(host, HOST_CPU_LOAD_INFO, t.as_mut_ptr(), &mut count) } != 0 {
+        if unsafe { host_statistics(host(), HOST_CPU_LOAD_INFO, t.as_mut_ptr(), &mut count) } != 0 {
             return None;
         }
         let [user, system, idle, nice] = t.map(u64::from);
@@ -252,6 +272,27 @@ mod imp {
             busy: user + system + nice,
             total: user + system + nice + idle,
         })
+    }
+
+    /// Free pages, and those the system gives up on demand: inactive and purgeable.
+    pub(super) fn free_memory() -> Option<u64> {
+        // SAFETY: plain integers, for which zero is a value.
+        let mut v: libc::vm_statistics64 = unsafe { std::mem::zeroed() };
+        let mut count = libc::HOST_VM_INFO64_COUNT;
+        // SAFETY: `v` holds HOST_VM_INFO64_COUNT integers, as `count` says.
+        let ok = unsafe {
+            libc::host_statistics64(
+                host(),
+                libc::HOST_VM_INFO64,
+                (&mut v as *mut libc::vm_statistics64).cast(),
+                &mut count,
+            )
+        };
+        // SAFETY: a pure query.
+        let page = u64::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).ok()?;
+        let pages =
+            u64::from(v.free_count) + u64::from(v.inactive_count) + u64::from(v.purgeable_count);
+        (ok == 0).then_some(pages * page)
     }
 
     pub(super) fn free_space(path: &Path) -> Option<u64> {
@@ -296,6 +337,10 @@ mod imp {
         None
     }
 
+    pub(super) fn free_memory() -> Option<u64> {
+        None
+    }
+
     pub(super) fn free_space(_path: &Path) -> Option<u64> {
         None
     }
@@ -323,6 +368,14 @@ mod tests {
         let free = free_space(dir.path());
         if cfg!(any(windows, target_os = "macos")) {
             assert!(free.is_some(), "{free:?}");
+        }
+    }
+
+    /// VFS-69 AC-3b: free memory reads on the platforms the app ships on.
+    #[test]
+    fn free_memory_reads() {
+        if cfg!(any(windows, target_os = "macos")) {
+            assert!(free_memory().is_some_and(|b| b > 1 << 20));
         }
     }
 

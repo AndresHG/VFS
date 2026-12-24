@@ -9,7 +9,7 @@
 
 Search by meaning uses multilingual-e5-small, chosen to suit a slow PC. EmbeddingGemma 2 finds
 more: 65 of 78 Spanish test searches in the top 5 against 47, and 27 of 30 English against 24.
-It costs 6–11× the processor time, but almost none on a graphics card (13 ms per text on an M1
+It costs 6–12× the processor time, but almost none on a graphics card (13 ms per text on an M1
 Pro). Someone with a powerful computer cannot choose it today. The light model stays the
 default, and nobody should end up with the heavy one without knowing its cost.
 
@@ -62,13 +62,15 @@ default, and nobody should end up with the heavy one without knowing its cost.
 
 | | Light | More precise |
 |---|---|---|
-| Download | 151 MB | about 240 MB **[estimate]** |
-| First pass of 334,000 chunks | about 8 h | 13–16 h on an M1 Pro **[estimate]** |
-| Memory while preparing | 85 MB | about 430 MB, plus 43 MB at most for the vocabulary |
-| Memory while searching | 60 MB | about 250 MB **[estimate]** |
+| Download | 151 MB | 242 MB on a Mac; about 255 MB on Windows **[estimate]** |
+| First pass of 334,000 chunks | about 8 h | 11–14 h on an M1 Pro **[estimate]**, from 116 ms measured per chunk |
+| Memory while preparing | 85 MB | 450 MB on an M1 Pro, vocabulary included |
+| Memory while searching | 60 MB | 145 MB; 27 ms per query with one thread |
 | Vectors on disk, 334,000 chunks | about 145 MB | about 290 MB **[estimate]** |
 
-Unknown: any speed with a real graphics card on Windows. R4 measures it on each computer.
+Checked end to end on an M1 Pro with the real files: download, signatures, trial, 60 texts on the
+card, the switch, and a search in 71 ms. Unknown: any speed with a real graphics card on Windows.
+R4 measures it on each computer.
 
 ## Non-goals
 
@@ -94,19 +96,19 @@ Unknown: any speed with a real graphics card on Windows. R4 measures it on each 
 |---|----------|--------|-----|------|
 | D1 | Offer it at all | Yes, selectable, findable but not prominent, the light one by default | owner | 2026-12-23 |
 | D2 | Where | «Avanzado», as in the mockup | owner | 2026-12-23 |
-| D3 | Without a graphics card | Disabled, with the reason: 6–11× the processor time means days | owner | 2026-12-23 |
+| D3 | Without a graphics card | Disabled, with the reason: 6–12× the processor time means days | owner | 2026-12-23 |
 | D4 | Vector size | 768: 256 loses 5 of the 18 Spanish hits it gains | agent | 2026-12-23 |
 | D5 | Graphics runtime | ONNX Runtime's WebGPU: one path for both systems, proven on both; DirectML is Windows only | agent | 2026-12-23 |
 | D6 | More models to choose from | Two now; more, in a list, in a later version (`docs/roadmap.md`). The owner left the timing open | agent | 2026-12-23 |
-| D8 | Vocabulary | Our own compact BPE list beside VFS-61's: 43 MB once loaded, peak included, where the `tokenizers` crate takes 255 MB in 0.22 and 118 MB in 1.0; the same tokens on the benchmark's 3,798 texts and queries | agent | 2026-12-23 |
+| D8 | Vocabulary | Our own compact BPE list beside VFS-61's: 43 MB once loaded, peak included, where the `tokenizers` crate takes 255 MB in 0.22 and 118 MB in 1.0; the same tokens on the benchmark's texts and queries | agent | 2026-12-23 |
+| D9 | The model's files | The published 4-bit files, unchanged and pinned; the worker marks their layers as int8 itself (`graph.rs`), so nothing of ours is hosted. Not converted as VFS-61 does: the graphics runtime fails on that format, and here it saved 4 MB | agent | 2026-12-23 |
 | D7 | Shape of the code | One table of models (files, prefixes, vector size, needs) that the worker, the download and Ajustes read, so another model is one more row | agent | 2026-12-23 |
 
 ## Delivery
 
 1. The model becomes a choice in `vfs-semantic`, from one table (D7); each vector set is searched with its own model.
 2. The compact BPE vocabulary (AC-7).
-3. The graphics worker, its trial, and its release asset.
-4. The option in Ajustes.
+3. The graphics worker, its trial, its release asset, and the option in Ajustes.
 
 ## Open questions
 

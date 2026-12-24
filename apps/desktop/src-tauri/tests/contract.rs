@@ -319,6 +319,29 @@ fn meaning_uses() -> Vec<String> {
     serde_names(&all)
 }
 
+/// VFS-69 R2, R4: why the more precise model cannot be chosen, or was given up.
+fn all_graphics() -> Vec<vfs_desktop_lib::graphics::Graphics> {
+    use vfs_desktop_lib::graphics::Graphics::*;
+    let all = vec![Usable, Missing, Unsupported];
+    for g in &all {
+        match g {
+            Usable | Missing | Unsupported => {}
+        }
+    }
+    all
+}
+
+fn all_refusals() -> Vec<vfs_semantic::service::Refusal> {
+    use vfs_semantic::service::Refusal::*;
+    let all = vec![Failed, TooSlow];
+    for r in &all {
+        match r {
+            Failed | TooSlow => {}
+        }
+    }
+    all
+}
+
 /// `Phase` is tagged by `kind`; the set holds the tags (VFS-27 R8).
 fn content_phase_kinds() -> Vec<String> {
     let all = vec![
@@ -460,6 +483,12 @@ fn contract_js_matches_the_rust_enums() {
         ("ContentPhase", content_phase_kinds()),
         ("MeaningPhase", meaning_phase_kinds()),
         ("MeaningUse", meaning_uses()),
+        (
+            "MeaningModel",
+            vfs_semantic::MODELS.iter().map(|m| m.name.into()).collect(),
+        ),
+        ("Refusal", serde_names(&all_refusals())),
+        ("Graphics", serde_names(&all_graphics())),
         ("ContentWait", serde_names(&all_content_waits())),
         ("ContentStop", serde_names(&all_content_stops())),
         ("UnreadReason", serde_names(&all_unread_reasons())),

@@ -32,7 +32,8 @@ export const View = Object.freeze({ START: 'start', LIST: 'list' });
 
 /** The tabs of Ajustes that code opens or names, by element id. */
 export const SettingsTab = Object.freeze({
-  GENERAL: 'stab-general', DOCUMENTS: 'stab-documents', AI: 'stab-ai', SCOPE: 'stab-scope', ABOUT: 'stab-about',
+  GENERAL: 'stab-general', DOCUMENTS: 'stab-documents', AI: 'stab-ai', SCOPE: 'stab-scope',
+  ADVANCED: 'stab-advanced', ABOUT: 'stab-about',
 });
 
 /** How the type checklist is shown: in a popover, or inline where the Popover API is missing

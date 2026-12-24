@@ -145,7 +145,39 @@ const SCREENS = {
     await evaluate(`document.getElementById('meaning-action').scrollIntoView({ block: 'end' })`);
     await check('card with no folders');
   },
+  /** VFS-69 R1, R3: the model, and the question before changing it. */
+  async 'model of search by meaning'(check) {
+    await evaluate(`import('/ui/api.js').then(async ({ api }) => {
+      await api.aiScopeSave({ include: ['/Users/ana/Documentos/Trabajo'], exclude: [], names: [], types: [] });
+      await api.meaningSetEnabled(true);
+    }).then(() => true)`);
+    await evaluate(`document.getElementById('open-settings').click(); document.getElementById('stab-advanced').click()`);
+    await until(`!document.getElementById('model-precise').disabled`, 'the choice');
+    await evaluate(`document.getElementById('model-section').scrollIntoView({ block: 'end' })`);
+    await check('choice');
+    await evaluate(`document.getElementById('model-precise').click()`);
+    await until(`document.getElementById('confirm-model').open`, 'the question');
+    await check('question');
+  },
+  /** VFS-69 R2: disabled, with its reason. */
+  async 'model without a card'(check) {
+    await evaluate(`document.getElementById('open-settings').click(); document.getElementById('stab-advanced').click()`);
+    await until(`!document.getElementById('model-why').hidden`, 'the reason');
+    await evaluate(`document.getElementById('model-section').scrollIntoView({ block: 'end' })`);
+    await check();
+  },
+  /** VFS-69 R3: the question names what this computer lacks. */
+  async 'model with little memory and disk'(check) {
+    await evaluate(`document.getElementById('open-settings').click(); document.getElementById('stab-advanced').click()`);
+    await until(`!document.getElementById('model-precise').disabled`, 'the choice');
+    await evaluate(`document.getElementById('model-precise').click()`);
+    await until(`document.getElementById('confirm-model').open && !document.getElementById('model-ask-short').hidden`, 'what is short');
+    await evaluate(`document.getElementById('model-ask-short').scrollIntoView({ block: 'nearest' })`);
+    await check();
+  },
 };
+/** More fake-backend options for a screen. */
+const OPTIONS = { 'model without a card': '&meaning=on&graphics=missing', 'model with little memory and disk': '&meaning=on&short' };
 
 /** VFS-62 AC-2: the window the app opens in (tauri.conf.json), one maximised on a wide screen
  *  and the minimum window; the themes alternate so that both are looked at in no more time. */
@@ -163,7 +195,7 @@ for (const view of VIEWS) {
     const found = [];
     for (const [screen, open] of Object.entries(SCREENS)) {
       // `ai=partial`: Chat ready, with an answer that keeps its text and lists the closest documents.
-      await page.load('&ai=partial&bookmarks&content=on&still');
+      await page.load(`&ai=partial&bookmarks&content=on&still${OPTIONS[screen] ?? ''}`);
       // The last things to arrive: the tabs, and the line on reading documents (it follows the folders).
       await until(`!document.getElementById('views').hidden && !document.getElementById('content-line').hidden`, 'the page, complete');
       await steady(page, view.theme);

@@ -24,12 +24,18 @@ pub enum TestHook {
     Alloc,
     /// Wait this many milliseconds before saying hello, as a slow model load does.
     SlowStart(u64),
+    /// Take this many milliseconds per text.
+    Slow(u64),
 }
 
 /// Command-line options of the worker binary.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Args {
     pub model_dir: PathBuf,
+    /// Name of the model in the folder; the default one when absent.
+    pub model: Option<String>,
+    /// Run the model on the graphics card (VFS-69 R7).
+    pub graphics: bool,
     pub threads: usize,
     /// Run at normal priority: the worker that embeds search queries, which a user waits on.
     pub foreground: bool,
@@ -37,10 +43,13 @@ pub struct Args {
 }
 
 impl Args {
-    /// `--model-dir DIR [--threads N] [--foreground] [--test-hook=…]`.
+    /// `--model-dir DIR [--model NAME] [--graphics] [--threads N] [--foreground]
+    /// [--test-hook=…]`.
     pub fn parse(args: impl Iterator<Item = String>) -> Result<Args, String> {
         let mut a = Args {
             model_dir: PathBuf::new(),
+            model: None,
+            graphics: false,
             threads: 1,
             foreground: false,
             hooks: Vec::new(),
@@ -53,6 +62,7 @@ impl Args {
                     Some(("slow-start", ms)) => {
                         TestHook::SlowStart(ms.parse().map_err(|_| "bad slow-start ms")?)
                     }
+                    Some(("slow", ms)) => TestHook::Slow(ms.parse().map_err(|_| "bad slow ms")?),
                     None if h == "hang" => TestHook::Hang,
                     None if h == "alloc" => TestHook::Alloc,
                     _ => return Err(format!("unknown test hook {h}")),
@@ -61,6 +71,8 @@ impl Args {
             }
             match arg.as_str() {
                 "--model-dir" => a.model_dir = it.next().ok_or("--model-dir needs a value")?.into(),
+                "--model" => a.model = Some(it.next().ok_or("--model needs a value")?),
+                "--graphics" => a.graphics = true,
                 "--threads" => {
                     a.threads = it
                         .next()
@@ -116,11 +128,11 @@ mod onnx {
     use ort::environment::Environment;
     use ort::memory::{AllocationDevice, AllocatorType, MemoryInfo, MemoryType};
     use ort::session::builder::{AutoDevicePolicy, GraphOptimizationLevel, SessionBuilder};
-    use ort::session::InMemorySession;
+    use ort::session::{InMemorySession, Session, SessionInputValue};
     use ort::value::Tensor;
 
     use crate::pieces::{self, PieceTokenizer};
-    use crate::{ModelId, LOCAL_MODEL};
+    use crate::{Graph, ModelId};
 
     /// Extension of a conversion under way.
     const PART: &str = "part";
@@ -129,25 +141,40 @@ mod onnx {
     pub struct Model {
         pub id: ModelId,
         tokenizer: PieceTokenizer,
-        session: InMemorySession<'static>,
+        session: Loaded,
+    }
+
+    enum Loaded {
+        Mapped(InMemorySession<'static>),
+        File(Session),
     }
 
     impl Model {
         /// Loads the model and tokenizer files from `dir`. The weights stay in the file, read
         /// through the system's file cache, instead of being copied into memory (VFS-61 R2).
-        pub fn load(dir: &Path, threads: usize) -> Result<Model, String> {
-            let id = LOCAL_MODEL;
+        pub fn load(
+            id: ModelId,
+            dir: &Path,
+            threads: usize,
+            graphics: bool,
+        ) -> Result<Model, String> {
             let tokenizer = pieces::load(&dir.join(id.tokenizer_file), id.max_tokens)?;
             let env = ort::init().build().map_err(|e| e.to_string())?;
             let mapped = dir.join(id.mapped_file);
             let onnx = dir.join(id.model_file);
             clean_up(dir);
             if !mapped.exists() {
-                convert(&env, &onnx, &mapped)?;
+                match id.graph {
+                    Graph::TokenVectors => convert(&env, &onnx, &mapped)?,
+                    Graph::Sentence { .. } => edit(&onnx, &mapped)?,
+                }
             }
             // Again on every start, in case another program held the file open the first time.
             let _ = std::fs::remove_file(&onnx);
-            let session = map(&env, &mapped, threads)?;
+            let session = match id.graph {
+                Graph::TokenVectors => Loaded::Mapped(map(&env, &mapped, threads)?),
+                Graph::Sentence { .. } => Loaded::File(open(&env, &mapped, threads, graphics)?),
+            };
             Ok(Model {
                 id,
                 tokenizer,
@@ -155,7 +182,7 @@ mod onnx {
             })
         }
 
-        /// One unit-length vector per text, mean-pooled over its tokens.
+        /// One unit-length vector per text.
         pub fn embed(&mut self, texts: &[String], query: bool) -> Result<Vec<Vec<f32>>, String> {
             let prefix = if query {
                 self.id.query_prefix
@@ -173,20 +200,39 @@ mod onnx {
                     ids.push(0);
                 }
                 let n = ids.len();
-                let tensor =
-                    |v: Vec<i64>| Tensor::from_array(([1usize, n], v)).map_err(|e| e.to_string());
-                let outputs = self
-                    .session
-                    .run(ort::inputs![
-                        "input_ids" => tensor(ids)?,
-                        "attention_mask" => tensor(vec![1; n])?,
-                        "token_type_ids" => tensor(vec![0; n])?,
-                    ])
-                    .map_err(|e| e.to_string())?;
-                let (_, hidden) = outputs[0]
+                let ints = |v: Vec<i64>| {
+                    Tensor::from_array(([1usize, n], v))
+                        .map(SessionInputValue::from)
+                        .map_err(|e| e.to_string())
+                };
+                let mut inputs = vec![
+                    ("input_ids", ints(ids)?),
+                    ("attention_mask", ints(vec![1; n])?),
+                ];
+                match self.id.graph {
+                    Graph::TokenVectors => inputs.push(("token_type_ids", ints(vec![0; n])?)),
+                    Graph::Sentence { empty_inputs, .. } => {
+                        for name in empty_inputs {
+                            let none = Tensor::from_array(([0usize, 512], Vec::<f32>::new()))
+                                .map_err(|e| e.to_string())?;
+                            inputs.push((name, none.into()));
+                        }
+                    }
+                }
+                let outputs = match &mut self.session {
+                    Loaded::Mapped(s) => s.run(inputs),
+                    Loaded::File(s) => s.run(inputs),
+                }
+                .map_err(|e| e.to_string())?;
+                // The text's own vector pools as a single row.
+                let (output, rows) = match self.id.graph {
+                    Graph::TokenVectors => (&outputs[0], n),
+                    Graph::Sentence { .. } => (&outputs["sentence_embedding"], 1),
+                };
+                let (_, values) = output
                     .try_extract_tensor::<f32>()
                     .map_err(|e| e.to_string())?;
-                out.push(super::mean_pool(hidden, n, self.id.dim));
+                out.push(super::mean_pool(values, rows, self.id.dim));
             }
             Ok(out)
         }
@@ -260,6 +306,64 @@ mod onnx {
         Ok(())
     }
 
+    /// Writes the downloaded graph `onnx` with its 4-bit layers in int8 as `edited`.
+    fn edit(onnx: &Path, edited: &Path) -> Result<(), String> {
+        let bytes = std::fs::read(onnx).map_err(|e| e.to_string())?;
+        let bytes = crate::graph::int8_layers(&bytes).ok_or("not the model expected")?;
+        let part = edited.with_extension(format!("{}.{PART}", std::process::id()));
+        std::fs::File::create(&part)
+            .and_then(|mut f| {
+                std::io::Write::write_all(&mut f, &bytes)?;
+                f.sync_all()?;
+                drop(f);
+                std::fs::rename(&part, edited)
+            })
+            .map_err(|e| {
+                let _ = std::fs::remove_file(&part);
+                e.to_string()
+            })
+    }
+
+    /// Opens a graph whose weights are in a file beside it, on the graphics card or the
+    /// processor.
+    fn open(
+        env: &Environment,
+        path: &Path,
+        threads: usize,
+        graphics: bool,
+    ) -> Result<Session, String> {
+        let mut builder = if graphics {
+            graphics_builder(env, threads)?
+        } else {
+            builder(env, threads)?
+        };
+        builder.commit_from_file(path).map_err(|e| {
+            // As in `map`; a graphics card that fails says nothing about the file.
+            if !graphics {
+                let _ = std::fs::remove_file(path);
+            }
+            e.to_string()
+        })
+    }
+
+    #[cfg(feature = "graphics")]
+    fn graphics_builder(env: &Environment, threads: usize) -> Result<SessionBuilder, String> {
+        let card = ort::ep::WebGPU::default().build().error_on_failure();
+        SessionBuilder::new(env)
+            .map_err(|e| e.to_string())?
+            .with_intra_threads(threads)
+            .map_err(|e| e.to_string())?
+            .with_memory_pattern(false)
+            .map_err(|e| e.to_string())?
+            .with_execution_providers([card])
+            .map_err(|e| e.to_string())
+    }
+
+    #[cfg(not(feature = "graphics"))]
+    fn graphics_builder(_: &Environment, _: usize) -> Result<SessionBuilder, String> {
+        Err("this build cannot use the graphics card (feature `graphics`)".into())
+    }
+
     fn map(
         env: &Environment,
         path: &Path,
@@ -313,7 +417,11 @@ fn load(args: &Args) -> Result<Backend, String> {
     }
     #[cfg(feature = "embedder")]
     {
-        onnx::Model::load(&args.model_dir, args.threads).map(|m| Backend::Onnx(Box::new(m)))
+        let name = args.model.as_deref().unwrap_or(crate::LOCAL_MODEL.name);
+        let id = crate::MODELS.iter().find(|m| m.name == name);
+        let id = *id.ok_or_else(|| format!("unknown model {name}"))?;
+        onnx::Model::load(id, &args.model_dir, args.threads, args.graphics)
+            .map(|m| Backend::Onnx(Box::new(m)))
     }
     #[cfg(not(feature = "embedder"))]
     {
@@ -372,10 +480,18 @@ pub fn worker_main() {
             }
         }
         let resp = match serde_json::from_str::<Request>(&line) {
-            Ok(req) => match backend.embed(&req.texts, req.query) {
-                Ok(vectors) => Response::Vectors { vectors },
-                Err(message) => Response::Failed { message },
-            },
+            Ok(req) => {
+                for h in &args.hooks {
+                    if let TestHook::Slow(ms) = h {
+                        let ms = ms * req.texts.len() as u64;
+                        std::thread::sleep(std::time::Duration::from_millis(ms));
+                    }
+                }
+                match backend.embed(&req.texts, req.query) {
+                    Ok(vectors) => Response::Vectors { vectors },
+                    Err(message) => Response::Failed { message },
+                }
+            }
             Err(e) => Response::Failed {
                 message: format!("bad request: {e}"),
             },
@@ -395,7 +511,8 @@ mod tests {
         Args::parse(a.iter().map(|s| s.to_string()))
     }
 
-    /// VFS-29 R16: the worker's arguments; a model folder is required.
+    /// VFS-29 R16: the worker's arguments; a model folder is required. VFS-69 R7: which model,
+    /// and whether on the graphics card.
     #[test]
     fn parses_arguments() {
         let a = args(&["--model-dir", "m", "--threads", "2", "--test-hook=fake:8"]).unwrap();
@@ -406,6 +523,10 @@ mod tests {
         assert!(args(&[]).is_err());
         assert!(args(&["--model-dir", "m", "--threads", "0"]).is_err());
         assert!(args(&["--model-dir", "m", "--test-hook=nope"]).is_err());
+        assert!(a.model.is_none() && !a.graphics);
+        let a = args(&["--model-dir", "m", "--model", "x", "--graphics"]).unwrap();
+        assert!(a.model.as_deref() == Some("x") && a.graphics);
+        assert!(args(&["--model-dir", "m", "--model"]).is_err());
     }
 
     /// VFS-29 R16: pooling averages the token vectors and returns a unit vector; the fake
@@ -446,12 +567,12 @@ mod tests {
         drop(aged);
         std::fs::write(dir.path().join("model.2.part"), b"").unwrap();
         std::fs::write(dir.path().join("model.ort"), b"not a model").unwrap();
-        assert!(onnx::Model::load(dir.path(), 1).is_err());
+        assert!(onnx::Model::load(crate::LOCAL_MODEL, dir.path(), 1, false).is_err());
         assert_eq!(files(), ["model.2.part", "tokenizer.json"]);
         std::fs::remove_file(dir.path().join("model.2.part")).unwrap();
 
         std::fs::write(dir.path().join("model.onnx"), b"not a model").unwrap();
-        assert!(onnx::Model::load(dir.path(), 1).is_err());
+        assert!(onnx::Model::load(crate::LOCAL_MODEL, dir.path(), 1, false).is_err());
         assert_eq!(files(), ["model.onnx", "tokenizer.json"]);
     }
 }

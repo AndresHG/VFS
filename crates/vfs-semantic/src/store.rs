@@ -247,6 +247,16 @@ impl Store {
         )?)
     }
 
+    /// Whether `model` has a set that holds any vector.
+    pub fn has_vectors_of(&self, model: &ModelId) -> Result<bool> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM vectors JOIN sets ON sets.id = set_id
+                 WHERE provider = ?1 AND model = ?2 AND dim = ?3)",
+            params![model.provider, model.name, model.dim as i64],
+            |r| r.get(0),
+        )?)
+    }
+
     /// Hashes stored in a set.
     pub fn hashes(&self, set: i64) -> Result<HashSet<TextHash>> {
         let mut st = self

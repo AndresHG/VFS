@@ -130,7 +130,9 @@ function tauriBackend(t) {
     onContentStatus: (cb) => listen('content-status', (e) => cb(e.payload)),
     // VFS-29: search by meaning.
     meaningStatus: () => invoke('meaning_status'),
-    meaningOffer: () => invoke('meaning_offer'),
+    meaningOffer: (model = null) => invoke('meaning_offer', { model }),
+    meaningGraphics: () => invoke('meaning_graphics'),
+    meaningSetModel: (model) => invoke('meaning_set_model', { model }),
     meaningSetEnabled: (on) => invoke('meaning_set_enabled', { on }),
     meaningSetPaused: (paused) => invoke('meaning_set_paused', { paused }),
     meaningWarm: () => invoke('meaning_warm'),

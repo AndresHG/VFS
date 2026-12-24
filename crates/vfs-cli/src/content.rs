@@ -216,20 +216,10 @@ pub fn search(
         r => r?,
     };
     if let Some(m) = meaning {
-        let worker = vfs_semantic::client::WorkerConfig {
-            program: embed_worker(m.worker)?,
-            args: Vec::new(),
-            model_dir: m.model_dir,
-            model: vfs_semantic::LOCAL_MODEL,
-            threads: 1,
-            foreground: true,
-            mem_cap: vfs_semantic::client::DEFAULT_MEM_CAP,
-            timeout: vfs_semantic::search::QUERY_TIMEOUT,
-        };
         let index = vfs_semantic::search::MeaningIndex::new(
             db.to_path_buf(),
             vfs_semantic::search::MeaningConfig {
-                workers: vec![worker],
+                workers: query_workers(&embed_worker(m.worker)?, &m.model_dir),
                 idle: vfs_semantic::search::IDLE_RELEASE,
             },
         );
@@ -371,9 +361,38 @@ pub fn off(db: &Path) -> AnyResult<()> {
     Ok(())
 }
 
+/// A query worker for each model there is: the one of the model that made the vectors starts
+/// (VFS-69 R5).
+fn query_workers(program: &Path, model_dir: &Path) -> Vec<vfs_semantic::client::WorkerConfig> {
+    vfs_semantic::MODELS
+        .iter()
+        .map(|&model| vfs_semantic::client::WorkerConfig {
+            program: program.to_path_buf(),
+            args: Vec::new(),
+            model_dir: model_dir.to_path_buf(),
+            model,
+            threads: 1,
+            foreground: true,
+            mem_cap: vfs_semantic::client::DEFAULT_MEM_CAP,
+            timeout: vfs_semantic::search::QUERY_TIMEOUT,
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// VFS-69 AC-5 (R5): a search can start the worker of whichever model made the vectors.
+    #[test]
+    fn a_query_worker_for_each_model() {
+        let workers = query_workers(Path::new("w"), Path::new("m"));
+        let models: Vec<_> = workers.iter().map(|w| w.model).collect();
+        assert_eq!(models, vfs_semantic::MODELS);
+        assert!(workers
+            .iter()
+            .all(|w| w.foreground && w.model_dir == Path::new("m")));
+    }
 
     /// VFS-2 AC-11: highlighted ranges are wrapped in «».
     #[test]

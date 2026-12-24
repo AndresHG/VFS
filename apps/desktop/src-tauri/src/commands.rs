@@ -77,6 +77,8 @@ macro_rules! app_commands {
             crate::meaning::meaning_offer,
             crate::meaning::meaning_set_enabled,
             crate::meaning::meaning_set_paused,
+            crate::meaning::meaning_graphics,
+            crate::meaning::meaning_set_model,
             crate::meaning::meaning_warm,
             crate::meaning::related_documents,
             crate::mcp::mcp_settings,

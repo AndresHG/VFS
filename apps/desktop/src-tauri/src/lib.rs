@@ -10,6 +10,7 @@ pub mod chat;
 pub mod commands;
 pub mod content;
 pub mod feedback;
+pub mod graphics;
 pub mod i18n;
 pub mod mcp;
 pub mod meaning;

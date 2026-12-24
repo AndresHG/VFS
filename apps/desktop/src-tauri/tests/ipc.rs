@@ -456,7 +456,11 @@ fn content_searches_use_the_ranker_when_meaning_is_on() {
     }
     // The model "installed" (files present, marker written), so nothing is downloaded.
     let version = app.package_info().version.to_string();
-    let downloads = vfs_semantic::install::local_model(&format!("{RELEASES}/v{version}/"), "");
+    let downloads = vfs_semantic::install::downloads(
+        &vfs_semantic::LOCAL_MODEL,
+        &format!("{RELEASES}/v{version}/"),
+        "",
+    );
     let models = vfs_semantic::service::model_dir(&dir, &vfs_semantic::LOCAL_MODEL);
     std::fs::create_dir_all(&models).unwrap();
     for d in &downloads {
@@ -539,6 +543,14 @@ fn meaning_commands_over_ipc() {
     );
     assert!(offer["ramBytes"].as_u64().unwrap() > 0, "{offer}");
     assert_eq!(offer["chunks"], json!(0), "content search is off");
+    // VFS-69 AC-2, AC-3: the precise model is offered only with a card, and choosing one
+    // needs search by meaning on.
+    let precise = json!({ "model": vfs_semantic::PRECISE_MODEL.name });
+    let card = invoke(&webview, "meaning_graphics", json!({})).unwrap() == json!("usable");
+    let asked = invoke(&webview, "meaning_offer", precise.clone());
+    assert_eq!(asked.is_ok(), card, "{asked:?}");
+    assert!(asked.is_err() || asked.unwrap()["freeRamBytes"].as_u64() > Some(0));
+    assert!(invoke(&webview, "meaning_set_model", precise).is_err());
     let refused = invoke(&webview, "meaning_set_enabled", json!({ "on": true }));
     assert!(refused.is_err(), "{refused:?}");
     let st = invoke(&webview, "meaning_status", json!({})).unwrap();

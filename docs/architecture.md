@@ -58,7 +58,9 @@ Search by meaning (VFS-29) is the crate `crates/vfs-semantic`: `vectors.db` next
 dependency check covers them too). It reads chunks through `vfs_content::ChunkReader`, and `vfs_content::Searcher::with_meaning` takes its ranker (`MeaningIndex`, behind the `vfs_content::Meaning` trait), so `retrieve` fuses meaning hits with BM25 for every caller, questions included, without `vfs-content` depending on it. The
 worker is not in the installer: it downloads with the model when meaning search is turned on
 (D18, D21), into `models/` in the app data folder; the release workflow builds it per platform
-and signs it with the updater key (`scripts/embed_worker.py`). In the app,
+and signs it with the updater key (`scripts/embed_worker.py`). The models to choose from are one
+table (`vfs_semantic::MODELS`); the more precise one has a worker of its own that prepares
+documents on the graphics card, downloaded only when it is chosen (VFS-69). In the app,
 `src-tauri/src/meaning.rs` starts `vfs_semantic::service::MeaningService` next to the index
 (`meaning.json` holds its switch; with it off nothing is created), and gives every content
 search and chat a searcher with its ranker; a content run tells it to embed new text when it has

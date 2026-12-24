@@ -72,6 +72,8 @@ windows-sys = { workspace = true, features = [
 # The WebView2 types tauri's `with_webview` hands out (VFS-5 R11): same versions as wry's.
 webview2-com = "0.39"
 windows-core = "0.62"
+# The graphics cards (VFS-69 R2); the same version is already in the app through tauri.
+windows = { version = "0.62", features = ["Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common"] }
 
 [target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
 tauri-plugin-single-instance = "2"

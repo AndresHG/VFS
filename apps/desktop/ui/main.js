@@ -13,6 +13,7 @@ import { setupFeedback } from './feedback.js';
 import { aiErrorText, setupAiSettings } from './ai.js';
 import { setupAiScope } from './ai-scope.js';
 import { setupMcp } from './mcp.js';
+import { setupModel } from './model.js';
 import { chatReady, setupChat } from './chat.js';
 import { relatedAvailable, relatedBox, relatedToggle } from './related.js';
 import { lightDismiss } from './dismiss.js';
@@ -1372,6 +1373,7 @@ function main(L) {
       $(t.getAttribute('aria-controls')).hidden = !on;
     }
     if (id === SettingsTab.ABOUT) renderAbout();
+    if (id === SettingsTab.ADVANCED) model.shown();
   }
   settingsTabList.addEventListener('click', (e) => {
     const t = e.target.closest('[role="tab"]');
@@ -2184,6 +2186,9 @@ function main(L) {
     const before = state.meaning;
     state.meaning = st;
     renderMeaning();
+    model.setStatus(st);
+    const { refused } = st?.settings ?? {};
+    if (refused && before && !before.settings.refused) toast(S.modelRefused[refused]); // VFS-69 R4
     // Ready while «Documentos» is open (or the app started on it): load the vectors and the
     // query model now, and run the search shown before they were ready again with them.
     if (st?.searchable && !before?.searchable && documentsTab()) {
@@ -2191,6 +2196,8 @@ function main(L) {
       runContentQuery();
     }
   }
+  // VFS-69: the model it uses, in «Avanzado».
+  const model = setupModel({ api, L, $, el, onStatus: setMeaning, onError: (err) => showError(errorText(err)) });
   async function meaningCall(call) {
     try { setMeaning(await call()); } catch (err) { showError(errorText(err)); }
   }

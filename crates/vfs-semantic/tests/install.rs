@@ -7,6 +7,7 @@ use std::io::Read;
 use std::sync::atomic::AtomicBool;
 
 use vfs_semantic::install::{self, Check, Download, Fetch, InstallError};
+use vfs_semantic::{LOCAL_MODEL, PRECISE_MODEL};
 
 const WORKER: &[u8] = b"fake worker bytes for the VFS-29 install test\n";
 /// Base64 of a throwaway minisign public key (test only).
@@ -162,13 +163,38 @@ fn a_stopped_download_installs_nothing() {
 /// worker; the worker comes from this platform's release asset with its signature.
 #[test]
 fn the_local_model_lists_its_files_and_size() {
-    let d = install::local_model("https://example.test/releases/download/v1/", TEST_PUBKEY);
+    let d = install::downloads(
+        &LOCAL_MODEL,
+        "https://example.test/releases/download/v1/",
+        TEST_PUBKEY,
+    );
     assert_eq!(d.len(), 3);
     let bytes = install::download_bytes(&d);
     assert!(bytes > 135_000_000 && bytes < 200_000_000, "{bytes}");
     let worker = d.iter().find(|x| x.executable).unwrap();
-    assert!(worker.url.ends_with(&install::worker_asset()));
+    assert!(worker
+        .url
+        .ends_with(&install::worker_asset(&worker.file, false)));
     assert!(matches!(&worker.check, Check::Signed { sig_url, .. } if sig_url.ends_with(".sig")));
+}
+
+/// VFS-69 R3, R8: the more precise model brings a worker of its own with its libraries, all signed,
+/// and the light one's downloads name none of them.
+#[test]
+fn the_precise_model_has_its_own_worker() {
+    let base = "https://example.test/releases/download/v1/";
+    let d = install::downloads(&PRECISE_MODEL, base, TEST_PUBKEY);
+    let bytes = install::download_bytes(&d);
+    assert!(bytes > 220_000_000 && bytes < 280_000_000, "{bytes}");
+    let (released, pinned): (Vec<_>, Vec<_>) = d.iter().partition(|x| x.url.starts_with(base));
+    assert!(released.len() >= 2 && pinned.len() == 3);
+    for x in released {
+        assert!(x.url.contains("/vfs-embed-graphics-"), "{}", x.url);
+        assert!(matches!(x.check, Check::Signed { .. }));
+        assert_eq!(x.executable, x.file == install::worker_file());
+    }
+    let light = install::downloads(&LOCAL_MODEL, base, TEST_PUBKEY);
+    assert!(!light.iter().any(|x| x.url.contains("graphics")));
 }
 
 /// VFS-29 R7: a retry downloads only what is missing: a file already in place that passes

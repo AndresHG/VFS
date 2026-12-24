@@ -9,7 +9,8 @@ import assert from 'node:assert/strict';
 import { startBrowser } from './browser.mjs';
 import { CATALOGS, Lang, localeFor } from '../ui/strings.js';
 import { ResultsTab } from '../ui/choices.js';
-import { ProjectPage, ScopeType } from '../ui/contract.js';
+import { modelLines, modelQuestion } from '../ui/model.js';
+import { Graphics, MeaningModel, ProjectPage, Refusal, ScopeType } from '../ui/contract.js';
 
 const S = CATALOGS[Lang.ES];
 const { N } = localeFor(Lang.ES, 'es-ES');
@@ -319,4 +320,76 @@ test('a failed search by meaning is tried again', async () => {
   await evaluate(`${action}.click()`);
   await until(`globalThis.vfsFakeMeaningOn === true && ${action}.dataset.action !== 'retry'`, 'started again');
   await closeSettings();
+});
+
+const inModelSection = async (query) => {
+  await page.load(query);
+  await openSettings();
+  await evaluate(`document.getElementById('stab-advanced').click()`);
+};
+const checked = `document.querySelector('[name="meaning-model"]:checked').id`;
+const textOf = (id) => evaluate(`document.getElementById(${JSON.stringify(id)}).textContent`);
+
+/** VFS-69 AC-1, AC-3 (R1, R3): the light model is chosen; picking the other one asks first, with
+ *  the cursor on the button that changes nothing; closing the question leaves it as it was. */
+test('the more precise model asks before anything changes', async () => {
+  await inModelSection('&content=on&meaning=on');
+  await until(`!document.getElementById('model-precise').disabled`, 'the choice');
+  assert.equal(await evaluate(checked), 'model-light');
+  // Both options in sight and no more, where the line on how it goes would be cut.
+  await evaluate(`document.getElementById('model-precise-text').scrollIntoView({ block: 'end' })`);
+  const ask = async (id) => {
+    await evaluate(`document.getElementById('${id}').click()`);
+    await until(`document.getElementById('confirm-model').open`, 'the question');
+  };
+  await ask('model-precise');
+  assert.equal(await textOf('confirm-model-title'), S.modelAskPrecise);
+  assert.equal(await evaluate(`document.activeElement.id`), 'model-ask-no');
+  await evaluate(`document.getElementById('model-ask-no').click()`);
+  await until(`!document.getElementById('confirm-model').open && ${checked} === 'model-light'`, 'unchanged');
+  assert.equal(await evaluate(`globalThis.vfsFakeModel`), undefined);
+  await ask('model-precise');
+  await evaluate(`document.getElementById('model-ask-yes').click()`);
+  await until(`globalThis.vfsFakeModel === ${JSON.stringify(MeaningModel.PRECISE)} && ${checked} === 'model-precise'`, 'changed');
+  await until(`(() => { const r = document.getElementById('model-status').getBoundingClientRect();
+    return r.height > 0 && document.elementFromPoint(r.left + 5, r.bottom - 5)?.id === 'model-status'; })()`, 'how it goes, in sight');
+  // R6: the light set still serves, so going back prepares nothing.
+  await ask('model-light');
+  assert.equal(await textOf('model-ask-lead'), S.modelAskReady);
+  assert.equal(await textOf('model-ask-yes'), S.modelBackToLight);
+  await evaluate(`document.getElementById('model-ask-yes').click()`);
+  await until(`${checked} === 'model-light'`, 'back');
+  await closeSettings();
+});
+
+/** VFS-69 AC-2 (R2), and with search by meaning off: disabled, saying why. */
+test('without a graphics card the more precise model says why', async () => {
+  await inModelSection('&content=on&meaning=on&graphics=missing');
+  await until(`!document.getElementById('model-why').hidden`, 'the reason');
+  assert.equal(await textOf('model-why'), S.modelNoCard);
+  assert.equal(await evaluate(`document.getElementById('model-precise').disabled`), true);
+  await closeSettings();
+  await inModelSection('&content=on');
+  await until(`document.getElementById('model-status').textContent === ${JSON.stringify(S.modelNeedsMeaning)}`, 'what it needs');
+  assert.equal(await evaluate(`document.getElementById('model-light').disabled`), true);
+  await closeSettings();
+});
+
+/** VFS-69 AC-3b (R3), AC-4 (R4): the question names what is short with both figures; a refusal is
+ *  said in the section. */
+test('the question names what this computer lacks', () => {
+  const L = localeFor(Lang.ES, 'es-ES');
+  const MB = 2 ** 20;
+  const o = { ready: false, chunks: 1000, secondsFast: 120, secondsSlow: 150, downloadBytes: 240 * MB, diskBytes: 60 * MB,
+    ramBytes: 460 * MB, searchRamBytes: 150 * MB, freeRamBytes: 8000 * MB, freeDiskBytes: 9000 * MB };
+  assert.deepEqual(modelQuestion(L, o, MeaningModel.PRECISE).short, []);
+  assert.deepEqual(modelQuestion(L, { ...o, freeRamBytes: null, freeDiskBytes: null }, MeaningModel.PRECISE).short, []);
+  const { short } = modelQuestion(L, { ...o, freeRamBytes: 200 * MB, freeDiskBytes: 250 * MB }, MeaningModel.PRECISE);
+  assert.deepEqual(short, [S.modelShortMemory('460 MB', '200 MB'), S.modelShortDisk('300 MB', '250 MB')]);
+  const st = { settings: { enabled: true, model: MeaningModel.LIGHT, refused: Refusal.TOO_SLOW }, phase: { kind: 'finished' } };
+  assert.equal(modelLines(L, st, null).status, S.modelRefused[Refusal.TOO_SLOW]);
+  // R2: without a card, turning search by meaning on is not the way to it.
+  const off = { settings: { enabled: false }, phase: { kind: 'off' } };
+  assert.deepEqual(modelLines(L, off, Graphics.UNSUPPORTED), { why: S.modelNoSystem, status: '' });
+  assert.equal(modelLines(L, off, Graphics.USABLE).status, S.modelNeedsMeaning);
 });

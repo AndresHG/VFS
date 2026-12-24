@@ -22,7 +22,7 @@ use crate::client::{WorkerConfig, WorkerEmbedder};
 use crate::install::{self, Download, Fetch};
 use crate::search::{MeaningConfig, MeaningIndex, QUERY_TIMEOUT};
 use crate::store::Store;
-use crate::{ModelId, RunOptions};
+use crate::{EmbedError, Embedder, ModelId, RunOptions};
 
 /// Settings file in the app data folder.
 pub const SETTINGS_FILE: &str = "meaning.json";
@@ -54,6 +54,20 @@ pub struct Settings {
     /// (VFS-69 R1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    /// Why the model chosen last was given up for the one before, until another choice
+    /// (VFS-69 R4).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refused: Option<Refusal>,
+}
+
+/// What the trial of a model on this computer found (VFS-69 R4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Refusal {
+    /// It did not work.
+    Failed,
+    /// It would take much longer than the user accepted.
+    TooSlow,
 }
 
 /// What the service is doing.
@@ -102,10 +116,13 @@ pub struct Status {
 
 /// One model the user can choose (VFS-69 D7).
 pub struct ModelSetup {
-    /// Its files (`install::local_model` in the app).
+    /// Its files (`install::downloads` in the app).
     pub downloads: Vec<Download>,
     /// The worker that prepares documents with it; its `model_dir` is the model folder.
     pub worker: WorkerConfig,
+    /// The most a text may take on this computer: a few are timed before any is prepared, and
+    /// a slower model, or one that fails, is given up (VFS-69 R4). `None` skips the trial.
+    pub trial: Option<Duration>,
 }
 
 /// Paths, model files and limits.
@@ -278,16 +295,23 @@ impl MeaningService {
 
     /// The model to prepare the documents with (VFS-69 R1, R5, R6): the run in flight ends and
     /// one with that model starts, while searches go on with the vectors of the one before.
-    /// Choosing that one again drops what the other prepared.
+    /// Choosing that one again drops what the other prepared, once everything the AI may read is
+    /// read (VFS-68 R3).
     pub fn set_model(&self, name: &str) {
         let model = self.shared.cfg.model(Some(name)).worker.model.name;
         self.change(|st| {
             st.status.settings.model = Some(model.into());
+            st.status.settings.refused = None;
             // Not a change of folders, but the user waits for it the same way.
             st.scope_changed = true;
         });
         self.shared.interrupt.store(true, Ordering::SeqCst);
         self.shared.wake.notify_all();
+    }
+
+    /// Whether searches use `name`'s vectors now: choosing it prepares nothing (VFS-69 R6).
+    pub fn serves(&self, name: &str) -> bool {
+        serving(&self.shared.cfg).is_some_and(|m| m.worker.model.name == name)
     }
 
     /// «Pausar» / «Reanudar» while the switch is on; with it off there is nothing to pause
@@ -660,7 +684,11 @@ fn step(shared: &Shared, probes: &mut dyn Probes) -> Step {
     let worker = std::rc::Rc::new(std::cell::RefCell::new(WorkerEmbedder::new(
         chosen.worker.clone(),
     )));
-    let mut embedder = SharedWorker(std::rc::Rc::clone(&worker));
+    let mut embedder = SharedWorker {
+        worker: std::rc::Rc::clone(&worker),
+        trial: chosen.trial.filter(|_| !started(cfg, &chosen.worker.model)),
+        refused: None,
+    };
     let mut pace = Pace::new(cfg.pace.clone());
     let data_dir = cfg.data_dir.clone();
     let mut times: VecDeque<Duration> = VecDeque::new();
@@ -715,6 +743,7 @@ fn step(shared: &Shared, probes: &mut dyn Probes) -> Step {
             true
         },
     );
+    let refused = embedder.refused;
     drop(embedder);
     drop(worker);
     // A run ended part way stored batches too, and the next one may have none left to store.
@@ -725,6 +754,11 @@ fn step(shared: &Shared, probes: &mut dyn Probes) -> Step {
     if switched {
         // Windows does not delete the files of a worker still running.
         shared.index.wait_ready(QUERY_TIMEOUT);
+    }
+    if let Some(why) = refused {
+        log::warn!("{} given up: {why:?}, {result:?}", chosen.worker.model.name);
+        give_up(shared, chosen, served, why);
+        return Step::Held;
     }
     match result {
         Err(e) => Step::Failed(e.to_string()),
@@ -747,6 +781,29 @@ fn step(shared: &Shared, probes: &mut dyn Probes) -> Step {
             Step::Done
         }
     }
+}
+
+/// Whether some text already has its vector from `model`.
+fn started(cfg: &ServiceConfig, model: &ModelId) -> bool {
+    let Ok(Some(store)) = Store::open_ro(&cfg.index_db) else {
+        return false;
+    };
+    store.has_vectors_of(model).unwrap_or(false)
+}
+
+/// Goes back to the model that serves, or the default, unless the user chose again meanwhile
+/// (VFS-69 R4). The next step drops what was downloaded.
+fn give_up(shared: &Shared, tried: &ModelSetup, served: Option<ModelId>, why: Refusal) {
+    let cfg = &shared.cfg;
+    shared.set(|s| {
+        if cfg.model(s.settings.model.as_deref()).worker.model != tried.worker.model {
+            return;
+        }
+        let back = served.filter(|m| *m != tried.worker.model);
+        s.settings.model = back.map(|m| m.name.into());
+        s.settings.refused = Some(why);
+        save_settings(&cfg.data_dir, &s.settings);
+    });
 }
 
 /// Deletes the files of the models but `keep`, whose set is the only one left (VFS-69 R5). Files
@@ -811,12 +868,52 @@ fn pace_wait(
     }
 }
 
-/// The worker shared by the run and the pace, which ends it during a long wait.
-struct SharedWorker(std::rc::Rc<std::cell::RefCell<WorkerEmbedder>>);
+/// Texts of the trial, after one that also starts the worker and prepares the graphics card.
+const TRIAL_TEXTS: usize = 4;
 
-impl crate::Embedder for SharedWorker {
-    fn model(&self) -> crate::ModelId {
-        self.0.borrow().model()
+/// The worker shared by the run and the pace, which ends it during a long wait. The run's first
+/// batch begins with the trial, when there is one.
+struct SharedWorker {
+    worker: std::rc::Rc<std::cell::RefCell<WorkerEmbedder>>,
+    trial: Option<Duration>,
+    refused: Option<Refusal>,
+}
+
+impl SharedWorker {
+    fn try_out(
+        &mut self,
+        limit: Duration,
+        texts: &[String],
+        stop: &AtomicBool,
+    ) -> Result<(), EmbedError> {
+        let mut worker = self.worker.borrow_mut();
+        let some = &texts[..texts.len().min(TRIAL_TEXTS)];
+        let timed = worker.embed(&some[..1], false, stop).and_then(|_| {
+            let t = Instant::now();
+            worker.embed(some, false, stop).map(|_| t.elapsed())
+        });
+        match timed {
+            Ok(took) if took > limit * some.len() as u32 => {
+                self.refused = Some(Refusal::TooSlow);
+                Err(EmbedError::Failed(format!(
+                    "{took:?} for {} texts",
+                    some.len()
+                )))
+            }
+            Ok(_) => Ok(()),
+            Err(e) => {
+                if matches!(e, EmbedError::Failed(_)) {
+                    self.refused = Some(Refusal::Failed);
+                }
+                Err(e)
+            }
+        }
+    }
+}
+
+impl Embedder for SharedWorker {
+    fn model(&self) -> ModelId {
+        self.worker.borrow().model()
     }
 
     fn embed(
@@ -824,7 +921,10 @@ impl crate::Embedder for SharedWorker {
         texts: &[String],
         query: bool,
         stop: &AtomicBool,
-    ) -> Result<Vec<Vec<f32>>, crate::EmbedError> {
-        self.0.borrow_mut().embed(texts, query, stop)
+    ) -> Result<Vec<Vec<f32>>, EmbedError> {
+        if let Some(limit) = self.trial.take() {
+            self.try_out(limit, texts, stop)?;
+        }
+        self.worker.borrow_mut().embed(texts, query, stop)
     }
 }
