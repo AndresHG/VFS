@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Runs again the CI jobs that GitHub cancelled because no machine took them.
+"""Runs again the jobs that GitHub cancelled because no machine took them.
 
     python3 scripts/rerun_unacquired.py <run id> [--dry-run]
 
 GitHub cancels a job that waits too long for a hosted runner, as it does with macOS ones when it
 is short of Macs. That says nothing about the code, so .github/workflows/rerun-unacquired.yml
-calls this when a `ci` run ends. A run is started again only when every job that did not pass
+calls this when a run ends. A run is started again only when every job that did not pass
 was cancelled that way: a failed test, a person's cancel or a newer push is left as it is. The
 job's annotation tells them apart; the job itself looks the same in all three. At most
 MAX_ATTEMPTS attempts in total. Needs `gh` and GITHUB_REPOSITORY.
@@ -31,7 +31,7 @@ def decide(run, jobs, messages, newest_id):
             return False, f"{job['name']} ended as {job['conclusion']}, not for want of a machine"
     if (run["head_repository"] or {}).get("full_name") != run["repository"]["full_name"]:
         return False, "the run is from a fork"
-    # A re-run of an old run would cancel the newer one: they share ci.yml's concurrency group.
+    # A re-run of an old run would cancel the newer one: they share the workflow's concurrency group.
     if newest_id != run["id"]:
         return False, f"run {newest_id} is newer on {run['head_branch']}"
     if run["run_attempt"] >= MAX_ATTEMPTS:

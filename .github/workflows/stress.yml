@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        os: [windows-latest, macos-26] # not macos-latest: see ci.yml
     runs-on: ${{ matrix.os }}
     timeout-minutes: 180
     steps:
