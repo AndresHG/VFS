@@ -37,7 +37,9 @@ Small items that ride in whichever release is open: content reading per folder (
 198), sort by publication date and by source across sources (issue 82).
 
 Not scheduled, kept as access features for later: OCR of scanned PDFs (issue 28), the
-bibliographic list (issue 84), the optional embedding API (VFS-29a).
+bibliographic list (issue 84), the optional embedding API (VFS-29a), more models to choose
+from for search by meaning: a list with two or three more, each measured by VFS first and each
+with its cost on this computer (owner, 2026-12-23; after VFS-69's two).
 
 ## Out of VFS
 

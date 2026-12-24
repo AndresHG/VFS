@@ -20,9 +20,9 @@ use vfs_content::service::{Probes, WaitKind};
 
 use crate::client::{WorkerConfig, WorkerEmbedder};
 use crate::install::{self, Download, Fetch};
-use crate::search::{MeaningConfig, MeaningIndex};
+use crate::search::{MeaningConfig, MeaningIndex, QUERY_TIMEOUT};
 use crate::store::Store;
-use crate::{RunOptions, LOCAL_MODEL};
+use crate::{ModelId, RunOptions};
 
 /// Settings file in the app data folder.
 pub const SETTINGS_FILE: &str = "meaning.json";
@@ -50,6 +50,10 @@ pub struct Settings {
     pub enabled: bool,
     #[serde(default)]
     pub paused: bool,
+    /// The name of the model chosen; absent, or one this version lacks, means the default
+    /// (VFS-69 R1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
 }
 
 /// What the service is doing.
@@ -96,16 +100,22 @@ pub struct Status {
     pub searchable: bool,
 }
 
+/// One model the user can choose (VFS-69 D7).
+pub struct ModelSetup {
+    /// Its files (`install::local_model` in the app).
+    pub downloads: Vec<Download>,
+    /// The worker that prepares documents with it; its `model_dir` is the model folder.
+    pub worker: WorkerConfig,
+}
+
 /// Paths, model files and limits.
 pub struct ServiceConfig {
     pub index_db: PathBuf,
     /// The app data folder: settings and models live here.
     pub data_dir: PathBuf,
-    /// The model's files (`install::local_model` in the app).
-    pub downloads: Vec<Download>,
-    /// The worker command; its `model_dir` is the model folder.
-    pub worker: WorkerConfig,
-    /// The query worker the searches use.
+    /// The models to choose from, the default first; at least one.
+    pub models: Vec<ModelSetup>,
+    /// The query workers the searches use, one per model.
     pub query: MeaningConfig,
     pub pace: PaceConfig,
     /// [`CHANGE_QUIET`] in the app.
@@ -117,9 +127,17 @@ pub struct ServiceConfig {
     pub follow_ai_scope: bool,
 }
 
-/// The model folder for a data folder.
-pub fn model_dir(data_dir: &Path) -> PathBuf {
-    data_dir.join(MODELS_DIR).join(LOCAL_MODEL.name)
+impl ServiceConfig {
+    /// The model `name`, or the default.
+    fn model(&self, name: Option<&str>) -> &ModelSetup {
+        let named = |m: &&ModelSetup| Some(m.worker.model.name) == name;
+        self.models.iter().find(named).unwrap_or(&self.models[0])
+    }
+}
+
+/// The folder of `model` for a data folder.
+pub fn model_dir(data_dir: &Path, model: &ModelId) -> PathBuf {
+    data_dir.join(MODELS_DIR).join(model.name)
 }
 
 /// Reads `meaning.json`; missing or unreadable means off.
@@ -256,6 +274,20 @@ impl MeaningService {
             self.join(Duration::from_secs(10));
             self.shared.index.release();
         }
+    }
+
+    /// The model to prepare the documents with (VFS-69 R1, R5, R6): the run in flight ends and
+    /// one with that model starts, while searches go on with the vectors of the one before.
+    /// Choosing that one again drops what the other prepared.
+    pub fn set_model(&self, name: &str) {
+        let model = self.shared.cfg.model(Some(name)).worker.model.name;
+        self.change(|st| {
+            st.status.settings.model = Some(model.into());
+            // Not a change of folders, but the user waits for it the same way.
+            st.scope_changed = true;
+        });
+        self.shared.interrupt.store(true, Ordering::SeqCst);
+        self.shared.wake.notify_all();
     }
 
     /// «Pausar» / «Reanudar» while the switch is on; with it off there is nothing to pause
@@ -446,10 +478,20 @@ fn searchable(cfg: &ServiceConfig) -> bool {
     let Ok(Some(store)) = Store::open_ro(&cfg.index_db) else {
         return false;
     };
-    match store.search_set() {
-        Ok(Some((set, _))) => store.has_vectors(set).unwrap_or(false),
-        _ => false,
-    }
+    serving_set(cfg, &store).is_some_and(|(set, _)| store.has_vectors(set).unwrap_or(false))
+}
+
+/// The model whose complete set serves searches; `None` with no set, or one of a model this
+/// version lacks.
+fn serving(cfg: &ServiceConfig) -> Option<&ModelSetup> {
+    let store = Store::open_ro(&cfg.index_db).ok()??;
+    serving_set(cfg, &store).map(|(_, m)| m)
+}
+
+fn serving_set<'a>(cfg: &'a ServiceConfig, store: &Store) -> Option<(i64, &'a ModelSetup)> {
+    let (set, _) = store.search_set().ok()??;
+    let made = |m: &&ModelSetup| store.is_of(set, &m.worker.model).unwrap_or(false);
+    Some((set, cfg.models.iter().find(made)?))
 }
 
 /// The service thread: download, then embed, then wait for new text; until switched off.
@@ -564,7 +606,11 @@ fn nothing_chosen(ai: &ScopeState) -> bool {
 /// One pass: the download if needed, then an embedding run.
 fn step(shared: &Shared, probes: &mut dyn Probes) -> Step {
     let cfg = &shared.cfg;
-    let dir = &cfg.worker.model_dir;
+    let chosen = {
+        let st = shared.lock();
+        cfg.model(st.status.settings.model.as_deref())
+    };
+    let served = serving(cfg).map(|m| m.worker.model);
     // VFS-63 R3: with nothing to embed the model is not downloaded; a run only drops the
     // vectors an earlier choice left.
     let ai = ai_scope(cfg);
@@ -575,13 +621,23 @@ fn step(shared: &Shared, probes: &mut dyn Probes) -> Step {
         if !crate::store::exists(&cfg.index_db) {
             return Step::Done;
         }
-    } else if !install::installed(dir, &cfg.downloads) {
-        let total = install::download_bytes(&cfg.downloads);
+    }
+    // The one that serves too: a new version of the app needs its worker again (VFS-69 R5).
+    let needed = |m: &&ModelSetup| {
+        let id = m.worker.model;
+        !unchosen && (served == Some(id) || chosen.worker.model == id)
+    };
+    for m in cfg.models.iter().filter(needed) {
+        let dir = &m.worker.model_dir;
+        if install::installed(dir, &m.downloads) {
+            continue;
+        }
+        let total = install::download_bytes(&m.downloads);
         shared.set(|s| s.phase = Phase::Downloading { done: 0, total });
         let mut last = Instant::now();
         let r = install::install(
             dir,
-            &cfg.downloads,
+            &m.downloads,
             &*shared.fetch,
             &shared.interrupt,
             &mut |done, total| {
@@ -602,7 +658,7 @@ fn step(shared: &Shared, probes: &mut dyn Probes) -> Step {
         return Step::Done;
     }
     let worker = std::rc::Rc::new(std::cell::RefCell::new(WorkerEmbedder::new(
-        cfg.worker.clone(),
+        chosen.worker.clone(),
     )));
     let mut embedder = SharedWorker(std::rc::Rc::clone(&worker));
     let mut pace = Pace::new(cfg.pace.clone());
@@ -662,14 +718,22 @@ fn step(shared: &Shared, probes: &mut dyn Probes) -> Step {
     drop(embedder);
     drop(worker);
     // A run ended part way stored batches too, and the next one may have none left to store.
-    if matches!(&result, Ok(sum) if sum.embedded > 0 || sum.dropped > 0) {
+    let switched = serving(cfg).map(|m| m.worker.model) != served;
+    if switched || matches!(&result, Ok(sum) if sum.embedded > 0 || sum.dropped > 0) {
         shared.index.reload();
+    }
+    if switched {
+        // Windows does not delete the files of a worker still running.
+        shared.index.wait_ready(QUERY_TIMEOUT);
     }
     match result {
         Err(e) => Step::Failed(e.to_string()),
         Ok(sum) if sum.error.is_some() => Step::Failed(sum.error.unwrap_or_default()),
         Ok(sum) if sum.stopped => Step::Held,
         Ok(sum) => {
+            if sum.complete {
+                remove_unused_models(cfg, chosen);
+            }
             let searchable = searchable(cfg);
             shared.set(|s| {
                 s.phase = if sum.complete {
@@ -681,6 +745,19 @@ fn step(shared: &Shared, probes: &mut dyn Probes) -> Step {
                 s.searchable = searchable;
             });
             Step::Done
+        }
+    }
+}
+
+/// Deletes the files of the models but `keep`, whose set is the only one left (VFS-69 R5). Files
+/// still in use, by the last search on Windows, go after a later run.
+fn remove_unused_models(cfg: &ServiceConfig, keep: &ModelSetup) {
+    for m in &cfg.models {
+        let dir = &m.worker.model_dir;
+        if m.worker.model != keep.worker.model && dir.exists() {
+            if let Err(e) = std::fs::remove_dir_all(dir) {
+                log::warn!("could not delete {}: {e}", dir.display());
+            }
         }
     }
 }

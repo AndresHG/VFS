@@ -15,7 +15,7 @@ import unicodedata
 
 import snowballstemmer
 
-from synthetic import EN as LANG_EN, ES as LANG_ES, MEANING, TARGETS
+from synthetic import EN as LANG_EN, ES as LANG_ES, MEANING, MEANING_MORE, TARGETS
 
 STOP = set("""
 a al ante bajo con contra de del desde durante en entre hacia hasta mediante para por segun
@@ -66,14 +66,15 @@ def shared(query, doc, lang):
 
 def main():
     bad = 0
-    for q, target, lang in MEANING:
+    every = MEANING + MEANING_MORE
+    for q, target, lang in every:
         s = shared(q, TARGETS[target], lang)
         if s:
             bad += 1
             print(f"SHARED «{q}» / {target}: {', '.join(s)}")
-    n_es = sum(1 for m in MEANING if m[2] == LANG_ES)
-    n_en = len(MEANING) - n_es
-    print(f"{len(MEANING)} meaning-only queries ({n_es} es, {n_en} en); {bad} share a keyword")
+    n_es = sum(1 for m in every if m[2] == LANG_ES)
+    n_en = len(every) - n_es
+    print(f"{len(every)} meaning-only queries ({n_es} es, {n_en} en); {bad} share a keyword")
     sys.exit(1 if bad or n_es < 20 or n_en < 8 else 0)
 
 

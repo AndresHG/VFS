@@ -34,7 +34,7 @@ from pathlib import Path
 import numpy as np
 
 from models import TRANSFORMER
-from synthetic import EN, ES, MEANING, NEGATIVES, TARGETS
+from synthetic import EN, ES, MEANING, MEANING_MORE, NEGATIVES, TARGETS
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
@@ -46,10 +46,11 @@ DB = WORK / "index.db"
 TOP = 5          # the gate: expected document in the first 5 (VFS-2 AC-17, VFS-29 gate)
 K = 20           # documents each list contributes to the fusion (retrieve's k)
 RESCORE = 4 * K  # chunks rescored with int8 after the 1-bit scan (R11: 4 × k)
+MEAN_TEXTS = 64  # texts whose mean centres the 1-bit rows (D19)
 RRF_K = 60       # reciprocal rank fusion constant (R11, D7)
 
 # Query subsets (closed set).
-KEYWORD, MEANING_SET = "keyword", "meaning"
+KEYWORD, MEANING_SET, MORE_SET = "keyword", "meaning", "meaning-more"
 
 
 def keyword_cases():
@@ -64,6 +65,8 @@ def queries():
            for i, (q, f) in enumerate(keyword_cases())]
     out += [{"id": f"mo{i:02d}", "set": MEANING_SET, "lang": lang, "q": q, "want": f}
             for i, (q, f, lang) in enumerate(MEANING)]
+    out += [{"id": f"mm{i:02d}", "set": MORE_SET, "lang": lang, "q": q, "want": f}
+            for i, (q, f, lang) in enumerate(MEANING_MORE)]
     return out
 
 
@@ -99,9 +102,9 @@ def cmd_build(a):
     print(f"{len(chunks)} chunks in content.db")
 
 
-def load_chunks():
+def load_chunks(con=None):
     """(name, ordinal, text) of every stored chunk, in a fixed order."""
-    con = sqlite3.connect(WORK / "content.db")
+    con = con or sqlite3.connect(WORK / "content.db")
     texts = {}
     for fid, name, blob in con.execute("SELECT file_id, name, text FROM docs WHERE text IS NOT NULL"):
         texts[fid] = (name, zlib.decompress(blob, -15))
@@ -159,10 +162,10 @@ def int8(v, scale):
     return np.clip(np.round(v / scale), -127, 127).astype(np.int8)
 
 
-def dense_rank(docs, names, q, k=K):
+def dense_rank(docs, names, q, k=K, mean=0.0):
     """R11: 1-bit scan, rescore the top 4×k chunks with int8, best chunk per document."""
-    bits = np.packbits(docs > 0, axis=1)
-    qbits = np.packbits(q > 0)
+    bits = np.packbits(docs > mean, axis=1)
+    qbits = np.packbits(q > mean)
     ham = np.unpackbits(bits ^ qbits, axis=1).sum(1)
     cand = np.argsort(ham, kind="stable")[:RESCORE]
     scale = np.abs(docs).max(0) / 127.0           # per-dimension int8 calibration
@@ -175,6 +178,13 @@ def dense_rank(docs, names, q, k=K):
         if len(out) == k:
             break
     return out
+
+
+def shipped_rank(docs, names, q, k=K):
+    """As shipped since 29c (VFS-29 D19): dense_rank with each vector's sign bits taken after
+    subtracting the mean of the first MEAN_TEXTS texts. One difference: the int8 rows here share
+    a scale per dimension, the app's have one per vector; it moves a model by at most one hit."""
+    return dense_rank(docs, names, q, k, mean=docs[:MEAN_TEXTS].mean(0))
 
 
 def exact_rank(docs, names, q, k=K):
@@ -205,6 +215,7 @@ def cmd_eval(a):
     partial = json.loads((WORK / "bm25_partial.json").read_text())
     qs = queries()
     models = a.models or sorted(p.stem for p in (WORK / "emb").glob("*.npz"))
+    # `MODEL@DIM` evaluates a model's vectors cut to their first DIM dimensions (Matryoshka).
     res = {"top": TOP, "k": K, "rescore": RESCORE, "rrf_k": RRF_K, "queries": len(qs),
            "bm25": {}, "models": {}}
 
@@ -220,15 +231,28 @@ def cmd_eval(a):
     def kw(q):
         return q["set"] == KEYWORD
 
+    def more(lang):
+        return lambda q: q["set"] == MORE_SET and q["lang"] == lang
+
+    def mrr(sel, ranks):
+        pos = [ranks[q["id"]].index(q["want"]) + 1 if q["want"] in ranks[q["id"]] else 0
+               for q in sel]
+        return round(sum(1 / p for p in pos if p) / len(pos), 3)
+
+    res["n_more"] = {lang: sum(map(more(lang), qs)) for lang in (ES, EN)}
     res["bm25"] = {"meaning_es": count(es, bm25), "meaning_en": count(en, bm25),
                    "keyword": count(kw, bm25),
                    "n_meaning_es": sum(map(es, qs)), "n_meaning_en": sum(map(en, qs)),
                    "n_keyword": sum(map(kw, qs))}
     for m in models:
-        z = np.load(WORK / "emb" / f"{m}.npz")
+        stem, _, dim = m.partition("@")
+        z = np.load(WORK / "emb" / f"{stem}.npz")
         docs, names, qv = z["docs"], z["names"], z["queries"]
+        if dim:
+            docs, qv = (v[:, :int(dim)] / np.linalg.norm(v[:, :int(dim)], axis=1, keepdims=True)
+                        for v in (docs, qv))
         qidx = {qid: i for i, qid in enumerate(z["qids"])}
-        dense, hyb, exact, strict = {}, {}, {}, {}
+        dense, hyb, exact, strict, ship = {}, {}, {}, {}, {}
         for q in qs:
             v = qv[qidx[q["id"]]]
             dense[q["id"]] = dense_rank(docs, names, v)
@@ -236,7 +260,10 @@ def cmd_eval(a):
             exact[q["id"]] = exact_rank(docs, names, v)
             # Variant, not the gate: when no document has every query word (VFS-2 R13,
             # `partial`), BM25's any-word list is left out of the fusion.
-            strict[q["id"]] = rrf([] if partial[q["id"]] else bm25[q["id"]], dense[q["id"]])
+            words = [] if partial[q["id"]] else bm25[q["id"]]
+            strict[q["id"]] = rrf(words, dense[q["id"]])
+            # What the app does (VFS-29 D17, D19): that fusion over centred 1-bit rows.
+            ship[q["id"]] = rrf(words, shipped_rank(docs, names, v))
         losses = [q["q"] for q in qs if kw(q) and hit(bm25[q["id"]], q["want"])
                   and not hit(hyb[q["id"]], q["want"])]
         r = {"dense_es": count(es, dense), "dense_en": count(en, dense),
@@ -245,6 +272,11 @@ def cmd_eval(a):
              "exact_es": count(es, exact), "exact_en": count(en, exact),
              "strict_es": count(es, strict), "strict_en": count(en, strict),
              "strict_keyword": count(kw, strict),
+             "shipped": {
+                 "es": count(es, ship), "en": count(en, ship), "keyword": count(kw, ship),
+                 "more_es": count(more(ES), ship), "more_en": count(more(EN), ship),
+                 "mrr_meaning": mrr([q for q in qs if not kw(q)], ship),
+                 "misses": [q["q"] for q in qs if not hit(ship[q["id"]], q["want"])]},
              "keyword_losses": losses,
              "meaning_hits": {q["q"]: [hit(bm25[q["id"]], q["want"]), hit(dense[q["id"]], q["want"]),
                                        hit(hyb[q["id"]], q["want"])] for q in qs if not kw(q)}}
@@ -262,6 +294,13 @@ def cmd_eval(a):
               f"{r['hybrid_en']:6d} {r['hybrid_keyword']:6d} {len(r['keyword_losses']):6d}  "
               f"{'PASS' if r['passes'] else 'fail'}  | {r['exact_es']:3d}/{r['exact_en']:<3d}    "
               f"{r['strict_es']:3d}/{r['strict_en']}/{r['strict_keyword']}")
+    n = res["n_more"]
+    print(f"\nAs shipped (D17, D19), top {TOP}. New set: {n[ES]} es, {n[EN]} en.")
+    print(f"{'model':26s} {'es':>4s} {'en':>4s} {'new es':>7s} {'new en':>7s} {'keyword':>8s} {'MRR':>6s}")
+    for m, r in res["models"].items():
+        s = r["shipped"]
+        print(f"{m:26s} {s['es']:4d} {s['en']:4d} {s['more_es']:7d} {s['more_en']:7d} "
+              f"{s['keyword']:8d} {s['mrr_meaning']:6.3f}")
 
 
 def cmd_vfs_gate(a):

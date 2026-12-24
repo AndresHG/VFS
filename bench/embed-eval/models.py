@@ -1,4 +1,4 @@
-"""The candidate embedding models of VFS-29b and one way to run each (VFS-29 R16).
+"""The candidate embedding models of VFS-29b and later reviews, and one way to run each (VFS-29 R16).
 
 Every model turns a list of texts into L2-normalised float32 vectors. Transformer models run
 through ONNX Runtime on the CPU with the file their card names for CPU use; static models are
@@ -15,7 +15,8 @@ MAX_TOKENS = 512
 
 # Model kinds and pooling modes (closed sets).
 TRANSFORMER, STATIC_ONNX, MODEL2VEC = "transformer", "static-onnx", "model2vec"
-CLS, MEAN = "cls", "mean"
+# SENTENCE: the graph pools itself and names that output `sentence_embedding`.
+CLS, MEAN, SENTENCE = "cls", "mean", "sentence"
 
 MODELS = {
     "bekko-static-512": {
@@ -64,6 +65,41 @@ MODELS = {
         "pooling": MEAN,
         "dim": 384,
         "licence": "MIT",
+    },
+    "e5-base-int8": {
+        "repo": "intfloat/multilingual-e5-base",
+        "files": ["onnx/model_qint8_avx512_vnni.onnx", "tokenizer.json"],
+        "kind": TRANSFORMER,
+        "pooling": MEAN,
+        "prefix": ("query: ", "passage: "),
+        "dim": 768,
+        "licence": "MIT",
+    },
+    "bekko-a25m": {
+        "repo": "hotchpotch/bekko-embedding-v1-a25m",
+        "files": ["onnx/model.onnx", "tokenizer.json"],
+        "kind": TRANSFORMER,
+        "pooling": MEAN,
+        "dim": 384,
+        "licence": "MIT",
+    },
+    "horizon-small-int8": {
+        "repo": "Horizon-Labs/multilingual-embedding-small",
+        "files": ["onnx/model_quantized.onnx", "tokenizer.json"],
+        "kind": TRANSFORMER,
+        "pooling": SENTENCE,
+        "dim": 1024,
+        "licence": "Apache-2.0",
+    },
+    "embeddinggemma-2-q4": {
+        "repo": "onnx-community/embeddinggemma-2-ONNX",
+        "files": ["onnx/model_q4.onnx", "tokenizer.json", "onnx/model_q4.onnx_data"],
+        "kind": TRANSFORMER,
+        "pooling": SENTENCE,
+        "prefix": ("task: search result | query: ", "title: none | text: "),
+        "empty_inputs": ("image_features", "video_features", "audio_features"),
+        "dim": 768,
+        "licence": "Apache-2.0",
     },
 }
 
@@ -134,6 +170,11 @@ class Encoder:
             feed = {"input_ids": input_ids, "attention_mask": mask}
             if self.spec.get("token_type_ids"):
                 feed["token_type_ids"] = np.zeros_like(input_ids)
+            for name in self.spec.get("empty_inputs", ()):  # media a text has none of
+                feed[name] = np.zeros((0, 512), dtype=np.float32)
+            if self.spec.get("pooling") == SENTENCE:
+                out.append(self.session.run(["sentence_embedding"], feed)[0])
+                continue
             y = self.session.run(None, feed)[0]
             if self.spec["kind"] == STATIC_ONNX:
                 out.append(y)

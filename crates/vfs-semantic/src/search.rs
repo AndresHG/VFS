@@ -19,8 +19,10 @@ use crate::store::{Store, TextHash};
 /// How the ranker works.
 #[derive(Debug, Clone)]
 pub struct MeaningConfig {
-    /// The query worker: foreground, one thread, its timeout the query limit (R13: 2 s).
-    pub worker: WorkerConfig,
+    /// The query worker of each model that may have made the vectors, of which the one that
+    /// made those in use runs (VFS-69 R5): foreground, one thread, its timeout the query limit
+    /// (R13: 2 s), the same for all.
+    pub workers: Vec<WorkerConfig>,
     /// Unused this long, the rows and the worker are released (R15: 5 minutes).
     pub idle: Duration,
 }
@@ -31,6 +33,8 @@ pub const QUERY_TIMEOUT: Duration = Duration::from_secs(2);
 pub const IDLE_RELEASE: Duration = Duration::from_secs(5 * 60);
 
 struct Rows {
+    /// The query worker of the model that made them.
+    worker: WorkerConfig,
     set: i64,
     dim: usize,
     mean: Vec<f32>,
@@ -54,6 +58,8 @@ struct State {
     reaper: bool,
     /// A [`MeaningIndex::warm`] load is under way (rows, worker or both).
     loading: bool,
+    /// Counts [`MeaningIndex::reload`]s: a load that one overtakes starts again.
+    reloads: u64,
 }
 
 struct Inner {
@@ -62,6 +68,24 @@ struct Inner {
     state: Mutex<State>,
     /// Signalled when the worker becomes ready or fails to start.
     ready: Condvar,
+}
+
+impl State {
+    /// The worker is running and is that of the loaded rows' model.
+    fn ready(&self) -> bool {
+        match (&self.rows, &self.worker) {
+            (Some(r), Worker::Ready(w)) => w.model() == r.worker.model,
+            _ => false,
+        }
+    }
+
+    /// Drops rows of a set that another one replaced (VFS-69 R5).
+    fn drop_replaced(&mut self) {
+        let current = |r: &Rows| r.store.search_set().ok().flatten().map(|s| s.0) == Some(r.set);
+        if self.rows.as_ref().is_some_and(|r| !current(r)) {
+            self.rows = None;
+        }
+    }
 }
 
 /// The app's ranker by meaning for one index. Cheap to create: it opens nothing until used.
@@ -82,6 +106,7 @@ impl MeaningIndex {
                     last_used: Instant::now(),
                     reaper: false,
                     loading: false,
+                    reloads: 0,
                 }),
                 ready: Condvar::new(),
             }),
@@ -100,43 +125,48 @@ impl MeaningIndex {
         let mut st = self.lock();
         st.last_used = Instant::now();
         self.ensure_reaper(&mut st);
-        let worker_ready = matches!(st.worker, Worker::Ready(_));
-        if st.loading || (worker_ready && st.rows.is_some()) {
+        if st.loading {
+            return;
+        }
+        st.drop_replaced();
+        if st.ready() {
             return;
         }
         st.loading = true;
-        st.worker = match std::mem::replace(&mut st.worker, Worker::Starting) {
-            Worker::Ready(w) => Worker::Ready(w),
-            _ => Worker::Starting,
-        };
-        let need_rows = st.rows.is_none();
-        let need_worker = !worker_ready;
+        if !matches!(st.worker, Worker::Ready(_)) {
+            st.worker = Worker::Starting;
+        }
         drop(st);
         let me = self.clone();
         std::thread::spawn(move || {
-            let rows = if need_rows {
-                me.load_rows().ok().flatten()
-            } else {
-                None
-            };
-            let have_rows = !need_rows || rows.is_some();
-            let worker = if need_worker && have_rows {
-                let mut w = WorkerEmbedder::new(me.inner.cfg.worker.clone());
-                w.start_now(&AtomicBool::new(false))
-                    .is_ok()
-                    .then(|| Box::new(w))
-            } else {
-                None
-            };
             let mut st = me.lock();
-            if rows.is_some() {
-                st.rows = rows;
-            }
-            if need_worker {
-                st.worker = match worker {
-                    Some(w) => Worker::Ready(w),
-                    None => Worker::None,
-                };
+            loop {
+                let reloads = st.reloads;
+                if st.rows.is_none() {
+                    drop(st);
+                    let rows = me.load_rows().ok().flatten();
+                    st = me.lock();
+                    if st.reloads != reloads {
+                        continue;
+                    }
+                    st.rows = rows;
+                }
+                if !st.ready() {
+                    // Another model's worker ends before this one starts.
+                    st.worker = Worker::Starting;
+                    let cfg = st.rows.as_ref().map(|r| r.worker.clone());
+                    drop(st);
+                    let worker = cfg.and_then(|cfg| {
+                        let mut w = WorkerEmbedder::new(cfg);
+                        let started = w.start_now(&AtomicBool::new(false)).is_ok();
+                        started.then(|| Box::new(w))
+                    });
+                    st = me.lock();
+                    st.worker = worker.map_or(Worker::None, Worker::Ready);
+                }
+                if st.reloads == reloads {
+                    break;
+                }
             }
             st.loading = false;
             me.inner.ready.notify_all();
@@ -148,8 +178,12 @@ impl MeaningIndex {
     pub fn reload(&self) {
         let in_use = {
             let mut st = self.lock();
-            let in_use = st.rows.is_some();
+            let in_use = st.rows.is_some() || st.loading;
             st.rows = None;
+            st.reloads += 1;
+            if !in_use {
+                st.worker = Worker::None;
+            }
             in_use
         };
         if in_use {
@@ -173,7 +207,7 @@ impl MeaningIndex {
         let mut st = self.lock();
         loop {
             if !st.loading {
-                return matches!(st.worker, Worker::Ready(_)) && st.rows.is_some();
+                return st.ready();
             }
             let left = deadline.saturating_duration_since(Instant::now());
             if left.is_zero() {
@@ -224,6 +258,15 @@ impl MeaningIndex {
         let Some((set, dim)) = store.search_set().map_err(|e| e.to_string())? else {
             return Ok(None);
         };
+        let mut worker = None;
+        for w in &self.inner.cfg.workers {
+            if store.is_of(set, &w.model).map_err(|e| e.to_string())? {
+                worker = Some(w.clone());
+            }
+        }
+        let Some(worker) = worker else {
+            return Ok(None);
+        };
         let mean = store
             .mean(set)
             .map_err(|e| e.to_string())?
@@ -231,6 +274,7 @@ impl MeaningIndex {
         let (hashes, bits) = store.bit_rows(set).map_err(|e| e.to_string())?;
         let locations = store.locations().map_err(|e| e.to_string())?;
         Ok(Some(Rows {
+            worker,
             set,
             dim,
             mean,
@@ -247,19 +291,21 @@ impl Meaning for MeaningIndex {
         let mut st = self.lock();
         st.last_used = Instant::now();
         self.ensure_reaper(&mut st);
+        st.drop_replaced();
         // R13: a search may take the query limit, so one that finds the rows or the worker
         // missing (after the idle release of R15, or new vectors dropped the rows) waits that
         // long for `warm`'s load instead of falling back to words at once.
-        if st.rows.is_none() || !matches!(st.worker, Worker::Ready(_)) {
+        if !st.ready() {
             drop(st);
             self.warm();
-            if !self.wait_ready(self.inner.cfg.worker.timeout) {
+            let limit = self.inner.cfg.workers.first().map(|w| w.timeout);
+            if !self.wait_ready(limit.unwrap_or(QUERY_TIMEOUT)) {
                 return Err(MeaningUnavailable::NotReady);
             }
             st = self.lock();
         }
         // The reaper may have released them between the wait and the lock.
-        if st.rows.is_none() {
+        if !st.ready() {
             return Err(MeaningUnavailable::NotReady);
         }
         let Worker::Ready(w) = &mut st.worker else {

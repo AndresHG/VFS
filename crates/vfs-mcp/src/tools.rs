@@ -13,7 +13,7 @@ use vfs_content::{ContentHit, Query, Searcher};
 use vfs_core::{FileKind, Scope, SearchConfig, SearchFilters, SearchQuery, Vfs};
 use vfs_semantic::client::{WorkerConfig, DEFAULT_MEM_CAP};
 use vfs_semantic::search::{MeaningConfig, MeaningIndex, IDLE_RELEASE, QUERY_TIMEOUT};
-use vfs_semantic::{install, service, LOCAL_MODEL};
+use vfs_semantic::{install, service, MODELS};
 
 mod browse;
 mod retrieve;
@@ -805,21 +805,23 @@ impl Archive {
 /// The query ranker the app builds (VFS-29 R13, R15): the downloaded worker, one thread,
 /// foreground, the query time limit, released after the idle time.
 fn meaning_index(data_dir: &Path, index_db: &Path) -> MeaningIndex {
-    let model_dir = service::model_dir(data_dir);
-    let worker = WorkerConfig {
-        program: model_dir.join(install::worker_file()),
-        args: Vec::new(),
-        model_dir,
-        model: LOCAL_MODEL,
-        threads: 1,
-        foreground: true,
-        mem_cap: DEFAULT_MEM_CAP,
-        timeout: QUERY_TIMEOUT,
+    let worker = |&model| {
+        let model_dir = service::model_dir(data_dir, &model);
+        WorkerConfig {
+            program: model_dir.join(install::worker_file()),
+            args: Vec::new(),
+            model_dir,
+            model,
+            threads: 1,
+            foreground: true,
+            mem_cap: DEFAULT_MEM_CAP,
+            timeout: QUERY_TIMEOUT,
+        }
     };
     MeaningIndex::new(
         index_db.to_path_buf(),
         MeaningConfig {
-            worker,
+            workers: MODELS.iter().map(worker).collect(),
             idle: IDLE_RELEASE,
         },
     )
