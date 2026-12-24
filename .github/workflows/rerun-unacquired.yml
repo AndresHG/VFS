@@ -1,11 +1,12 @@
-# Runs again a ci job that GitHub cancelled because no machine took it, twice at most; never one
-# that failed (scripts/rerun_unacquired.py). `workflow_run` uses main's copy of this file and of
+# Runs again a job that GitHub cancelled because no machine took it, twice at most; never one
+# that failed (scripts/rerun_unacquired.py). A release can run again: it ends in one draft
+# (scripts/draft_release.py). `workflow_run` uses main's copy of this file and of
 # the script, so no pull request's code runs with this token.
 name: rerun-unacquired
 
 on:
   workflow_run:
-    workflows: [ci]
+    workflows: [ci, release, stress, e2e]
     types: [completed]
 
 permissions:

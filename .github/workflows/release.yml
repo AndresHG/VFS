@@ -35,7 +35,7 @@ jobs:
         include:
           - os: windows-latest
             bundles: nsis
-          - os: macos-latest
+          - os: macos-26 # the image macos-latest names, which often gets no machine (ci.yml)
             bundles: app
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
@@ -96,6 +96,7 @@ jobs:
           name: vfs-embed-${{ runner.os }}
           path: out-embed/
           if-no-files-found: error
+          overwrite: true # one copy, also when the job runs again
 
       - name: Check the bundle (worker inside, its version, installer size; VFS-27 AC-1)
         shell: bash
@@ -128,6 +129,7 @@ jobs:
             out/*-setup.exe.sig
             out/SHA256SUMS.txt
           if-no-files-found: error
+          overwrite: true # one copy, also when the job runs again
 
       - name: Zip macOS app
         if: runner.os == 'macOS'
@@ -150,6 +152,7 @@ jobs:
             VFS.app.tar.gz.sig
             SHA256SUMS.txt
           if-no-files-found: error
+          overwrite: true # one copy, also when the job runs again
 
   manifest:
     name: manifest (latest.json)
@@ -188,8 +191,9 @@ jobs:
           name: vfs-release
           path: release/
           if-no-files-found: error
+          overwrite: true # one copy, also when the job runs again
       - name: Draft release (tags only)
         if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "${{ steps.manifest.outputs.tag }}" --draft --verify-tag --title "VFS ${{ steps.manifest.outputs.tag }}" --generate-notes release/*
+        run: python3 scripts/draft_release.py "${{ steps.manifest.outputs.tag }}" release/*

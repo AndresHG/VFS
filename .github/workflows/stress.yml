@@ -19,14 +19,31 @@ env:
 
 jobs:
   stress:
-    name: stress (${{ matrix.os }})
+    name: stress (${{ matrix.os }}, ${{ matrix.part }})
     strategy:
       fail-fast: false
+      # Windows runs in three parts: one job reached the 3 h limit on GitHub's slower machines and
+      # lost the soak. The Mac fits in one job, and its machines are scarce.
       matrix:
-        os: [windows-latest, macos-latest]
+        include:
+          - os: windows-latest
+            part: trees and properties
+            core: --test hostile --test props
+          - os: windows-latest
+            part: crash and concurrency
+            cli: --test crash --test concurrency
+          - os: windows-latest
+            part: soak
+            cli: --test soak
+          - os: macos-26 # not macos-latest: see ci.yml
+            part: all
+            core: --test hostile --test props
+            cli: --test crash --test concurrency --test soak
     runs-on: ${{ matrix.os }}
     timeout-minutes: 180
     steps:
+      - name: Processor (GitHub's machines differ in speed)
+        run: node -p "os.cpus()[0].model + ', ' + os.cpus().length + ' cores'"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Rust toolchain (pinned in rust-toolchain.toml)
         run: rustup show active-toolchain || rustup toolchain install
@@ -34,6 +51,8 @@ jobs:
         with:
           save-if: false
       - name: Hostile trees and properties
-        run: cargo test --release --locked -p vfs-core --test hostile --test props
+        if: matrix.core
+        run: cargo test --release --locked -p vfs-core ${{ matrix.core }}
       - name: Crash, concurrency and soak
-        run: cargo test --release --locked -p vfs-cli --test crash --test concurrency --test soak -- --test-threads=2
+        if: matrix.cli
+        run: cargo test --release --locked -p vfs-cli ${{ matrix.cli }} -- --test-threads=2

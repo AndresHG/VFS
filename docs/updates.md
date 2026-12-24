@@ -86,8 +86,15 @@ Spec: [VFS-28](../specs/vfs-28-ask-archive/spec.md) R3, AC-3, D6, D12. Script:
    three for Windows, VFS-69), the `.sig` files, `latest.json` and `SHA256SUMS.txt`. A release
    without the workers breaks search by meaning for that version: the app downloads its worker
    from it (VFS-29 D21).
-3. Check the draft, then publish it. From that moment installed apps offer the update.
+3. Once the run has passed, check the draft, then publish it; never while a run of that tag
+   is going, which may be replacing its files. From that moment installed apps offer the update.
    Marking it "pre-release" keeps it away from users (the `latest` endpoint skips it).
+
+A build that GitHub cancels for want of a machine starts again by itself, twice at most
+(`rerun-unacquired.yml`); after that, `gh run rerun <run id> --failed`. Running again is safe: it
+completes the same draft and keeps its notes, and it stops if the version is already published or
+the tag has moved to another commit (`scripts/draft_release.py`). After moving a tag, delete the
+draft of the old one first, or its notes stay.
 
 A `workflow_dispatch` run (`gh workflow run release.yml --ref <branch>`) is a dry run: the
 same signed artifacts and `latest.json` in the `vfs-release` artifact, no release.
