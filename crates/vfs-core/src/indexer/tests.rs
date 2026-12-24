@@ -1704,7 +1704,7 @@ fn a_late_history_is_replayed_again_after_the_start() {
         None,
         Box::new(Arc::clone(&history)),
         Timing {
-            replay_quiet: Duration::from_millis(500),
+            replay_quiet: Duration::from_secs(1),
             ..Timing::default()
         },
     )
@@ -1718,7 +1718,7 @@ fn a_late_history_is_replayed_again_after_the_start() {
         stored_cursor(&fx.db_path, fx.root_id).as_deref(),
         Some("fake:second")
     );
-    std::thread::sleep(Duration::from_millis(700));
+    std::thread::sleep(Duration::from_millis(1200));
     assert_eq!(history.replays.load(Ordering::SeqCst), 2, "once is enough");
     assert_eq!(fx.last_scan(), checked, "a full walk ran");
     drop(h);
@@ -1943,7 +1943,7 @@ fn overflow_replays_are_recorded_without_names() {
             .lock()
             .unwrap()
             .iter()
-            .find(|r| r.starts_with("overflow_replay ") && r.ends_with(outcome))
+            .find(|r| r.starts_with("history_replay ") && r.ends_with(outcome))
             .cloned()
     };
     *history.replay.lock().unwrap() = Some(Ok((
@@ -1958,10 +1958,7 @@ fn overflow_replays_are_recorded_without_names() {
     drop(h);
     let replayed = line("result=replayed").unwrap();
     assert!(
-        replayed.starts_with(&format!(
-            "overflow_replay root={} folders=1 ms=",
-            fx.root_id
-        )),
+        replayed.starts_with(&format!("history_replay root={} folders=1 ms=", fx.root_id)),
         "{replayed}"
     );
     let lost = line("result=lost").unwrap();
@@ -2271,14 +2268,19 @@ fn other_roots_index_while_one_is_paused() {
 /// VFS-32 AC-7 (R2, R5, R7): the running indexer does not replay a paused root's history at
 /// start; pausing and resuming each write a diagnostic line with the root id only, and the
 /// resume replays the history from the stored cursor, marks the folders it names and stores
-/// the new cursor.
+/// the new cursor. VFS-70 AC-2 (R2): where the history records changes late, the resume replays it
+/// once more, and a change only that replay names is indexed without a walk.
 #[test]
 fn resume_replays_history_and_both_write_a_diagnostic() {
     let mut fx = fixture(&["A", "B"]);
+    fs::write(fx.root().join("B").join("tarde.txt"), b"x").unwrap();
     fx.scan();
+    let checked = fx.last_scan();
+    drop_row(&fx, "tarde.txt");
     cursor::store(&fx.conn, fx.root_id, Some("fake:old")).unwrap();
     pause(&fx.conn, fx.root_id, true);
     let history = Arc::new(FakeHistory::default());
+    history.late.store(true, Ordering::SeqCst);
     *history.replay.lock().unwrap() = Some(Ok((vec![fx.root().join("A")], "fake:new".into())));
     let (records, sink) = capture();
     let sched = Sched::new(
@@ -2293,7 +2295,10 @@ fn resume_replays_history_and_both_write_a_diagnostic() {
         sched,
         None,
         Box::new(Arc::clone(&history)),
-        Timing::default(),
+        Timing {
+            replay_quiet: Duration::from_secs(1),
+            ..Timing::default()
+        },
     )
     .unwrap();
     let id = fx.root_id;
@@ -2323,6 +2328,11 @@ fn resume_replays_history_and_both_write_a_diagnostic() {
     wait_until("the new cursor", Duration::from_secs(10), || {
         stored_cursor(&fx.db_path, id).as_deref() == Some("fake:new")
     });
+    *history.replay.lock().unwrap() = Some(Ok((vec![fx.root().join("B")], "fake:late".into())));
+    wait_for("the late change", || has_row(&fx, "tarde.txt"));
+    std::thread::sleep(Duration::from_millis(1200));
+    assert_eq!(history.replays.load(Ordering::SeqCst), 2, "once is enough");
+    assert_eq!(fx.last_scan(), checked, "a full walk ran");
     drop(h);
     for r in records.lock().unwrap().iter() {
         assert!(!r.contains(&*fx.root().to_string_lossy()), "{r}");

@@ -309,7 +309,7 @@ background updates publish no scanning state (VFS-33 R4). A full walk stores the
 taken just before it starts; while running, a watched root's cursor advances every 5 min to the position taken at the
 previous check, unless the watcher lost events for it meanwhile. FSEvents records a change up
 to seconds after it is made, so on macOS a replay stores the position its history reached, not
-the current one, and the start replays once more 10 s later (VFS-70).
+the current one, and a start or resume replays once more 10 s later (VFS-70).
 
 ### The indexer thread
 

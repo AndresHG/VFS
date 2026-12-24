@@ -29,8 +29,8 @@ Windows is not affected: the NTFS journal has each change before the call that m
 
 - AC-1 (R1) Given a root with no changes and changes elsewhere on the disk, when its history is
   replayed, then the cursor returned is below the current event id.
-- AC-2 (R2) Given a history that records late, when the first replay names nothing and the second
-  names a folder, then that folder is indexed, there are two replays and no walk.
+- AC-2 (R2) Given a history that records late, when a root starts or resumes and only the
+  second replay names a folder, then that folder is indexed, there are two replays and no walk.
 - AC-3 (R1) The crash scenarios of VFS-3 AC-2 and AC-5 converge to the disk within a few runs,
   however late the changes reach the history.
 
@@ -47,7 +47,7 @@ A change took 0.3 s on average and 1.4 s at most to be reported in those chains.
 overloaded by other builds (load average about 85 on 10 cores), six more chains of 99 changes with
 `HistoryDone` lost none, and the slowest report took 4.7 s.
 
-Cost: one more history stream per root, 10 s after a start; it lists only folders changed since
+Cost: one more history stream per root, 10 s after a start or resume; it lists only folders changed since
 the first replay's cursor.
 
 ## Non-goals
