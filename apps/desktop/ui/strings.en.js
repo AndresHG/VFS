@@ -451,7 +451,7 @@ export const en = {
   modelDiskDownload: (size) => `About ${size}, download included`,
   modelFree: (size) => `This computer has ${size} free now`,
   modelShortMemory: (needs, has) => `Not enough memory: it needs about ${needs} and ${has} are free. The computer may be slow while it prepares.`,
-  modelShortDisk: (needs, has) => `Not enough disk space: it needs about ${needs} and ${has} are free.`,
+  modelShortDisk: (needs, has) => `Not enough disk space: it needs about ${needs} and ${has} are free. Free up space before changing.`,
   modelAskNote: 'Everything happens on this computer. You can change the model at any time; the documents have to be prepared again.',
   modelKeepLight: 'Keep the light one',
   modelKeepPrecise: 'Keep the more precise one',

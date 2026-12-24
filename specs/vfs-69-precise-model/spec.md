@@ -63,7 +63,7 @@ default, and nobody should end up with the heavy one without knowing its cost.
 | | Light | More precise |
 |---|---|---|
 | Download | 151 MB | 242 MB on a Mac; about 255 MB on Windows **[estimate]** |
-| First pass of 334,000 chunks | about 8 h | 13–16 h on an M1 Pro **[estimate]** |
+| First pass of 334,000 chunks | about 8 h | 11–14 h on an M1 Pro **[estimate]**, from 116 ms measured per chunk |
 | Memory while preparing | 85 MB | 450 MB on an M1 Pro, vocabulary included |
 | Memory while searching | 60 MB | 145 MB; 27 ms per query with one thread |
 | Vectors on disk, 334,000 chunks | about 145 MB | about 290 MB **[estimate]** |

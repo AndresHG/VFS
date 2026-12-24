@@ -1,5 +1,6 @@
 """Tests of scripts/embed_worker.py (VFS-29 D21). Run: python3 -m unittest scripts/test_embed_worker.py"""
 
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -22,6 +23,13 @@ class AssetName(unittest.TestCase):
         self.assertEqual(name(), "vfs-embed-graphics-windows-x86_64.exe")
         self.assertEqual(name(library="webgpu_dawn.dll"),
                          "vfs-embed-graphics-windows-x86_64-webgpu_dawn.dll")
+
+    def test_the_app_downloads_the_published_libraries(self):
+        """VFS-69 R8: a library missing on either side fails the download only after a release."""
+        repo = Path(__file__).resolve().parent.parent
+        rust = (repo / "crates/vfs-semantic/src/install.rs").read_text(encoding="utf-8")
+        listed = re.findall(r'\("([\w.]+\.(?:dll|dylib))", [\d_]+\)', rust)
+        self.assertEqual(sorted(listed), sorted(sum(embed_worker.LIBRARIES.values(), [])))
 
 
 class Hello(unittest.TestCase):

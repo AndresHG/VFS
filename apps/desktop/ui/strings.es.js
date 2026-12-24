@@ -458,7 +458,7 @@ export const es = {
   modelDiskDownload: (size) => `Unos ${size}, contando la descarga`,
   modelFree: (size) => `Este equipo tiene ${size} libres ahora`,
   modelShortMemory: (needs, has) => `Falta memoria: necesita unos ${needs} y hay ${has} libres. El equipo puede ir lento mientras prepara.`,
-  modelShortDisk: (needs, has) => `Falta espacio en el disco: necesita unos ${needs} y hay ${has} libres.`,
+  modelShortDisk: (needs, has) => `Falta espacio en el disco: necesita unos ${needs} y hay ${has} libres. Libere espacio antes de cambiar.`,
   modelAskNote: 'Todo se hace en este equipo. Puede cambiar de modelo cuando quiera; habrá que preparar los documentos otra vez.',
   modelKeepLight: 'Seguir con el ligero',
   modelKeepPrecise: 'Seguir con el más preciso',

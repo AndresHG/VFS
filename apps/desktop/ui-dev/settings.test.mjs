@@ -10,7 +10,7 @@ import { startBrowser } from './browser.mjs';
 import { CATALOGS, Lang, localeFor } from '../ui/strings.js';
 import { ResultsTab } from '../ui/choices.js';
 import { modelLines, modelQuestion } from '../ui/model.js';
-import { MeaningModel, ProjectPage, Refusal, ScopeType } from '../ui/contract.js';
+import { Graphics, MeaningModel, ProjectPage, Refusal, ScopeType } from '../ui/contract.js';
 
 const S = CATALOGS[Lang.ES];
 const { N } = localeFor(Lang.ES, 'es-ES');
@@ -388,4 +388,8 @@ test('the question names what this computer lacks', () => {
   assert.deepEqual(short, [S.modelShortMemory('460 MB', '200 MB'), S.modelShortDisk('300 MB', '250 MB')]);
   const st = { settings: { enabled: true, model: MeaningModel.LIGHT, refused: Refusal.TOO_SLOW }, phase: { kind: 'finished' } };
   assert.equal(modelLines(L, st, null).status, S.modelRefused[Refusal.TOO_SLOW]);
+  // R2: without a card, turning search by meaning on is not the way to it.
+  const off = { settings: { enabled: false }, phase: { kind: 'off' } };
+  assert.deepEqual(modelLines(L, off, Graphics.UNSUPPORTED), { why: S.modelNoSystem, status: '' });
+  assert.equal(modelLines(L, off, Graphics.USABLE).status, S.modelNeedsMeaning);
 });

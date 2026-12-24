@@ -49,7 +49,7 @@ export function modelLines(L, st, graphics) {
   const { refused, model } = st?.settings ?? {};
   let status = '';
   if (refused) status = S.modelRefused[refused];
-  else if (!meaningOn(st)) status = S.modelNeedsMeaning;
+  else if (!meaningOn(st)) status = why ? '' : S.modelNeedsMeaning; // not the way to a card
   else if (model && st.phase.kind !== MeaningPhase.FINISHED) status = meaningStatusLine(L, st)?.text ?? '';
   else if (model === MeaningModel.PRECISE) status = S.modelInUse;
   return { why, status };
@@ -78,6 +78,7 @@ export function setupModel({ api, L, $, el, onStatus, onError }) {
   }
 
   async function ask(model) {
+    if (asked) return render(); // a second choice while the first question is on its way
     asked = model;
     try {
       const view = modelQuestion(L, await api.meaningOffer(model), model);

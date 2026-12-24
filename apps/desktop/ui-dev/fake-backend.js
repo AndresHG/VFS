@@ -416,9 +416,10 @@ function fakeMeaning(mode, scope, { graphics, short }) {
       if (st.phase.kind !== MeaningPhase.NO_FOLDERS) { st.phase = { kind: MeaningPhase.NO_FOLDERS }; emit(); }
       return;
     }
-    if (downloaded < 158e6) {
-      downloaded = Math.min(158e6, downloaded + 20e6);
-      st.phase = { kind: MeaningPhase.DOWNLOADING, done: downloaded, total: 158e6 };
+    const size = st.settings.model === MeaningModel.PRECISE ? 242e6 : 158e6;
+    if (downloaded < size) {
+      downloaded = Math.min(size, downloaded + 20e6);
+      st.phase = { kind: MeaningPhase.DOWNLOADING, done: downloaded, total: size };
     } else if (st.done < total) {
       st.total = total;
       st.done = Math.min(total, st.done + 200);
