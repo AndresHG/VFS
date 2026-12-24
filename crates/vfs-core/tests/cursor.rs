@@ -138,11 +138,23 @@ fn start(vfs: &Vfs) {
 }
 
 fn wait_until(what: &str, mut cond: impl FnMut() -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(30);
+    // Nearly two minutes were measured on a busy Mac for a change to be recorded (VFS-71).
+    let limit = if cfg!(target_os = "macos") { 300 } else { 30 };
+    let deadline = Instant::now() + Duration::from_secs(limit);
     while !cond() {
         assert!(Instant::now() < deadline, "timed out waiting for {what}");
         std::thread::sleep(Duration::from_millis(50));
     }
+}
+
+/// Drops the row of `name`, in a folder untouched since the scan, and returns whether it did:
+/// if that folder is listed again, the row is back. Not on macOS, where a replay lists again
+/// the folders changed up to a minute before the scan (VFS-71 R1).
+fn drop_untouched(fx: &Fixture, name: &str) -> bool {
+    if cfg!(windows) {
+        fx.drop_row(name);
+    }
+    cfg!(windows)
 }
 
 fn names(list: &[&str]) -> Vec<String> {
@@ -157,14 +169,15 @@ fn settle() {
 }
 
 /// VFS-9 AC-1 (R1, R2): changes made while closed are replayed at start, without a full
-/// walk: the root stays ready with the same `last_full_scan_at`, and a row deleted from an
-/// untouched folder stays missing, because that folder is not listed again.
+/// walk: the root stays ready with the same `last_full_scan_at`, and on Windows a row deleted
+/// from an untouched folder stays missing, because that folder is not listed again (on macOS it
+/// may be, VFS-71 R1).
 #[test]
 fn start_replays_changes_without_a_full_walk() {
     let fx = Fixture::scanned(&["A/a1.txt", "B/b1.txt", "B/b2.txt", "C/testigo.txt"]);
     let first = fx.cursor().expect("the first scan stores a cursor");
     let checked = fx.last_scan().unwrap();
-    fx.drop_row("testigo.txt");
+    let dropped = drop_untouched(&fx, "testigo.txt");
     settle();
     fx.file("A/nuevo.txt");
     fs::rename(fx.root().join("A/a1.txt"), fx.root().join("A/a2.txt")).unwrap();
@@ -173,7 +186,10 @@ fn start_replays_changes_without_a_full_walk() {
     settle();
 
     start(&fx.vfs);
-    let want = names(&["A/a2.txt", "A/nuevo.txt", "B/b2.txt", "D/sub/hondo.txt"]);
+    let mut want = names(&["A/a2.txt", "A/nuevo.txt", "B/b2.txt", "D/sub/hondo.txt"]);
+    if !dropped {
+        want.insert(3, "C/testigo.txt".into());
+    }
     wait_until("replay", || {
         fx.all_files() == want && fx.state().0 == RootStatus::Ready && fx.state().2 == 0
     });
@@ -181,7 +197,10 @@ fn start_replays_changes_without_a_full_walk() {
     std::thread::sleep(Duration::from_millis(500));
     assert_eq!(fx.all_files(), want);
     assert_eq!(fx.state(), (RootStatus::Ready, Some(checked), 0));
-    assert_ne!(fx.cursor(), Some(first), "the replay stores the new cursor");
+    // On macOS the replay stores a position a minute old, not a new one yet (VFS-71 R1).
+    if cfg!(windows) {
+        assert_ne!(fx.cursor(), Some(first), "the replay stores the new cursor");
+    }
     fx.vfs.shutdown();
 }
 
@@ -210,8 +229,8 @@ fn start_replays_changes_below_a_long_path() {
 }
 
 /// VFS-9 AC-2 (R1, R2): a walk cut short resumes after a restart, and a file added while
-/// closed to a folder it had already listed is replayed into the index; folders already
-/// listed and untouched are not listed again.
+/// closed to a folder it had already listed is replayed into the index; on Windows, folders
+/// already listed and untouched are not listed again (on macOS they may be, VFS-71 R1).
 #[test]
 fn interrupted_walk_resumes_and_replays_listed_folders() {
     let fx = Fixture::scanned(&["A/a1.txt", "B/testigo.txt", "C/c1.txt"]);
@@ -221,7 +240,7 @@ fn interrupted_walk_resumes_and_replays_listed_folders() {
             "UPDATE roots SET status = 1; UPDATE dirs SET scan_state = 1 WHERE rel_path = 'C';",
         )
         .unwrap();
-    fx.drop_row("testigo.txt");
+    let dropped = drop_untouched(&fx, "testigo.txt");
     fs::remove_file(fx.root().join("C/c1.txt")).unwrap();
     fx.file("C/c2.txt");
     settle();
@@ -229,7 +248,10 @@ fn interrupted_walk_resumes_and_replays_listed_folders() {
     settle();
 
     start(&fx.vfs);
-    let want = names(&["A/a1.txt", "A/mientras cerrado.txt", "C/c2.txt"]);
+    let mut want = names(&["A/a1.txt", "A/mientras cerrado.txt", "C/c2.txt"]);
+    if !dropped {
+        want.insert(2, "B/testigo.txt".into());
+    }
     wait_until("resumed walk", || {
         fx.all_files() == want && fx.state().0 == RootStatus::Ready && fx.state().2 == 0
     });

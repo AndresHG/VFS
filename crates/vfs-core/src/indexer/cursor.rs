@@ -21,8 +21,9 @@ pub(crate) type Replayed = std::result::Result<(Vec<PathBuf>, String), String>;
 
 /// Source of change cursors; `OsHistory` in the app, a fake in tests.
 pub(crate) trait History {
-    /// The cursor of now for the volume holding `root`, or `None` when it keeps no usable
-    /// history (another file system, a network drive, no journal).
+    /// The cursor to store now for the volume holding `root` (on macOS one a minute old, VFS-71
+    /// R1), or `None` when it keeps no usable history (another file system, a network drive, no
+    /// journal).
     fn current(&self, root: &Path) -> Option<String>;
     /// The directories under `root`'s volume that changed after `cursor`. Paths may lie
     /// outside `root`; the caller filters them.
@@ -147,12 +148,14 @@ mod imp {
     use std::os::unix::fs::MetadataExt;
     use std::path::{Path, PathBuf};
     use std::sync::{Condvar, Mutex};
-    use std::time::{Duration, Instant};
+    use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
     use super::{fsevents_cursor, parse_fsevents, Replayed, FSE_HISTORY_DONE, FSE_LOST};
 
     /// How long the history may take to arrive before the replay counts as lost (VFS-9 R5).
     const HISTORY_TIMEOUT: Duration = Duration::from_secs(60);
+    /// Changes recorded this recently may not be in the history a replay reads (VFS-71 R1).
+    const SETTLED_AFTER: Duration = Duration::from_secs(60);
     const UTF8: u32 = 0x0800_0100;
     const CREATE_NO_DEFER: u32 = 0x02;
     const CREATE_WATCH_ROOT: u32 = 0x04;
@@ -177,6 +180,7 @@ mod imp {
     #[link(name = "CoreServices", kind = "framework")]
     extern "C" {
         fn FSEventsGetCurrentEventId() -> u64;
+        fn FSEventsGetLastEventIdForDeviceBeforeTime(dev: libc::dev_t, time: f64) -> u64;
         fn FSEventsCopyUUIDForDevice(dev: libc::dev_t) -> Ref;
         fn FSEventStreamCreate(
             alloc: Ref,
@@ -242,19 +246,36 @@ mod imp {
         }
     }
 
+    /// The current event id only when the volume has no settled one: a replay from there can
+    /// miss a change made after it, which one from a settled id delivers (VFS-71 R1).
     pub(super) fn current(root: &Path) -> Option<String> {
         let uuid = store_uuid(root)?;
         // SAFETY: plain C call.
-        let id = unsafe { FSEventsGetCurrentEventId() };
+        let id = settled(root).unwrap_or_else(|| unsafe { FSEventsGetCurrentEventId() });
         Some(fsevents_cursor(&uuid, id))
+    }
+
+    /// The last event id of `root`'s volume recorded before `SETTLED_AFTER` ago, and so
+    /// already written to the event store; `None` when the system cannot tell.
+    fn settled(root: &Path) -> Option<u64> {
+        let dev = std::fs::metadata(root).ok()?.dev();
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?;
+        let before = now.checked_sub(SETTLED_AFTER)?.as_secs_f64();
+        // SAFETY: plain C calls. The time is a Unix one, as the header states.
+        let (id, current) = unsafe {
+            (
+                FSEventsGetLastEventIdForDeviceBeforeTime(dev as libc::dev_t, before),
+                FSEventsGetCurrentEventId(),
+            )
+        };
+        (id != 0 && id <= current).then_some(id)
     }
 
     #[derive(Default)]
     struct Collected {
         paths: Vec<PathBuf>,
         lost: Option<String>,
-        /// Event id of `HistoryDone`: how far the delivered history reaches.
-        done: Option<u64>,
+        done: bool,
     }
 
     struct Shared {
@@ -268,26 +289,25 @@ mod imp {
         n: usize,
         paths: *mut c_void,
         flags: *const u32,
-        ids: *const u64,
+        _ids: *const u64,
     ) {
         // SAFETY: `info` is the `Shared` that `replay` keeps alive until the stream is
-        // invalidated; without `UseCFTypes`, `paths` is an array of `n` C strings; `flags`
-        // and `ids` have `n` entries.
-        let (shared, paths, flags, ids) = unsafe {
+        // invalidated; without `UseCFTypes`, `paths` is an array of `n` C strings and `flags`
+        // has `n` entries.
+        let (shared, paths, flags) = unsafe {
             (
                 &*(info as *const Shared),
                 std::slice::from_raw_parts(paths as *const *const c_char, n),
                 std::slice::from_raw_parts(flags, n),
-                std::slice::from_raw_parts(ids, n),
             )
         };
         let mut st = shared.state.lock().unwrap_or_else(|e| e.into_inner());
-        for ((&path, &flag), &id) in paths.iter().zip(flags).zip(ids) {
+        for (&path, &flag) in paths.iter().zip(flags) {
             if flag & FSE_HISTORY_DONE != 0 {
-                st.done = Some(id);
+                st.done = true;
                 continue;
             }
-            if st.done.is_some() {
+            if st.done {
                 continue;
             }
             // SAFETY: each path is a NUL-terminated C string owned by FSEvents.
@@ -310,6 +330,8 @@ mod imp {
         if since > unsafe { FSEventsGetCurrentEventId() } {
             return Err("cursor ahead of the event store".into());
         }
+        // Read before the history, which then holds everything up to it.
+        let settled = settled(root).unwrap_or(since);
         let shared = Shared {
             state: Mutex::new(Collected::default()),
             cond: Condvar::new(),
@@ -356,7 +378,7 @@ mod imp {
             let deadline = Instant::now() + HISTORY_TIMEOUT;
             if started {
                 let mut st = shared.state.lock().unwrap_or_else(|e| e.into_inner());
-                while st.done.is_none() && st.lost.is_none() {
+                while !st.done && st.lost.is_none() {
                     let left = deadline.saturating_duration_since(Instant::now());
                     if left.is_zero() {
                         break;
@@ -381,12 +403,14 @@ mod imp {
         if let Some(lost) = st.lost {
             return Err(lost);
         }
-        let Some(done) = st.done else {
+        if !st.done {
             return Err("history did not finish in time".into());
-        };
-        // Never the current event id: changes below it can still be on their way to the event
-        // store, and a cursor past them would skip them for good (VFS-70 R1).
-        Ok((st.paths, fsevents_cursor(uuid, done.max(since))))
+        }
+        // Not the current id, the id of `HistoryDone` nor the last one delivered: a replay can
+        // deliver a change and miss older ones still on their way to the event store, and a
+        // cursor past those would skip them for good (VFS-71 R1). The next replay repeats the
+        // latest changes instead.
+        Ok((st.paths, fsevents_cursor(uuid, settled.max(since))))
     }
 }
 
@@ -724,26 +748,24 @@ mod tests {
         assert_eq!(FSE_LOST & FSE_HISTORY_DONE, 0);
     }
 
-    /// VFS-70 AC-1 (R1): the cursor a replay returns is how far the delivered history reaches,
-    /// never the current event id: here it has nothing to deliver, and the changes made
-    /// elsewhere meanwhile must not move it as if it had.
+    /// VFS-71 AC-1 (R1): a change the system has just reported is delivered by a replay from
+    /// the cursor a walk takes then, and by one from the cursor that a replay returns. From a
+    /// cursor past the change, no replay ever would.
     #[cfg(target_os = "macos")]
     #[test]
-    fn a_replay_never_moves_the_cursor_past_what_it_delivered() {
-        let settle = || std::thread::sleep(std::time::Duration::from_millis(1500));
-        let id = |cursor: &str| parse_fsevents(cursor).unwrap().1;
-        let (quiet, busy) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-        let root = dunce::canonicalize(quiet.path()).unwrap();
-        settle();
-        let start = OsHistory.current(&root).unwrap();
-        for i in 0..50 {
-            std::fs::write(busy.path().join(format!("{i}")), b"x").unwrap();
+    fn no_cursor_is_past_a_change_just_reported() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(dir.path()).unwrap();
+        std::fs::write(root.join("nuevo"), b"x").unwrap();
+        crate::indexer::tests::settle();
+        let walked = OsHistory.current(&root).unwrap();
+        let (_, replayed) = OsHistory.replay(&root, &walked).unwrap();
+        for cursor in [walked, replayed] {
+            let start = std::time::Instant::now();
+            while !OsHistory.replay(&root, &cursor).unwrap().0.contains(&root) {
+                assert!(start.elapsed().as_secs() < 300, "never from {cursor}");
+                std::thread::sleep(std::time::Duration::from_millis(500));
+            }
         }
-        settle();
-        let current = OsHistory.current(&root).unwrap();
-        assert!(id(&current) > id(&start));
-        let (_, next) = OsHistory.replay(&root, &start).unwrap();
-        assert!(id(&next) >= id(&start), "{next} is before {start}");
-        assert!(id(&next) < id(&current), "{next} is not before {current}");
     }
 }
