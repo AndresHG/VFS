@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       # Windows runs in three parts: one job reached the 3 h limit on GitHub's slower machines and
-      # lost the soak. The Mac needs half the time and its machines are scarce: one job.
+      # lost the soak. The Mac fits in one job, and its machines are scarce.
       matrix:
         include:
           - os: windows-latest
