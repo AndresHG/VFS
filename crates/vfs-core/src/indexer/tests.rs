@@ -1160,14 +1160,19 @@ fn owed_walk_holds_the_cursor_until_it_starts() {
 }
 
 /// VFS-9 AC-5 (R6): on the real change history, a running indexer moves a watched root's
-/// cursor forward from the one its first scan stored.
+/// cursor forward. The cursor is put back three times: a start replays at most twice (VFS-70
+/// R2), so a periodic check must have moved it at least once.
 #[cfg(any(windows, target_os = "macos"))]
 #[test]
 fn os_cursor_advances_while_running() {
     let mut fx = fixture(&["A"]);
     fx.scan();
     let first = fx.cursor().expect("the first scan stores a cursor");
-    let position = |c: &str| -> i128 { c.rsplit(':').next().unwrap().parse().unwrap() };
+    let (volume, position) = first.rsplit_once(':').unwrap();
+    let position: i128 = position.parse().unwrap();
+    // On macOS a check stores a position over a minute old (VFS-71), which may still be the
+    // first one: one before it is put back instead.
+    let back = position - i128::from(cfg!(target_os = "macos"));
     let h = IndexerHandle::spawn_with_history(
         fx.db_path.clone(),
         Arc::new(NullSink),
@@ -1176,21 +1181,19 @@ fn os_cursor_advances_while_running() {
         Box::new(OsHistory),
         Timing {
             cursor_every: Duration::from_millis(200),
+            replay_quiet: Duration::from_millis(200),
             ..Timing::default()
         },
     )
     .unwrap();
-    let deadline = Instant::now() + Duration::from_secs(30);
-    let mut n = 0;
-    loop {
+    for n in 0..3 {
+        cursor::store(&fx.conn, fx.root_id, Some(&format!("{volume}:{back}"))).unwrap();
         // Every change moves the history forward.
-        n += 1;
         fs::write(fx.root().join(format!("A/nuevo {n}.txt")), b"x").unwrap();
-        if stored_cursor(&fx.db_path, fx.root_id).is_some_and(|c| position(&c) > position(&first)) {
-            break;
-        }
-        assert!(Instant::now() < deadline, "the cursor never advanced");
-        std::thread::sleep(Duration::from_millis(100));
+        wait_for("the cursor to advance", || {
+            let now = stored_cursor(&fx.db_path, fx.root_id).unwrap();
+            now.rsplit_once(':').unwrap().1.parse::<i128>().unwrap() > back
+        });
     }
     drop(h);
 }
@@ -1588,7 +1591,9 @@ fn settled_cursor(fx: &Fx) -> Option<String> {
 }
 
 fn wait_for(what: &str, mut done: impl FnMut() -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(30);
+    // A busy Mac reports a change minutes late (VFS-71); only a failing test waits this long.
+    let limit = if cfg!(target_os = "macos") { 300 } else { 30 };
+    let deadline = Instant::now() + Duration::from_secs(limit);
     while !done() {
         assert!(Instant::now() < deadline, "timed out: {what}");
         std::thread::sleep(Duration::from_millis(10));
@@ -1614,6 +1619,42 @@ fn has_row(fx: &Fx, name: &str) -> bool {
         > 0
 }
 
+/// Returns once the changes made before the call have been reported to every live watcher.
+///
+/// FSEvents reports changes in order, some time after they are made: usually within a second,
+/// but over a minute was measured on a busy Mac (VFS-71). So on macOS this makes one more
+/// change, in a folder of its own, and waits until the system reports it.
+pub(super) fn settle() {
+    #[cfg(target_os = "macos")]
+    {
+        use notify::Watcher;
+
+        const LIMIT: Duration = Duration::from_secs(300);
+        let dir = tempfile::tempdir().unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut watcher = notify::recommended_watcher(move |event| {
+            let _ = tx.send(event);
+        })
+        .unwrap();
+        watcher
+            .watch(dir.path(), notify::RecursiveMode::Recursive)
+            .unwrap();
+        // The folder's own creation may be reported too: only the mark counts.
+        std::fs::write(dir.path().join("mark"), b"x").unwrap();
+        let start = std::time::Instant::now();
+        loop {
+            let left = LIMIT.saturating_sub(start.elapsed());
+            let event: notify::Result<notify::Event> = rx
+                .recv_timeout(left)
+                .unwrap_or_else(|_| panic!("the system recorded no change in {LIMIT:?}"));
+            if event.is_ok_and(|e| e.paths.iter().any(|p| p.ends_with("mark"))) {
+                break;
+            }
+        }
+    }
+    std::thread::sleep(Duration::from_millis(1100));
+}
+
 /// VFS-26 AC-1 (R2, R3): three overflows within the quiet delay give one replay; a cursor
 /// check before it leaves the stored cursor alone; the replay re-lists exactly the two
 /// folders it names (the third keeps a dropped row), stores its cursor and owes no walk; cursor checks advance it again afterwards.
@@ -1624,9 +1665,8 @@ fn overflow_burst_gives_one_replay() {
     for (d, f) in [("A", "a.txt"), ("B", "b.txt"), ("C", "c.txt")] {
         fs::write(fx.root().join(d).join(f), b"x").unwrap();
     }
-    // FSEvents assigns ids late: events of these writes could reach the live watcher after
-    // it is armed and list C again.
-    std::thread::sleep(Duration::from_millis(1100));
+    // Events of these writes could reach the live watcher after it is armed and list C again.
+    settle();
     // A quiet delay far longer than the checks below take, even on a slow runner, so the
     // replay cannot land inside them.
     let timing = Timing {
@@ -1858,16 +1898,17 @@ fn failed_watch_never_replays() {
 }
 
 /// VFS-26 AC-6 (R3, real history on Windows and macOS): an overflow injected after a folder
-/// was created replays the real history: the new folder is indexed and no walk runs (a row
-/// dropped from an untouched folder stays missing). Without usable history the overflow
-/// falls back to the lost-events walk.
+/// was created replays the real history: the new folder is indexed and no walk runs (on
+/// Windows, a row dropped from an untouched folder stays missing; on macOS a replay repeats
+/// the last minute, VFS-71 R1). Without usable history the overflow falls back to the
+/// lost-events walk.
 #[cfg(any(windows, target_os = "macos"))]
 #[test]
 fn overflow_replays_the_real_history() {
     let mut fx = fixture(&["A", "Quieta"]);
     fs::write(fx.root().join("Quieta").join("testigo.txt"), b"x").unwrap();
-    std::thread::sleep(Duration::from_millis(1100)); // FSEvents assigns ids late
-                                                     // Scanned with a real cursor first, so the start replays instead of walking.
+    settle();
+    // Scanned with a real cursor first, so the start replays instead of walking.
     fx.scan();
     let h = IndexerHandle::spawn_with_history(
         fx.db_path.clone(),
@@ -1892,11 +1933,20 @@ fn overflow_replays_the_real_history() {
     wait_for("the start-up catch-up listed", || fx.pending_dirs() == 0);
     let stored = stored_cursor(&fx.db_path, fx.root_id);
     let checked = fx.last_scan();
-    drop_row(&fx, "testigo.txt");
-    std::thread::sleep(Duration::from_millis(1100)); // FSEvents assigns ids late
+    if cfg!(windows) {
+        drop_row(&fx, "testigo.txt");
+    }
+    settle();
     fs::create_dir(fx.root().join("A").join("Nueva")).unwrap();
     fs::write(fx.root().join("A").join("Nueva").join("dentro.txt"), b"x").unwrap();
-    std::thread::sleep(Duration::from_millis(1100));
+    settle();
+    if stored.is_some() {
+        // Indexed from the live events, then lost: only a replay of A/Nueva brings it back.
+        wait_for("the new folder indexed", || {
+            has_row(&fx, "dentro.txt") && fx.pending_dirs() == 0
+        });
+        drop_row(&fx, "dentro.txt");
+    }
     h.send(Cmd::Watch(watch::WatchEvent::Overflow(fx.root_id)));
     if stored.is_none() {
         eprintln!("no usable change history on this volume: checking the walk fallback");
@@ -1906,19 +1956,17 @@ fn overflow_replays_the_real_history() {
         drop(h);
         return;
     }
-    // On a busy Mac the changes may not be in the history yet, and the cursor then stays
-    // (VFS-70 R1): overflow again until a replay finds them.
+    // One replay may miss a change just made (VFS-71 R1): overflow again until one lists it.
     let mut sent = Instant::now();
-    wait_for("the replay stored its cursor", || {
+    wait_for("the replay listed the new folder", || {
         if sent.elapsed() > Duration::from_secs(2) {
             h.send(Cmd::Watch(watch::WatchEvent::Overflow(fx.root_id)));
             sent = Instant::now();
         }
-        stored_cursor(&fx.db_path, fx.root_id) != stored
+        has_row(&fx, "dentro.txt")
     });
-    wait_for("the new folder indexed", || has_row(&fx, "dentro.txt"));
     assert!(
-        !has_row(&fx, "testigo.txt"),
+        cfg!(target_os = "macos") || !has_row(&fx, "testigo.txt"),
         "an untouched folder was listed"
     );
     assert_eq!(fx.last_scan(), checked, "a full walk ran");

@@ -1,6 +1,6 @@
 # VFS-70 — A change made just before VFS opens on a Mac is not lost
 
-- **Status**: implemented
+- **Status**: implemented (PR #289); R1, AC-1 and AC-3 superseded by VFS-71
 - **Size**: M (macOS change history; no schema change)
 - **Links**: VFS-9 (R2 and its pre-mortem, corrected here), VFS-26 (R2, R3), VFS-3 (AC-2, AC-5)
 

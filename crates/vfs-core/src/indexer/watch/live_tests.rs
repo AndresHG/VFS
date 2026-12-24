@@ -10,7 +10,8 @@ use std::time::{Duration, Instant};
 use super::{Filter, RootWatcher, WatchEvent, WatchSink};
 
 const ROOT_ID: i64 = 7;
-const TIMEOUT: Duration = Duration::from_secs(30);
+/// A busy Mac reports a change minutes late (VFS-71); only a failing test waits this long.
+const TIMEOUT: Duration = Duration::from_secs(if cfg!(target_os = "macos") { 300 } else { 30 });
 
 #[derive(Default)]
 struct Recorded {
@@ -83,7 +84,7 @@ impl Fixture {
         }
     }
 
-    /// Polls up to 30 s until `done` holds for the recorded events.
+    /// Polls up to `TIMEOUT` until `done` holds for the recorded events.
     fn wait_for(&self, what: &str, done: impl Fn(&Recorded) -> bool) {
         let start = Instant::now();
         while start.elapsed() < TIMEOUT {

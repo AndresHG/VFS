@@ -216,10 +216,13 @@ pub fn assert_matches_disk(conn: &Connection, root_path: &str, root: &Path, cont
 /// Runs the indexer until idle and, where the system records changes late, again while the
 /// index lags behind the disk or has folders pending: a run may end before a change made just
 /// before it reaches the history, or as it arrives, but a later one must still apply it
-/// (VFS-70 AC-3).
+/// (VFS-71 AC-2).
 pub fn run_until_matches(db: &Path, root_path: &str, root: &Path, timeout: Duration) {
-    // Seconds on a busy Mac; a change still missing after this is taken as lost.
-    let settled = Instant::now() + Duration::from_secs(60);
+    // Over five minutes were measured once on a busy Mac; a change still missing after this
+    // is taken as lost. Only a failing test waits this long.
+    let settled = Instant::now() + Duration::from_secs(600);
+    // Growing waits: each run is one more reader for the system service that is behind.
+    let mut wait = Duration::from_millis(500);
     loop {
         run_until_idle(db, &[root], timeout);
         if !cfg!(target_os = "macos") || Instant::now() > settled {
@@ -230,7 +233,8 @@ pub fn run_until_matches(db: &Path, root_path: &str, root: &Path, timeout: Durat
         if pending(&conn) == 0 && difference(&disk_truth(root), &index).is_none() {
             return;
         }
-        std::thread::sleep(Duration::from_millis(500));
+        std::thread::sleep(wait);
+        wait = (wait * 2).min(Duration::from_secs(8));
     }
 }
 

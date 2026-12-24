@@ -309,9 +309,10 @@ runs at low priority, and the user can search meanwhile; the status bar says "Co
 cambios…" while it runs (U6), and during any batch of more than 64 folders; smaller
 background updates publish no scanning state (VFS-33 R4). A full walk stores the cursor
 taken just before it starts; while running, a watched root's cursor advances every 5 min to the position taken at the
-previous check, unless the watcher lost events for it meanwhile. FSEvents records a change up
-to seconds after it is made, so on macOS a replay stores the position its history reached, not
-the current one, and a start or resume replays once more 10 s later (VFS-70).
+previous check, unless the watcher lost events for it meanwhile. FSEvents records a change
+some time after it is made (seconds, over a minute on a busy Mac), and a replay can miss the latest
+ones, so on macOS every stored cursor is a position a minute old (VFS-71), and a start or resume
+replays once more 10 s later (VFS-70).
 
 ### The indexer thread
 
