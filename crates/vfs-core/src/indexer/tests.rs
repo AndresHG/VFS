@@ -890,6 +890,8 @@ struct FakeHistory {
     replay: Mutex<Option<cursor::Replayed>>,
     /// Replays asked for so far.
     replays: std::sync::atomic::AtomicUsize,
+    /// What `records_late` answers.
+    late: AtomicBool,
 }
 
 /// A fake history the test keeps a handle on, to script replays while the indexer runs.
@@ -900,6 +902,10 @@ impl History for Arc<FakeHistory> {
 
     fn replay(&self, root: &Path, cursor: &str) -> cursor::Replayed {
         (**self).replay(root, cursor)
+    }
+
+    fn records_late(&self) -> bool {
+        (**self).records_late()
     }
 }
 
@@ -915,6 +921,10 @@ impl History for FakeHistory {
             .unwrap()
             .take()
             .unwrap_or_else(|| Err("no replay scripted".into()))
+    }
+
+    fn records_late(&self) -> bool {
+        self.late.load(Ordering::SeqCst)
     }
 }
 
@@ -1674,6 +1684,46 @@ fn overflow_burst_gives_one_replay() {
     drop(h);
 }
 
+/// VFS-70 AC-2 (R2): where the history records changes late, a start replays it once more after
+/// the quiet delay, and a change only the second replay names is indexed without a walk.
+#[test]
+fn a_late_history_is_replayed_again_after_the_start() {
+    let mut fx = fixture(&["A"]);
+    fs::write(fx.root().join("A").join("tarde.txt"), b"x").unwrap();
+    fx.scan();
+    let checked = fx.last_scan();
+    drop_row(&fx, "tarde.txt");
+    cursor::store(&fx.conn, fx.root_id, Some("fake:boot")).unwrap();
+    let history = Arc::new(FakeHistory::default());
+    history.late.store(true, Ordering::SeqCst);
+    *history.replay.lock().unwrap() = Some(Ok((Vec::new(), "fake:first".into())));
+    let h = IndexerHandle::spawn_with_history(
+        fx.db_path.clone(),
+        Arc::new(NullSink),
+        Sched::inert(),
+        None,
+        Box::new(Arc::clone(&history)),
+        Timing {
+            replay_quiet: Duration::from_millis(500),
+            ..Timing::default()
+        },
+    )
+    .unwrap();
+    wait_for("the start-up replay", || {
+        stored_cursor(&fx.db_path, fx.root_id).as_deref() == Some("fake:first")
+    });
+    *history.replay.lock().unwrap() = Some(Ok((vec![fx.root().join("A")], "fake:second".into())));
+    wait_for("the late change", || has_row(&fx, "tarde.txt"));
+    assert_eq!(
+        stored_cursor(&fx.db_path, fx.root_id).as_deref(),
+        Some("fake:second")
+    );
+    std::thread::sleep(Duration::from_millis(700));
+    assert_eq!(history.replays.load(Ordering::SeqCst), 2, "once is enough");
+    assert_eq!(fx.last_scan(), checked, "a full walk ran");
+    drop(h);
+}
+
 /// VFS-26 AC-2 (R3): a root held after a failed watch, with a walk owed for it, overflows
 /// once its watch is armed again: the replay stores its cursor and releases the hold, and the
 /// earlier walk is still owed (it runs once its cooldown has passed).
@@ -1856,7 +1906,14 @@ fn overflow_replays_the_real_history() {
         drop(h);
         return;
     }
+    // On a busy Mac the changes may not be in the history yet, and the cursor then stays
+    // (VFS-70 R1): overflow again until a replay finds them.
+    let mut sent = Instant::now();
     wait_for("the replay stored its cursor", || {
+        if sent.elapsed() > Duration::from_secs(2) {
+            h.send(Cmd::Watch(watch::WatchEvent::Overflow(fx.root_id)));
+            sent = Instant::now();
+        }
         stored_cursor(&fx.db_path, fx.root_id) != stored
     });
     wait_for("the new folder indexed", || has_row(&fx, "dentro.txt"));
