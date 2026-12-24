@@ -20,6 +20,8 @@ class DraftRelease(unittest.TestCase):
 
         def gh(*args):
             calls.append(args)
+            if args[0] == "api":  # the short `commits/tags/…` fails for an annotated tag
+                self.assertEqual(args[1], "repos/o/r/commits/refs/tags/v0.2.0")
             return {"api": tag_sha + "\n", "release": draft_release.json.dumps(releases)}[args[0]]
 
         env = {"GITHUB_REPOSITORY": "o/r", "GITHUB_SHA": "abc"}

@@ -86,7 +86,8 @@ Spec: [VFS-28](../specs/vfs-28-ask-archive/spec.md) R3, AC-3, D6, D12. Script:
    three for Windows, VFS-69), the `.sig` files, `latest.json` and `SHA256SUMS.txt`. A release
    without the workers breaks search by meaning for that version: the app downloads its worker
    from it (VFS-29 D21).
-3. Check the draft, then publish it. From that moment installed apps offer the update.
+3. Once the run has passed, check the draft, then publish it; never while a run of that tag
+   is going, which may be replacing its files. From that moment installed apps offer the update.
    Marking it "pre-release" keeps it away from users (the `latest` endpoint skips it).
 
 A build that GitHub cancels for want of a machine starts again by itself, twice at most

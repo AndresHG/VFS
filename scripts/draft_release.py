@@ -31,7 +31,8 @@ def gh(*args):
 
 def main(argv):
     tag, *files = argv
-    tag_sha = gh("api", f"repos/{os.environ['GITHUB_REPOSITORY']}/commits/tags/{tag}", "-q", ".sha").strip()
+    # `refs/tags/`, not `tags/`: GitHub answers the short form with an error for an annotated tag.
+    tag_sha = gh("api", f"repos/{os.environ['GITHUB_REPOSITORY']}/commits/refs/tags/{tag}", "-q", ".sha").strip()
     releases = json.loads(gh("release", "list", "--limit", "1000", "--json", "tagName,isDraft"))
     try:
         command = decide(tag, os.environ["GITHUB_SHA"], tag_sha, releases)

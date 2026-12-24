@@ -31,7 +31,7 @@ def decide(run, jobs, messages, newest_id):
             return False, f"{job['name']} ended as {job['conclusion']}, not for want of a machine"
     if (run["head_repository"] or {}).get("full_name") != run["repository"]["full_name"]:
         return False, "the run is from a fork"
-    # A re-run of an old run would cancel the newer one: they share the workflow's concurrency group.
+    # Only the newest run matters, and where runs share a concurrency group an old one would cancel it.
     if newest_id != run["id"]:
         return False, f"run {newest_id} is newer on {run['head_branch']}"
     if run["run_attempt"] >= MAX_ATTEMPTS:
